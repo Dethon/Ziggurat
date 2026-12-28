@@ -12,17 +12,16 @@ public sealed class ChatLiveConnection(
     ConnectionEventDispatcher connectionEventDispatcher,
     TimeProvider timeProvider) : IChatLiveConnection
 {
-    private const int MaxRebuildAttempts = 4;
-    private static readonly TimeSpan _probeTimeout = TimeSpan.FromSeconds(1.5);
+    private static readonly TimeSpan _probeWait = TimeSpan.FromSeconds(1.5);
     private static readonly TimeSpan _closedRetryDelay = TimeSpan.FromMilliseconds(500);
-    private static readonly TimeSpan _rebuildAttemptTimeout = TimeSpan.FromSeconds(2.5);
-    private static readonly TimeSpan _rebuildRetryDelay = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan _firstRetryDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan _maxRetryDelay = TimeSpan.FromSeconds(30);
 
     private readonly ConnectionEventDispatcher _connectionEventDispatcher = connectionEventDispatcher;
+    private readonly OverlappingAttempts _attempts = new(timeProvider);
     private readonly SemaphoreSlim _reconnectLock = new(1, 1);
-    private IChatHubConnection? _connection;
+    private readonly CancellationTokenSource _disposal = new();
+    private BoundConnection? _held;
     private bool _disposed;
     private bool _refused;
     private int _keepingTrying;
@@ -33,7 +32,7 @@ public sealed class ChatLiveConnection(
     // can also die between the state check and the answer, so the outcome of the call is part
     // of the same decision: a call the transport failed to carry answers not live too.
     private IChatHubConnection? LiveHubConnection =>
-        _connection is { State: HubConnectionState.Connected } connection ? connection : null;
+        _held is { Connection: { State: HubConnectionState.Connected } connection } ? connection : null;
 
     public async Task<HubResult<T>> InvokeAsync<T>(string methodName, params object?[] args)
     {
@@ -151,7 +150,11 @@ public sealed class ChatLiveConnection(
         await _reconnectLock.WaitAsync();
         try
         {
-            await StartLiveConnectionAsync(CancellationToken.None);
+            if (_held is null)
+            {
+                _connectionEventDispatcher.HandleConnecting();
+                await HoldAsync(await FirstLiveAsync(failuresAllowed: 1, _disposal.Token));
+            }
         }
         catch (Exception exception) when (HubRefusal.Is(exception))
         {
@@ -201,49 +204,54 @@ public sealed class ChatLiveConnection(
         }
     }
 
-    private async Task StartLiveConnectionAsync(CancellationToken cancellationToken)
-    {
-        if (_connection is not null)
-        {
-            return;
-        }
+    // The first of several to become live. An attempt on a line that is up fails at once; one that hangs, or
+    // is only slow, gets others beside it.
+    private Task<BoundConnection> FirstLiveAsync(int failuresAllowed, CancellationToken cancellationToken) =>
+        _attempts.FirstAsync(StartBoundAsync, failuresAllowed, HubRefusal.Is, cancellationToken);
 
+    private async Task<BoundConnection> StartBoundAsync(CancellationToken cancellationToken)
+    {
         var connection = await connectionFactory.CreateAsync();
-        _connection = connection;
 
         // Bind before starting: a push that arrives immediately after the handshake would
         // otherwise land on a connection with no handlers. Binding here is also what makes a
         // rebuilt connection heard at all — the server pushes belong to the hub connection
         // instance, so a rebuild that skipped this step would leave the client connected and deaf.
-        eventBinder.Bind(connection);
-
-        connection.Closed += OnConnectionClosed;
-        connection.Reconnecting += OnConnectionReconnecting;
-        connection.Reconnected += OnConnectionReconnected;
-
-        _connectionEventDispatcher.HandleConnecting();
-
+        var bound = new BoundConnection(connection, eventBinder.Bind(connection));
         try
         {
             await connection.StartAsync(cancellationToken);
+            return bound;
         }
         catch
         {
-            // A connection that never started is not a connection: left in place it is bound,
-            // has its handlers attached, will never auto-reconnect, and makes the next attempt
-            // return early because it found one. Drop it here so the next trigger — a rebuild
-            // or another connect — starts from scratch, and let the caller see the failure.
-            await TearDownAsync();
+            await bound.DisposeAsync();
             throw;
         }
+    }
 
-        // The live connection may have been disposed while StartAsync was in flight (e.g. the circuit
-        // tore down mid-rebuild). Don't publish state or fire recovery into a dead store —
-        // drop the just-started connection instead of leaking it.
+    // The one place a connection becomes this page's. Its lifecycle is listened to from here on and not
+    // before: what becomes of an attempt beside the one that was kept is nobody's news.
+    private async Task HoldAsync(BoundConnection live)
+    {
+        // Disposed of while the attempt was under way (e.g. the circuit tore down mid-rebuild):
+        // nothing is published into a dead store.
         if (_disposed)
         {
-            await TearDownAsync();
+            await live.DisposeAsync();
             return;
+        }
+
+        _held = live;
+        live.Connection.Closed += OnConnectionClosed;
+        live.Connection.Reconnecting += OnConnectionReconnecting;
+        live.Connection.Reconnected += OnConnectionReconnected;
+
+        // Lost before anybody listened: no event will say so any more.
+        if (LiveHubConnection is null)
+        {
+            await TearDownAsync();
+            throw new IOException("The connection was lost as it started");
         }
 
         // Publishing Connected advances the connection epoch, which is what session recovery
@@ -318,18 +326,8 @@ public sealed class ChatLiveConnection(
                 return;
             }
 
-            var action = ForegroundReconnectPolicy.Decide(_connection?.State);
-
-            // A reported-Connected connection may be a post-background zombie: the transport
-            // is dead but no close event fired, so SignalR still thinks it's up. Verify with a
-            // quick round-trip before trusting it. A live connection answers in tens of ms; we
-            // only spend the full probe timeout on one that is genuinely dead.
-            if (action == ForegroundAction.Probe && await IsConnectionLiveAsync())
-            {
-                return;
-            }
-
-            await RebuildAsync();
+            var action = ForegroundReconnectPolicy.Decide(_held?.Connection.State);
+            await (action == ForegroundAction.Probe ? ProbeAsync(_held!.Connection) : RebuildAsync());
         }
         finally
         {
@@ -337,23 +335,58 @@ public sealed class ChatLiveConnection(
         }
     }
 
-    private async Task<bool> IsConnectionLiveAsync()
+    // A reported-Connected connection may be a post-background zombie: the transport is dead but no close
+    // event fired, so SignalR still thinks it's up. It is asked before it is trusted. One that has not
+    // answered yet may as well be healthy on a slow line, or busy with what the page asked before, so it is
+    // kept while another is begun beside it, and whichever proves itself first is the one.
+    private async Task ProbeAsync(IChatHubConnection connection)
     {
-        var connection = _connection;
-        if (connection is null)
+        var answering = AnswersAsync(connection);
+        if (await EndsWithinAsync(answering, _probeWait))
         {
-            return false;
+            if (!await answering)
+            {
+                await RebuildAsync();
+            }
+
+            return;
         }
 
+        using var unneeded = CancellationTokenSource.CreateLinkedTokenSource(_disposal.Token);
+        var replacing = FirstLiveAsync(OverlappingAttempts.Most, unneeded.Token);
+        if (await Task.WhenAny(answering, replacing) == answering && await answering)
+        {
+            await unneeded.CancelAsync();
+            _ = OverlappingAttempts.LetGoAsync(replacing);
+            return;
+        }
+
+        await ReplaceAsync(replacing);
+    }
+
+    // Never faults: a transport failure, or a server without the Ping method, is a connection to replace. It
+    // waits for as long as the connection lasts, which ends it.
+    private static async Task<bool> AnswersAsync(IChatHubConnection connection)
+    {
         try
         {
-            using var cts = new CancellationTokenSource(_probeTimeout, timeProvider);
-            return await connection.PingAsync(cts.Token);
+            return await connection.PingAsync(CancellationToken.None);
         }
         catch
         {
-            // Timeout, transport failure, or a server without the Ping method — treat the
-            // connection as dead and let the caller rebuild it.
+            return false;
+        }
+    }
+
+    private async Task<bool> EndsWithinAsync(Task task, TimeSpan wait)
+    {
+        try
+        {
+            await task.WaitAsync(wait, timeProvider);
+            return true;
+        }
+        catch (TimeoutException)
+        {
             return false;
         }
     }
@@ -391,73 +424,44 @@ public sealed class ChatLiveConnection(
 
     private async Task RebuildAsync()
     {
-        foreach (var number in Enumerable.Range(1, MaxRebuildAttempts))
-        {
-            await TearDownAsync();
-
-            var attempt = await TryBecomeLiveAsync();
-            if (_disposed || attempt == Attempt.Live)
-            {
-                return;
-            }
-
-            if (attempt is Attempt.SignedOut or Attempt.NotLetIn)
-            {
-                _refused = true;
-                _connectionEventDispatcher.HandleClosed();
-                _connectionEventDispatcher.HandleSessionRefused(attempt == Attempt.SignedOut);
-                return;
-            }
-
-            if (number < MaxRebuildAttempts)
-            {
-                await Task.Delay(_rebuildRetryDelay, timeProvider);
-            }
-        }
-
-        // Still unreachable (e.g. offline). A failed attempt leaves a non-null, never-started
-        // connection that won't auto-reconnect, so reset to a clean Disconnected state — and don't
-        // let the failure escape uncaught into OnPageVisible. The online and visibility listeners
-        // fire only for a page backgrounded or a network dropped, and a visible page whose renewal
-        // met a hub slow to let it in has neither happen to it: it keeps trying by itself, as a
-        // first connect does.
         await TearDownAsync();
-        _connectionEventDispatcher.HandleClosed();
-        _ = KeepTryingAsync();
+        await ReplaceAsync(FirstLiveAsync(OverlappingAttempts.Most, _disposal.Token));
     }
 
-    private enum Attempt
+    // The connection there was is let go before the one replacing it is announced: what still ran on it ends
+    // as lost, for the catch-up the announcement starts to take up again.
+    private async Task ReplaceAsync(Task<BoundConnection> replacing)
     {
-        Live,
-        Failed,
-        SignedOut,
-        NotLetIn
-    }
-
-    private async Task<Attempt> TryBecomeLiveAsync()
-    {
+        _connectionEventDispatcher.HandleConnecting();
+        await TearDownAsync();
         try
         {
-            // Bound each attempt: right after an Android resume the radio may not be up
-            // yet, and an unbounded StartAsync can hang on a dead handshake for tens of
-            // seconds — the exact stall this rebuild exists to escape.
-            using var cts = new CancellationTokenSource(_rebuildAttemptTimeout, timeProvider);
-            await StartLiveConnectionAsync(cts.Token);
-            return Attempt.Live;
+            await HoldAsync(await replacing);
         }
         catch (Exception exception) when (HubRefusal.Is(exception))
         {
-            return HubRefusal.IsSignedOut(exception) ? Attempt.SignedOut : Attempt.NotLetIn;
+            _refused = true;
+            _connectionEventDispatcher.HandleClosed();
+            _connectionEventDispatcher.HandleSessionRefused(HubRefusal.IsSignedOut(exception));
+        }
+        catch when (_disposed)
+        {
+            // Let go of with the page.
         }
         catch
         {
-            return Attempt.Failed;
+            // Still unreachable (e.g. offline). Don't let the failure escape uncaught into
+            // OnPageVisible. The online and visibility listeners fire only for a page backgrounded or a
+            // network dropped, and a visible page whose renewal met a hub slow to let it in has neither
+            // happen to it: it keeps trying by itself, as a first connect does.
+            _connectionEventDispatcher.HandleClosed();
+            _ = KeepTryingAsync();
         }
     }
 
     private async Task TearDownAsync()
     {
-        if (_connection is null)
+        if (_held is not { } held)
         {
             return;
         }
@@ -467,17 +471,27 @@ public sealed class ChatLiveConnection(
         // later race the fresh connection — flip the UI to Disconnected or Reconnecting over a
         // live socket, fire a redundant reconnect, or advance the connection epoch (which
         // session recovery and catch-up are keyed on) for a transport that is already dead.
-        _connection.Closed -= OnConnectionClosed;
-        _connection.Reconnecting -= OnConnectionReconnecting;
-        _connection.Reconnected -= OnConnectionReconnected;
-        eventBinder.Unbind();
-        await _connection.DisposeAsync();
-        _connection = null;
+        _held = null;
+        held.Connection.Closed -= OnConnectionClosed;
+        held.Connection.Reconnecting -= OnConnectionReconnecting;
+        held.Connection.Reconnected -= OnConnectionReconnected;
+        await held.DisposeAsync();
     }
 
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
+        await _disposal.CancelAsync();
         await TearDownAsync();
+    }
+
+    // A connection and the pushes hung on it, let go of together.
+    private sealed record BoundConnection(IChatHubConnection Connection, IDisposable Pushes) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync()
+        {
+            Pushes.Dispose();
+            return Connection.DisposeAsync();
+        }
     }
 }

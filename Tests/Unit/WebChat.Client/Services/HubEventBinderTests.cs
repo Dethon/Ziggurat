@@ -55,15 +55,19 @@ public sealed class HubEventBinderTests : IDisposable
         other.BoundWireNames.ShouldBeEmpty();
     }
 
+    // Several are bound at once while they race to become the live one, and each is let go by itself.
     [Fact]
-    public void Unbind_ReleasesEveryRegistration()
+    public void DisposingABinding_ReleasesEveryRegistrationOfThatConnection_AndOfNoOther()
     {
         var connection = new FakeHubConnection();
-        _binder.Bind(connection);
+        var other = new FakeHubConnection();
+        var binding = _binder.Bind(connection);
+        _binder.Bind(other);
 
-        _binder.Unbind();
+        binding.Dispose();
 
         connection.BoundWireNames.ShouldBeEmpty();
+        other.BoundWireNames.ShouldBe(_serverPushes, ignoreOrder: true);
     }
 
     [Fact]
