@@ -262,10 +262,10 @@ public sealed class TunnelledSandbox : IAsyncLifetime
     // The sandbox's tunnel, once it is open.
     internal async Task<OpenTunnel> TunnelAsync()
     {
-        await Eventually.Until(() => Find() is not null, "the sandbox's tunnel opens");
-        return Find()!;
+        await Eventually.Until(() => find() is not null, "the sandbox's tunnel opens");
+        return find()!;
 
-        OpenTunnel? Find() => Relay!.Registry.Find(Household, HouseholdServerNames.Sandbox);
+        OpenTunnel? find() => Relay!.Registry.Find(Household, HouseholdServerNames.Sandbox);
     }
 
     public async Task DisposeAsync()
