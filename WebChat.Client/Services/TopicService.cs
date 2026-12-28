@@ -7,14 +7,18 @@ namespace WebChat.Client.Services;
 
 public sealed class TopicService(IChatLiveConnection liveConnection) : ITopicService
 {
+    // Every page's size is the server's to decide, so none is asked for.
+    public Task<HubResult<TopicPage>> GetRankedTopicPageAsync(
+        string agentId, string spaceSlug, string? cursor = null, TopicFilter? filter = null) =>
+        liveConnection.InvokeAsync<TopicPage>(
+            "GetRankedTopicPage", agentId, spaceSlug, cursor, filter ?? TopicFilter.Everyone);
+
     public Task<HubResult<TopicPage>> GetTopicPageAsync(
         string agentId,
         string spaceSlug = SpaceConfig.DefaultSlug,
         string? cursor = null,
         bool archived = false,
         TopicFilter? filter = null) =>
-        // The page size is the server's to decide, so it is asked for as nothing rather than
-        // guessed at here.
         liveConnection.InvokeAsync<TopicPage>(
             "GetTopicPageFiltered", agentId, spaceSlug, cursor, null, archived, filter ?? TopicFilter.Everyone);
 
@@ -23,6 +27,9 @@ public sealed class TopicService(IChatLiveConnection liveConnection) : ITopicSer
 
     public Task<HubResult<Nothing>> SetTopicSharedAsync(string agentId, long chatId, string topicId, bool shared) =>
         liveConnection.InvokeAsync("SetTopicShared", agentId, chatId, topicId, shared);
+
+    public Task<HubResult<Nothing>> MoveTopicAsync(string agentId, long chatId, string topicId, string? afterTopicId) =>
+        liveConnection.InvokeAsync("MoveTopic", agentId, chatId, topicId, afterTopicId);
 
     public Task<HubResult<Nothing>> SetTopicArchivedAsync(string agentId, long chatId, string topicId, bool archived) =>
         liveConnection.InvokeAsync("SetTopicArchived", agentId, chatId, topicId, archived);

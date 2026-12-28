@@ -15,9 +15,15 @@ public class StoredTopic
     public DateTime? LastMessageAt { get; set; }
     public string SpaceSlug { get; set; } = SpaceConfig.DefaultSlug;
 
-    // When the conversation last moved: what a row's timestamp shows and what the list is
-    // ordered by, the same reading the server's index sorts on.
+    // When the conversation was last written to: what a row's timestamp shows, and what the archive and a
+    // search are ordered by, the same reading the server's index sorts on.
     public DateTime LastWriteAt => LastMessageAt ?? CreatedAt;
+
+    // Where this page's person put it in their list (TopicMetadata.RankBy), or null where they never moved it.
+    public string? Rank { get; set; }
+
+    // Where it stands in the ordinary list, by the server's own rule (TopicMetadata.Place).
+    public TopicPlace Place => ToMetadata().Place;
 
     // Both supplied by the server. Unread is the difference, so a badge is drawn without the
     // client holding a single one of the topic's messages.
@@ -80,6 +86,9 @@ public class StoredTopic
     public StoredTopic WithConfigPatch(AgentConfigPatch? configPatch) =>
         FromMetadata(ToMetadata() with { ConfigPatch = configPatch });
 
+    // A copy standing somewhere else in the list, drawn there before the hub's answer.
+    public StoredTopic WithRank(string? rank) => FromMetadata(ToMetadata() with { Rank = rank });
+
     public static StoredTopic FromMetadata(TopicMetadata metadata)
     {
         return new StoredTopic
@@ -101,7 +110,8 @@ public class StoredTopic
             OwnerName = metadata.OwnerName,
             Mirrored = metadata.Mirrored,
             ArchivedByHand = metadata.ArchivedByHand,
-            ConfigPatch = metadata.ConfigPatch
+            ConfigPatch = metadata.ConfigPatch,
+            Rank = metadata.Rank
         };
     }
 
@@ -125,6 +135,7 @@ public class StoredTopic
             OwnerName,
             Mirrored: Mirrored,
             ArchivedByHand: ArchivedByHand,
-            ConfigPatch: ConfigPatch);
+            ConfigPatch: ConfigPatch,
+            Rank: Rank);
     }
 }

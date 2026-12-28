@@ -248,10 +248,13 @@ public sealed class LastVisitEffect : IDisposable
             return null;
         }
 
+        // The open conversation opens again only off its topic, which may stand past the rows read so far.
+        var rows = topics.Paging.Listed.Where(t => t.AgentId == agentId).Take(TopicsKept).ToList();
+        var open = topics.Topics.Where(t => t.TopicId == topics.SelectedTopicId && t.AgentId == agentId);
         return new LastVisit(
             LastVisit.CurrentVersion, person, space.CurrentSlug, space.SpaceName, space.AccentColor, space.DefaultAgent,
             space.Switcher, topics.Agents, agentId, topics.Filter,
-            topics.Topics.Where(t => t.AgentId == agentId).Take(TopicsKept).Select(t => t.ToMetadata()).ToList(),
+            rows.UnionBy(open, t => t.TopicId).Select(t => t.ToMetadata()).ToList(),
             topics.SelectedTopicId);
     }
 

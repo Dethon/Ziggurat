@@ -1,3 +1,4 @@
+using Domain.DTOs.WebChat;
 using Shouldly;
 using WebChat.Client.Models;
 using WebChat.Client.State.Topics;
@@ -15,7 +16,7 @@ public class TopicPagingTests
         var paging = TopicPaging.FirstPage([Topic("a", 0), Topic("b", -1)], "100")
             .AppendPage([Topic("c", -2)], "50");
 
-        paging.Topics.Select(t => t.TopicId).ShouldBe(["a", "b", "c"]);
+        paging.Listed.Select(t => t.TopicId).ShouldBe(["a", "b", "c"]);
         paging.Cursor.ShouldBe("50");
         paging.HasMore.ShouldBeTrue();
     }
@@ -28,16 +29,43 @@ public class TopicPagingTests
         paging.HasMore.ShouldBeFalse();
     }
 
-    // The row is already on screen further down the list. Without deduplication the push would
-    // add a second one.
-    [Fact]
-    public void Upsert_ATopicAlreadyHeldThatGainedAMessage_MovesToTheTopAndIsNotDuplicated()
+    // The ordinary list is the person's to order: a reply landing in a conversation moves no row. The archive
+    // and a search are by last write.
+    [Theory]
+    [InlineData(true, new[] { "a", "b", "c" })]
+    [InlineData(false, new[] { "c", "a", "b" })]
+    public void Upsert_ATopicAlreadyHeldThatGainedAMessage_IsNotDuplicated_AndMovesOnlyInAListByLastWrite(
+        bool ranked, string[] order)
     {
-        var paging = TopicPaging.FirstPage([Topic("a", 0), Topic("b", -1), Topic("c", -2)], "50");
+        var paging = TopicPaging.FirstPage([Topic("a", 0), Topic("b", -1), Topic("c", -2)], null, ranked);
 
-        var bumped = paging.Upsert(Topic("c", 5));
+        var written = Topic("c", -2);
+        written.LastMessageAt = _base.AddHours(5);
 
-        bumped.Topics.Select(t => t.TopicId).ShouldBe(["c", "a", "b"]);
+        paging.Upsert(written).Listed.Select(t => t.TopicId).ShouldBe(order);
+    }
+
+    [Fact]
+    public void Upsert_ATopicMoved_StandsWhereItWasPut()
+    {
+        var paging = TopicPaging.FirstPage([Topic("a", 0), Topic("b", -1), Topic("c", -2)], null);
+
+        var moved = Topic("c", -2).WithRank(TopicPlace.RankOf(_base.AddMinutes(-30)));
+
+        paging.Upsert(moved).Listed.Select(t => t.TopicId).ShouldBe(["a", "c", "b"]);
+    }
+
+    // Between it and the last row read stand rows nobody has fetched: drawn there, it would hide that they are.
+    [Fact]
+    public void Upsert_ATopicPastTheCursor_IsHeldAndNotListed_UntilThePagesReachIt()
+    {
+        var paging = TopicPaging.FirstPage([Topic("a", 0), Topic("b", -1)], Topic("b", -1).Place.ToString());
+
+        var told = paging.Upsert(Topic("z", -5));
+
+        told.Topics.Select(t => t.TopicId).ShouldBe(["a", "b", "z"]);
+        told.Listed.Select(t => t.TopicId).ShouldBe(["a", "b"]);
+        told.AppendPage([Topic("c", -2), Topic("z", -5)], null).Listed.Select(t => t.TopicId).ShouldBe(["a", "b", "c", "z"]);
     }
 
     // A conversation this page just started is a row the page made, stamped by the browser's clock, and
@@ -62,10 +90,9 @@ public class TopicPagingTests
         paging.Upsert(written).Topics.ShouldHaveSingleItem().LastMessageSnippet.ShouldBe("OK, noted.");
     }
 
-    // The row the cursor will now never reach: it was below the cursor, so paging backwards
-    // will never fetch it again.
+    // Begun since the page was read: it stands above the cursor, which paging backwards never fetches.
     [Fact]
-    public void Upsert_ATopicThatWasNeverPagedTo_ArrivesAtTheTop()
+    public void Upsert_ATopicBegunSince_ArrivesAtTheTop()
     {
         var paging = TopicPaging.FirstPage([Topic("a", 0)], "50");
 
@@ -124,7 +151,7 @@ public class TopicPagingTests
         TopicId = id,
         AgentId = "jack",
         Name = id,
-        CreatedAt = _base,
+        CreatedAt = _base.AddHours(hoursFromBase),
         LastMessageAt = _base.AddHours(hoursFromBase)
     };
 }

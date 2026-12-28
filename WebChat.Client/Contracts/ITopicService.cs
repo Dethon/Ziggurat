@@ -6,8 +6,13 @@ namespace WebChat.Client.Contracts;
 
 public interface ITopicService
 {
-    // One page, most recently written first. There is no call that returns every topic: the list
-    // is read one way only, so a new caller cannot reintroduce a fetch that grows every week.
+    // One page of the ordinary list in the person's own order (TopicPlace). The first also carries the
+    // topics last written to, which may stand past its cursor.
+    Task<HubResult<TopicPage>> GetRankedTopicPageAsync(
+        string agentId, string spaceSlug, string? cursor = null, TopicFilter? filter = null);
+
+    // One page, most recently written first: the archive, and what was last written to. There is no call
+    // that returns every topic, so a new caller cannot reintroduce a fetch that grows every week.
     // The filter narrows the page to the list the person chose; none is everything they see.
     Task<HubResult<TopicPage>> GetTopicPageAsync(
         string agentId,
@@ -19,6 +24,9 @@ public interface ITopicService
 
     // The owner's alone to ask: the server refuses anyone else, whatever the client shows.
     Task<HubResult<Nothing>> SetTopicSharedAsync(string agentId, long chatId, string topicId, bool shared);
+
+    // For whoever sees the topic, in their own order alone: straight after another, or at the head after none.
+    Task<HubResult<Nothing>> MoveTopicAsync(string agentId, long chatId, string topicId, string? afterTopicId);
 
     // For whoever may delete the topic: archived, it leaves everyone's ordinary list.
     Task<HubResult<Nothing>> SetTopicArchivedAsync(string agentId, long chatId, string topicId, bool archived);

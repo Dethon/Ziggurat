@@ -159,12 +159,55 @@ public sealed class FakeTopicService(CallRecorder? recorder = null) : ITopicServ
     // deciding which a topic is in.
     public HashSet<string> ArchivedTopicIds { get; } = [];
 
+    // The ordinary list: in the person's order, its first page carrying what was last written to as the hub's does.
+    public async Task<HubResult<TopicPage>> GetRankedTopicPageAsync(
+        string agentId, string spaceSlug, string? cursor = null, TopicFilter? filter = null)
+    {
+        if (await ListedAsync(agentId, spaceSlug, cursor, archived: false, filter) is not { } listed)
+        {
+            return HubResult<TopicPage>.NotLive;
+        }
+
+        var ranked = listed.Select(t => t.ReadFor(SignedInUserId)).OrderByDescending(t => t.Place).ToList();
+        var below = TopicPlace.Parse(cursor) is { } last
+            ? ranked.Where(t => t.Place.CompareTo(last) < 0).ToList()
+            : ranked;
+        var page = below.Take(PageSize).ToList();
+        var next = page.Count < PageSize ? null : page[^1].Place.ToString();
+        var newest = cursor is null ? ranked.OrderByDescending(t => t.LastWriteAt).Take(PageSize) : [];
+        return Answered(page.UnionBy(newest, t => t.TopicId), next);
+    }
+
     public async Task<HubResult<TopicPage>> GetTopicPageAsync(
         string agentId,
         string spaceSlug = SpaceConfig.DefaultSlug,
         string? cursor = null,
         bool archived = false,
         TopicFilter? filter = null)
+    {
+        if (await ListedAsync(agentId, spaceSlug, cursor, archived, filter) is not { } listed)
+        {
+            return HubResult<TopicPage>.NotLive;
+        }
+
+        var ordered = listed.OrderByDescending(t => t.LastWriteAt).ToList();
+        var below = cursor is null
+            ? ordered
+            : ordered.Where(t => Score(t) < double.Parse(cursor, CultureInfo.InvariantCulture)).ToList();
+        var page = below.Take(PageSize).ToList();
+        return Answered(page, page.Count < PageSize ? null : Score(page[^1]).ToString(CultureInfo.InvariantCulture));
+    }
+
+    private HubResult<TopicPage> Answered(IEnumerable<TopicMetadata> topics, string? next)
+    {
+        var page = topics.ToList();
+        return HubResult<TopicPage>.Answered(new TopicPage(
+            page, next, [.. page.Select(t => t.TopicId).Where(LiveTopicIds.Contains)]));
+    }
+
+    // Every topic of the range asked for, or none where the hub could not be asked.
+    private async Task<IReadOnlyList<TopicMetadata>?> ListedAsync(
+        string agentId, string spaceSlug, string? cursor, bool archived, TopicFilter? filter)
     {
         recorder?.Record(
             (archived ? "archived" : "topics")
@@ -182,32 +225,33 @@ public sealed class FakeTopicService(CallRecorder? recorder = null) : ITopicServ
             throw ThrowOnGetAllTopics;
         }
 
-        if (NotLive || NotLiveForAgentIds.Contains(agentId) || LostPages-- > 0)
-        {
-            return HubResult<TopicPage>.NotLive;
-        }
-
-        // Ordered and cut the way the server's index is, so a cursor means the same thing here.
-        var ordered = _seededTopics.Concat(_savedTopics)
-            .Where(t => t.AgentId == agentId && t.SpaceSlug == spaceSlug)
-            .Where(t => ArchivedTopicIds.Contains(t.TopicId) == archived)
-            .Where(t => Admits(filter, t))
-            .GroupBy(t => t.TopicId)
-            .Select(g => g.Last())
-            .OrderByDescending(t => t.LastWriteAt)
-            .ToList();
-
-        var below = cursor is null
-            ? ordered
-            : ordered.Where(t => Score(t) < double.Parse(cursor, CultureInfo.InvariantCulture)).ToList();
-
-        var page = below.Take(PageSize).ToList();
-        var next = page.Count < PageSize
+        return NotLive || NotLiveForAgentIds.Contains(agentId) || LostPages-- > 0
             ? null
-            : Score(page[^1]).ToString(CultureInfo.InvariantCulture);
+            :
+            [
+                .. _seededTopics.Concat(_savedTopics)
+                    .Where(t => t.AgentId == agentId && t.SpaceSlug == spaceSlug)
+                    .Where(t => ArchivedTopicIds.Contains(t.TopicId) == archived)
+                    .Where(t => Admits(filter, t))
+                    .GroupBy(t => t.TopicId)
+                    .Select(g => g.Last())
+            ];
+    }
 
-        return HubResult<TopicPage>.Answered(new TopicPage(
-            page, next, [.. page.Select(t => t.TopicId).Where(LiveTopicIds.Contains)]));
+    public List<(string AgentId, long ChatId, string TopicId, string? AfterTopicId)> Moves { get; } = [];
+
+    public Exception? ThrowOnMove { get; set; }
+
+    // Holds the answer of a move open, so a test can see the page meanwhile.
+    public TaskCompletionSource? MoveGate { get; set; }
+
+    public async Task<HubResult<Nothing>> MoveTopicAsync(string agentId, long chatId, string topicId, string? afterTopicId)
+    {
+        Moves.Add((agentId, chatId, topicId, afterTopicId));
+        await (MoveGate?.Task ?? Task.CompletedTask);
+        return ThrowOnMove is not null ? throw ThrowOnMove
+            : NotLive ? HubResult<Nothing>.NotLive
+            : HubResult<Nothing>.Answered(default);
     }
 
     // Every filter a page or a search was asked with, in order: none is null.

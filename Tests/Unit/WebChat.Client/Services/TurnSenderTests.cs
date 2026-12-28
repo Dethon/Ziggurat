@@ -216,7 +216,7 @@ public sealed class TurnSenderTests
         client.Factory.CreateBehavior = () =>
         {
             var back = ordinary();
-            back.Answer("GetTopicPageFiltered", new TopicPage(listed, null));
+            back.Answer("GetRankedTopicPage", new TopicPage(listed, null));
             return back;
         };
         await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(500));
@@ -434,7 +434,7 @@ public sealed class TurnSenderTests
 
         client.Composer.State.Handed!.Text.ShouldBe("hello");
         client.Toasts.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe(TopicRefusals.NoSuchConversation);
-        client.Topics.State.Topics.Select(topic => topic.TopicId).ShouldBe(["topic-1", "topic-2"]);
+        client.Topics.State.Topics.Select(topic => topic.TopicId).ShouldBe(["topic-1", "topic-2"], ignoreOrder: true);
         transport.Calls.ShouldNotContain(call => call.MethodName == "SaveTopic" || call.MethodName == "SendTurn");
     }
 
@@ -527,7 +527,7 @@ public sealed class TurnSenderTests
         client.Factory.CreateBehavior = () =>
         {
             var back = ordinary();
-            back.Answer("GetTopicPageFiltered", new TopicPage([TestChat.Topic("topic-1")], null));
+            back.Answer("GetRankedTopicPage", new TopicPage([TestChat.Topic("topic-1")], null));
             return back;
         };
 
@@ -662,7 +662,7 @@ public sealed class TurnSenderTests
         client.Factory.CreateBehavior = () =>
         {
             var back = ordinary();
-            back.Answer("GetTopicPageFiltered", new TopicPage([TestChat.Topic("topic-1")], null));
+            back.Answer("GetRankedTopicPage", new TopicPage([TestChat.Topic("topic-1")], null));
             return back;
         };
         var sent = lost.Sends[0].SentAs;

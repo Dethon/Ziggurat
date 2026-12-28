@@ -26,7 +26,7 @@ public sealed class LaunchLinkFlowTests
                 new AgentCatalogEntry("agent-1", "Agent One", null) { IsHouseholdDefault = true },
                 new AgentCatalogEntry("agent-2", "Agent Two", null)
             ]);
-            connection.Answer("GetTopicPageFiltered", (object?[] args) => (string?)args[0] == "agent-2"
+            connection.Answer("GetRankedTopicPage", (object?[] args) => (string?)args[0] == "agent-2"
                 ? new TopicPage([TestChat.Topic("topic-9", 19, 29, "agent-2")], null)
                 : new TopicPage([TestChat.Topic("topic-1", 11, 21, "agent-1")], null));
             return connection;

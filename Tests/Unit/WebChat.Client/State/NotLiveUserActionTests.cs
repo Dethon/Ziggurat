@@ -112,7 +112,7 @@ public sealed class NotLiveUserActionTests
         client.Factory.CreateBehavior = () =>
         {
             var restarted = ordinary();
-            restarted.Answer("GetTopicPageFiltered", new TaskCompletionSource<TopicPage>().Task);
+            restarted.Answer("GetRankedTopicPage", new TaskCompletionSource<TopicPage>().Task);
             return restarted;
         };
         client.GoNotLive();

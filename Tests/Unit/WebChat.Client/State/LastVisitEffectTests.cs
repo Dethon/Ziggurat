@@ -199,6 +199,26 @@ public sealed class LastVisitEffectTests : IDisposable
             .Messages.Single().Content.ShouldBe("hello");
     }
 
+    // The open conversation may stand far down a list only its top was read of. Its topic is what it is opened
+    // on again; the others held from down there are no rows, and are not kept as ones.
+    [Fact]
+    public async Task AnOpenConversationFurtherDownThanTheListWasRead_IsKeptWithTheRowsThatWere()
+    {
+        await ALiveVisitAsync();
+        TopicMetadata begun(string id, int daysAgo) =>
+            LastVisits.Topic(id) with { CreatedAt = DateTimeOffset.UnixEpoch.AddDays(-daysAgo) };
+        _dispatcher.Dispatch(new TopicsLoaded(
+            [.. new[] { begun("topic-1", 1), begun("topic-2", 9), begun("topic-3", 8) }.Select(StoredTopic.FromMetadata)],
+            begun("topic-1", 1).Place.ToString()));
+
+        _dispatcher.Dispatch(new PageHidden());
+
+        LastVisit? kept() => LastVisitJson.ReadVisit(_storage.Kept.GetValueOrDefault(LastVisit.KeyOf("default")));
+        await Tests.Eventually.Until(() => kept() is not null, "the visit to be kept");
+        kept()!.Topics.Select(t => t.TopicId).ShouldBe(["topic-1", "topic-2"]);
+        kept()!.OpenTopicId.ShouldBe("topic-2");
+    }
+
     // A reply is half on the live buffer and nowhere else until it ends: left out, the app opened again
     // showed the question with nothing under it, or a reply cut there as if it had ended.
     [Fact]
@@ -318,7 +338,7 @@ public sealed class LastVisitEffectTests : IDisposable
         _dispatcher.Dispatch(new SetAgents([LastVisits.Agent]));
         _dispatcher.Dispatch(new SelectAgent("agent-1", Picked: false));
         _dispatcher.Dispatch(new TopicsLoaded(
-            [StoredTopic.FromMetadata(LastVisits.Topic("topic-1")), StoredTopic.FromMetadata(LastVisits.Topic("topic-2"))]));
+            [.. LastVisits.Of(null, "topic-1", "topic-2").Topics.Select(StoredTopic.FromMetadata)]));
         _dispatcher.Dispatch(new SelectTopic("topic-2"));
         _dispatcher.Dispatch(new MessagesLoaded(
             "topic-2", [new ChatMessageModel { Role = "assistant", Content = "hello", MessageId = "m-1" }]));

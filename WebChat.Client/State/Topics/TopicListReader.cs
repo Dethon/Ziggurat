@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Domain.DTOs.WebChat;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
 using WebChat.Client.Models;
@@ -7,7 +8,7 @@ using WebChat.Client.State.Space;
 namespace WebChat.Client.State.Topics;
 
 // The one way the list is read from the hub. A caller says what it wants of the list on screen (all of it again
-// from the top, more of it, its newest rows in place) and nothing else. Which list that is, and whether an
+// from the top, more of it, what was last written to) and nothing else. Which list that is, and whether an
 // answer is still that list's once it is here, is settled in this one place: the effects that each settled it
 // for themselves had each forgotten a different part.
 public sealed class TopicListReader(
@@ -48,14 +49,14 @@ public sealed class TopicListReader(
             ? ReadAsync(new PageAsk(range, cursor))
             : Task.CompletedTask;
 
-    // New activity, merged in rather than replacing the list. Only the ordinary list is refreshed this way: a
+    // New activity, merged in rather than replacing the list, and moving no row of it. Only the ordinary list is refreshed this way: a
     // search and the archive are answers to a question the person asked, and rows arriving into them unasked
     // would be a different list than the one they are reading. Never a page already on its way, which may have
     // been read before the activity.
-    public async Task RefreshTopAsync()
+    public async Task RefreshNewestAsync()
     {
         if (ListOnScreen() is not { IsOrdinary: true } range
-            || await FetchAsync(new PageAsk(range, Cursor: null)) is not { } page)
+            || await FetchAsync(new PageAsk(range, Cursor: null), () => range.FetchNewestAsync(topicService)) is not { } page)
         {
             return;
         }
@@ -92,7 +93,7 @@ public sealed class TopicListReader(
 
     private async Task<bool> FetchAndLandAsync(PageAsk ask)
     {
-        if (await FetchAsync(ask) is not { } page)
+        if (await FetchAsync(ask, () => ask.Range.FetchPageAsync(topicService, ask.Cursor)) is not { } page)
         {
             return false;
         }
@@ -111,10 +112,10 @@ public sealed class TopicListReader(
     // What an answer says of the list on screen, or null when it says nothing of it. Not live is not an empty
     // page: stored as one it would empty the sidebar, or end the range and leave the rest of the list
     // unreachable, and becoming live reads the list again anyway.
-    private async Task<FetchedPage?> FetchAsync(PageAsk ask)
+    private async Task<FetchedPage?> FetchAsync(PageAsk ask, Func<Task<HubResult<TopicPage>>> call)
     {
         var goneWhenAsked = topicsStore.State.Removals;
-        var answer = await ask.Range.FetchPageAsync(topicService, ask.Cursor);
+        var answer = await call();
 
         return answer is { IsLive: true, Value: { } page } && IsOnScreen(ask)
             ? new FetchedPage(

@@ -21,12 +21,12 @@ public sealed class TopicPagingEffect : IDisposable
                 _ => list.ReadFromTopAsync().LogFaults(logger, nameof(FilterTopics))),
             dispatcher.RegisterHandler<SearchTopics>(_ => list.ReadFromTopOnceTypingPauses()),
             dispatcher.RegisterHandler<RefreshTopicList>(
-                _ => list.RefreshTopAsync().LogFaults(logger, nameof(RefreshTopicList))),
+                _ => list.RefreshNewestAsync().LogFaults(logger, nameof(RefreshTopicList))),
             // A page looked at again whose connection held through its time away is told nothing by that, and
             // what it holds is as old as the last thing it heard: it asks. One whose connection did not hold
             // is answered nothing here, and catches up as it becomes live (ReconnectionEffect).
             dispatcher.RegisterHandler<PageVisible>(
-                _ => list.RefreshTopAsync().LogFaults(logger, nameof(PageVisible))));
+                _ => list.RefreshNewestAsync().LogFaults(logger, nameof(PageVisible))));
     }
 
     public void Dispose() => _registrations.Dispose();
