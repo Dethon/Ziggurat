@@ -24,7 +24,7 @@ public class AccessibilitySnapshotService(TimeSpan? frameDeadline = null)
         BoundedPage page, string? selectorScope = null, bool preserveRefs = false,
         int startNumber = 1, bool augmentRefs = false, string? near = null)
     {
-        var budget = new FrameBudget();
+        var budget = new FrameBudget(_framesDeadline);
         if (near is null)
         {
             return await CaptureFrameAsync(
@@ -84,9 +84,11 @@ public class AccessibilitySnapshotService(TimeSpan? frameDeadline = null)
 
     // All of a capture's frames together: an action captures twice, and a page of frames that each take
     // their three seconds would hold it most of a minute.
-    private static readonly TimeSpan _framesDeadline = TimeSpan.FromSeconds(6);
+    // Two frames' worth at least, where a frame is given longer.
+    private readonly TimeSpan _framesDeadline =
+        2 * (frameDeadline > _defaultFrameDeadline ? frameDeadline.Value : _defaultFrameDeadline);
 
-    private sealed class FrameBudget
+    private sealed class FrameBudget(TimeSpan deadline)
     {
         private readonly long _began = Stopwatch.GetTimestamp();
 
@@ -96,7 +98,7 @@ public class AccessibilitySnapshotService(TimeSpan? frameDeadline = null)
 
         public int Read { get; set; }
 
-        public bool Spent => Read >= MaxFrames || Stopwatch.GetElapsedTime(_began) >= _framesDeadline;
+        public bool Spent => Read >= MaxFrames || Stopwatch.GetElapsedTime(_began) >= deadline;
     }
 
     private async Task<SnapshotCaptureResult> CaptureFrameAsync(

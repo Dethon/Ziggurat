@@ -66,21 +66,22 @@ internal sealed class RedisPool
     // Database 0 is never leased, so the search pools can hand it to every class that asks.
     public RedisLease ShareSearchDatabase() => new(this, 0, exclusive: false);
 
-    // abortConnect=false keeps the multiplexer retrying instead of throwing if the host-side proxy
-    // needs a beat after the in-container ping succeeds. allowAdmin is what lets a fixture FLUSHDB
+    // allowAdmin is what lets a fixture FLUSHDB
     // the database it leased; it stays off the string handed to production code.
     public async Task<IConnectionMultiplexer> ConnectAsync(int database) =>
         await ConnectionMultiplexer.ConnectAsync(
-            $"{ConnectionStringFor(database)},abortConnect=false,allowAdmin=true");
+            $"{ConnectionStringFor(database)},allowAdmin=true");
 
     // The client's five-second response timeout is a deployment's judgement of a dead server. Here one
     // Redis container answers every class of a run, and beside a second suite an EXPIRE waited 5.7 s
     // for its answer, failing an embeddings ranking test on a timeout about the machine. So this
     // run's strings, the ones handed to the code under test included, wait longer. A connect is named
     // apart at the client's own five seconds: unnamed, it takes the command's thirty, and a handshake left
-    // unanswered under load held a pool's start for all of them (RedisSharingTests).
+    // unanswered under load held a pool's start for all of them (RedisSharingTests). One that is not made in
+    // that time is made again behind what waits for it (abortConnect=false) and fails nobody: the machine
+    // stands still for five seconds now and then.
     public string ConnectionStringFor(int database) =>
-        $"{Endpoint},defaultDatabase={database},syncTimeout=30000,asyncTimeout=30000,connectTimeout=5000";
+        $"{Endpoint},defaultDatabase={database},syncTimeout=30000,asyncTimeout=30000,connectTimeout=5000,abortConnect=false";
 
     public void Return(int database) => _released.Enqueue(database);
 

@@ -15,7 +15,6 @@ using Domain.Security.Signing;
 using Domain.Tools.FileSystem.Bridge;
 using Infrastructure.Agents;
 using Infrastructure.Clients.Accounts;
-using Infrastructure.StateManagers;
 using Infrastructure.Tunnels;
 using Mcp.Hosting;
 using Mcp.Hosting.Tunnel;
@@ -135,7 +134,7 @@ internal sealed class RelayHost : IAsyncDisposable
                 // The deployment's own servers' credentials, as the agent holds them to dial each: the ones
                 // a shared server presents to the relay's endpoint.
                 .AddSingleton(new McpCredentials(sharedServers ?? new Dictionary<string, string>()))
-                .AddSingleton<IConnectionMultiplexer>(_ => RedisConnection.ConnectResiliently(redis))
+                .AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redis))
                 .AddTunnelRelay(
                     tunnel ?? new TunnelSettings(),
                     new AccountsClientConfig { BaseUrl = accounts.Address.ToString() },

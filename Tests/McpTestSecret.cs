@@ -40,7 +40,10 @@ internal static class McpTestSecret
         SharedSecret = Value,
         Secrets = new() { ["localhost"] = Value, ["127.0.0.1"] = Value },
         Audience = Audience,
-        AgentKeysUrl = TestJwks.AgentUrl
+        AgentKeysUrl = TestJwks.AgentUrl,
+        // A deployment's five seconds are its judgement of an issuer that does not answer. Here the machine stands
+        // still for as long now and then, and a server that gave up refused every call for the ten after it.
+        TokenVerification = new() { KeysFetchTimeout = TimeSpan.FromSeconds(30) }
     };
 
     public static McpCredentials Credentials => McpCredentials.From(Gate);
