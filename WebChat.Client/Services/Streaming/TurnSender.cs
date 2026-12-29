@@ -314,7 +314,7 @@ public sealed class TurnSender(
     private void RenameFromOpeningText(StoredTopic topic, string words)
     {
         var opening = messagesStore.State.For(topic.TopicId).Messages.Count == 0;
-        if (topic.NameFromFile && opening && !string.IsNullOrWhiteSpace(words))
+        if (topic.NameIsAStandIn && opening && !string.IsNullOrWhiteSpace(words))
         {
             dispatcher.Dispatch(new RenameTopic(topic.TopicId, NewConversation.NamedAfter(words)));
         }

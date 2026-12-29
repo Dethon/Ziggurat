@@ -25,7 +25,7 @@ public sealed class FakeChatSessionService(CallRecorder? recorder = null) : ICha
     // Which session is current is ChatSessionService's to know (ChatSessionServiceTests).
     public Task<SessionStart> EnsureCurrentAsync(StoredTopic topic) => StartSessionAsync(topic);
 
-    public void ClearSession()
+    public void ClearSessions()
     {
     }
 }

@@ -93,7 +93,7 @@ public sealed class NewConversation(
             ThreadId = identity.ThreadId,
             AgentId = agentId,
             Name = name,
-            NameFromFile = nameFromFile,
+            NameIsAStandIn = nameFromFile,
             CreatedAt = timeProvider.GetUtcNow().UtcDateTime,
             SpaceSlug = space,
 

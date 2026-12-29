@@ -277,14 +277,14 @@ public class TopicsStoreTests : IDisposable
     public void UpdateTopic_UnderTheSameName_KeepsTheMarkThatTheNameIsTheFiles()
     {
         var started = CreateTopic("topic-1", "photo.png");
-        started.NameFromFile = true;
+        started.NameIsAStandIn = true;
         _dispatcher.Dispatch(new AddTopic(started));
 
         _dispatcher.Dispatch(new UpdateTopic(StoredTopic.FromMetadata(started.ToMetadata() with { ReadPosition = 0 })));
-        _store.State.Topics.Single().NameFromFile.ShouldBeTrue();
+        _store.State.Topics.Single().NameIsAStandIn.ShouldBeTrue();
 
         _dispatcher.Dispatch(new UpdateTopic(StoredTopic.FromMetadata(started.ToMetadata() with { Name = "Renamed elsewhere" })));
-        _store.State.Topics.Single().NameFromFile.ShouldBeFalse();
+        _store.State.Topics.Single().NameIsAStandIn.ShouldBeFalse();
     }
 
     // A new conversation is open from the moment it is asked for, before anything is written in it:

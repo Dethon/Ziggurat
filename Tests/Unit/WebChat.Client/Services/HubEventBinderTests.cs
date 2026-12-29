@@ -15,6 +15,7 @@ public sealed class HubEventBinderTests : IDisposable
     private static readonly string[] _serverPushes =
     [
         "OnTopicChanged",
+        "OnSideChatChanged",
         "OnStreamStarted",
         "OnApprovalAsked",
         "OnApprovalResolved",
@@ -95,6 +96,21 @@ public sealed class HubEventBinderTests : IDisposable
         connection.Raise("OnAgentsUpdated", new AgentsUpdatedNotification());
 
         told.ShouldBe(1);
+    }
+
+    // Told apart from a topic's own news for the pages from before side chats, which would list it.
+    [Fact]
+    public void OnSideChatChanged_IsNewsOfATopicLikeAnyOther()
+    {
+        var connection = new FakeHubConnection();
+        string? told = null;
+        using var _ = _dispatcher.RegisterHandler<AddTopic>(a => told = a.Topic.SideOf?.TopicId);
+        _binder.Bind(connection);
+
+        connection.Raise("OnSideChatChanged", new TopicChangedNotification(
+            TopicChangeType.Created, "side-1", TestChat.SideChat("side-1", "main-1"), "default"));
+
+        told.ShouldBe("main-1");
     }
 
     [Fact]
