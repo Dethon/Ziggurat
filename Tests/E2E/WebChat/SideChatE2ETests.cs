@@ -146,8 +146,33 @@ public class SideChatE2ETests(WebChatE2EFixture fixture)
             listed.X.ShouldBeGreaterThanOrEqualTo(0);
             (listed.X + listed.Width).ShouldBeLessThanOrEqualTo(page.ViewportSize.Width);
             await input.FillAsync("");
+
+            // The line under the name holds the time, who sees the conversation and its side chats, and ran on under
+            // the buttons beside it. A phone shows it whole; the narrowest there is cuts the time, and covers nothing.
+            await page.SetViewportSizeAsync(320, 700);
+            (await CoveredInTheTopBarAsync(page)).ShouldBeEmpty();
+            await page.SetViewportSizeAsync(390, 844);
+            (await CoveredInTheTopBarAsync(page)).ShouldBeEmpty();
+            (await page.Locator(".header-conversation-time").EvaluateAsync<bool>("time => time.scrollWidth <= time.clientWidth")).ShouldBeTrue();
         }, size: (390, 844), hasTouch: true);
     }
+
+    // Which of the top bar's parts lie over one another, or past the screen's edge.
+    private static Task<string[]> CoveredInTheTopBarAsync(IPage page) =>
+        page.EvaluateAsync<string[]>(
+            """
+            () => {
+                const parts = [...document.querySelectorAll('.header .header-title, .header-conversation-name, .header-conversation-meta > *, .header-conversation-meta button, .header-right *:is(button, a)')]
+                    .filter(part => part.checkVisibility() && !part.querySelector('button, a'))
+                    .map(part => ({ name: part.className || part.tagName, box: part.getBoundingClientRect() }));
+                // The name's hover plate reaches a pixel or two into the line under it.
+                const apart = (a, b) => a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 3 || b.bottom <= a.top + 3;
+                return [
+                    ...parts.filter(({ box }) => box.left < 0 || box.right > innerWidth).map(({ name }) => `${name} leaves the screen`),
+                    ...parts.flatMap((one, i) => parts.slice(i + 1).filter(other => !apart(one.box, other.box)).map(other => `${one.name} over ${other.name}`))
+                ];
+            }
+            """);
 
     private static LocatorAssertionsToBeVisibleOptions Within(int seconds) => new() { Timeout = seconds * 1000 };
 

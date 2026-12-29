@@ -45,7 +45,8 @@
     transform: scale(1.05);
 }
 
-.header-right {
+.header-right,
+.header-controls {
     display: flex;
     align-items: center;
     gap: 1rem;

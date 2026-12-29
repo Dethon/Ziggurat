@@ -60,16 +60,6 @@
         height: 28px;
     }
 
-    .theme-toggle {
-        width: 36px;
-        height: 36px;
-    }
-
-    .theme-toggle svg {
-        width: 18px;
-        height: 18px;
-    }
-
     .empty-state {
         padding: 2rem 1.5rem;
     }

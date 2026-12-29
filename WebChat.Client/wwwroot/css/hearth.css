@@ -187,6 +187,13 @@
     .header-conversation { max-width: none; }
     /* No hover plate on a touch screen: :hover sticks after a tap there. */
     .header-conversation-name:hover { background: none; }
+    /* What the line under the name has no room for is cut from the time: the rest are buttons, and would run
+       on under the picture beside them. */
+    .header-conversation-meta { max-width: 100%; }
+    .header-conversation-time { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .header-conversation-share { flex: 0 0 auto; }
+    /* Its buttons are the menu behind the person's picture. */
+    .header-controls { display: none; }
 
     /* Peek-bar new-chat button (mobile) */
     .hearth-peek .hearth-new { flex-shrink: 0; width: 32px; height: 32px; border-radius: 10px; border: none;
@@ -249,17 +256,27 @@
 .space-switcher-toggle:hover, .space-switcher.open .space-switcher-toggle { background: var(--bg-tertiary); }
 .space-switcher-caret { flex: 0 0 auto; transition: transform var(--transition-fast); }
 .space-switcher.open .space-switcher-caret { transform: rotate(180deg); }
-.space-switcher-menu { position: absolute; top: calc(100% + 8px); left: 0; z-index: 30;
+.space-switcher-menu, .person-menu-list { position: absolute; top: calc(100% + 8px); left: 0; z-index: 30;
     min-width: 240px; max-width: min(360px, calc(100vw - 2rem)); max-height: 60dvh; overflow-y: auto;
     display: flex; flex-direction: column; gap: 2px; padding: 0.5rem;
     background: var(--bg-elevated); border: 1px solid var(--border-color); border-radius: 16px;
     box-shadow: var(--shadow-lg); animation: comboDrop 0.14s ease-out; }
-.space-switcher-item { display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.75rem; border-radius: 10px;
+.space-switcher-item, .person-menu-item { display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.75rem; border-radius: 10px;
     color: var(--text-primary); font-size: 0.9375rem; font-weight: 500; text-decoration: none; }
-.space-switcher-item:hover { background: var(--bg-tertiary); }
+.space-switcher-item:hover, .person-menu-item:hover { background: var(--bg-tertiary); }
 .space-switcher-item.on { background: var(--accent-subtle); }
 .space-switcher-dot { flex: 0 0 auto; width: 12px; height: 12px; margin: 0 2px; border-radius: 50%; }
 .space-switcher-app { flex: 0 0 auto; display: inline-flex; }
 .space-switcher-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .space-switcher-private { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 0.25rem;
     color: var(--text-muted); font-size: 0.75rem; }
+
+/* The menu behind the person's picture, at the phone bar's right end (Components/PersonMenu.razor) */
+
+.person-menu { position: relative; display: flex; }
+@media (min-width: 768px) { .person-menu { display: none; } }
+.person-menu-list { left: auto; right: 0; min-width: 210px; }
+.person-menu-name { padding: 0.35rem 0.75rem; color: var(--text-muted); font-size: 0.75rem;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-menu-item { border: none; background: none; font-family: inherit; text-align: left; cursor: pointer; }
+.person-menu-item svg { flex: 0 0 auto; color: var(--text-secondary); }

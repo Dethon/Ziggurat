@@ -195,6 +195,13 @@ public static class Icons
     public static readonly IconGlyph TrashStroked = Stroked(
         """<polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />""");
 
+    // The household and the person's own account, beside Sun and Moon in the phone's menu.
+    public static readonly IconGlyph HouseStroked = Stroked(
+        """<path d="M3 10l9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 13 15 13 15 22" />""");
+
+    public static readonly IconGlyph PersonStroked = Stroked(
+        """<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />""");
+
     public static readonly IconGlyph Sun = Stroked(
         """
         <circle cx="12" cy="12" r="5" />
