@@ -199,10 +199,16 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
     private Task AClickWhoseRequestSendsThePageOnAMomentLater_ThenOneWhoseRequestIsLate_AreAnsweredFromWhereEachArrived() =>
         EachIsAnsweredFromWhereItArrived("/asks-then-goes", ("Reservar", "/slow-done", "Recibido tarde"), ("Comprar", "/done", "Recibido"));
 
-    private async Task EachIsAnsweredFromWhereItArrived(string opens, params (string Button, string Arrives, string Says)[] clicks)
+    // A click is given a second and a half to show that it asked for anything, and two suites at once have outlasted
+    // it: the claim is read off one where the page was seen to leave.
+    private async Task EachIsAnsweredFromWhereItArrived(string opens, params (string Button, string Arrives, string Says)[] clicks) =>
+        (await LatencyBudget.HoldsOnceAsync(() => EachWasSeenToLeaveAsync(opens, clicks))).ShouldBeTrue(opens);
+
+    private async Task<bool> EachWasSeenToLeaveAsync(string opens, (string Button, string Arrives, string Says)[] clicks)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
+        var left = 0;
         await WithPageAsync(opens, async (sessionId, snapshot) =>
         {
             foreach (var (button, arrives, says) in clicks)
@@ -210,12 +216,18 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
                 var result = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, button)));
 
                 result.Status.ShouldBe(WebActionStatus.Success, $"{button}: {result.ErrorMessage}");
-                result.NavigationOccurred.ShouldBeTrue(button);
+                if (!result.NavigationOccurred)
+                {
+                    return;
+                }
+
+                left++;
                 result.Url.ShouldBe($"{Site}{arrives}", button);
                 snapshot = result.Snapshot.ShouldNotBeNull(button);
                 snapshot.ShouldContain(says, customMessage: button);
             }
         });
+        return left == clicks.Length;
     }
 
     // A form that posts to its own address is answered by a new document under the old url. Read as

@@ -117,11 +117,17 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
     internal static async Task ClickThroughApprovalsAsync(IPage page, ILocator target, int clickTimeoutMs = 5_000)
     {
         var giveUp = DateTime.UtcNow + TimeSpan.FromMinutes(1);
+        (bool Shown, string? Expanded)? clicked = null;
         while (true)
         {
             await DismissApprovalOverlayAsync(page);
-            var shown = await target.IsVisibleAsync();
-            var expanded = shown ? await ExpandedAsync(target) : null;
+            var stands = await standsAsync();
+            // It landed after the look that followed it.
+            if (clicked is { } before && stands != before)
+            {
+                return;
+            }
+
             try
             {
                 await target.ClickAsync(new LocatorClickOptions { Timeout = clickTimeoutMs });
@@ -129,9 +135,13 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
             }
             catch (TimeoutException failure)
             {
-                if (shown && (!await target.IsVisibleAsync() || await ExpandedAsync(target) != expanded))
+                if (stands.Shown)
                 {
-                    return;
+                    clicked = stands;
+                    if (await standsAsync() != stands)
+                    {
+                        return;
+                    }
                 }
 
                 if (DateTime.UtcNow >= giveUp)
@@ -140,6 +150,9 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
                 }
             }
         }
+
+        async Task<(bool Shown, string? Expanded)> standsAsync() =>
+            await target.IsVisibleAsync() ? (true, await ExpandedAsync(target)) : (false, null);
     }
 
     // What a page that would not take a click was showing: a minute of a control missing or covered is a

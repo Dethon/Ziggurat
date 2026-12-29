@@ -71,7 +71,8 @@ internal static class StalledSite
         var never = new TaskCompletionSource();
         await using var browser = new PlaywrightWebBrowser(
             browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint!), gestureNavigationDeadline: Deadline,
-            gestureDeadline: CamoufoxBackend.Patience,
+            // Playwright holds a click for the page it asked for, so this is waited out too, and not the thirty seconds.
+            gestureDeadline: TimeSpan.FromSeconds(10),
             clock: clock);
         await browser.RouteOnContextAsync($"{site}/**", route => new Uri(route.Request.Url).AbsolutePath switch
         {
