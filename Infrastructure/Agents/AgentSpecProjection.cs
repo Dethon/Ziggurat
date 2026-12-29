@@ -73,6 +73,7 @@ internal static class AgentSpecProjection
             Language = definition.Language,
             KeepsHistory = true,
             OwnHistory = agentKey.ToString(),
+            MainChat = besideConversationId is null ? null : agentKey with { ConversationId = besideConversationId },
             PatchableModels = patchableModels,
             LemonadeHostAddress = lemonadeHostAddress
         };

@@ -82,9 +82,10 @@ public sealed partial class ChatHub
         }
     }
 
-    // What a message sent in a side chat is told of the main chat; null in any other conversation. A person who no
-    // longer sees the main chat goes on in what they opened beside it, and hears nothing more of it.
-    private async Task<SideChatNote?> MainChatsNewsAsync(ChannelSession session, TurnMessage turn)
+    // Whether a message was sent in a side chat, and whether its sender still reads the main chat, which the agent reads
+    // as the message's turn starts; null in any other conversation. A person who no longer sees the main chat goes on in
+    // what they opened beside it, and hears nothing more of it.
+    private async Task<SideChatNote?> SideChatOfAsync(ChannelSession session)
     {
         if (await threadStore.TopicOfAsync(session) is not { SideOf: { } beside }
             || ConversationIdentity.Parse(beside.ConversationId) is not { } identity)
@@ -93,19 +94,6 @@ public sealed partial class ChatHub
         }
 
         var main = await threadStore.GetTopicByChatIdAndThreadIdAsync(session.AgentId, identity.ChatId, identity.ThreadId);
-        if (main is null || !Viewer.Sees(main))
-        {
-            return new SideChatNote(null, null, false);
-        }
-
-        // Before the history: a reply that ends between the two is then in both, and told once.
-        var running = streamService.GetStreamState(main.TopicId)?.BufferedMessages;
-        return MainChatNews.Since(
-            await lineOf(beside.ConversationId),
-            SideChatLine.ReadThrough(await lineOf(session.Identity.ConversationId), turn.RerunOf),
-            running);
-
-        async Task<IReadOnlyList<ChatMessage>> lineOf(string conversationId) =>
-            await threadStore.GetMessagesAsync(new AgentKey(conversationId, session.AgentId).ToString()) ?? [];
+        return new SideChatNote(ReadsMain: main is not null && Viewer.Sees(main));
     }
 }

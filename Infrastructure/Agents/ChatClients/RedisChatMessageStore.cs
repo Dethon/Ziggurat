@@ -3,6 +3,7 @@ using Domain.Agents;
 using Domain.Contracts;
 using Domain.Conversations;
 using Domain.DTOs.Metrics.Enums;
+using Domain.Extensions;
 using Domain.Metrics;
 using Infrastructure.Metrics;
 using Microsoft.Agents.AI;
@@ -12,13 +13,16 @@ using Microsoft.Extensions.Logging;
 namespace Infrastructure.Agents.ChatClients;
 
 // The agent framework's history provider over the conversations kept in Redis: it reads the line as a turn
-// starts and writes what the turn leaves as it ends. What that is, is TurnOnLine's.
+// starts and writes what the turn leaves as it ends. What that is, is TurnOnLine's. Turns: where the turns of this
+// process are found as they run. MainChat: the key of the main chat's history, where the conversation is a side chat.
 public sealed class RedisChatMessageStore(
     IThreadStateStore store,
     IMetricsPublisher? metricsPublisher = null,
     string? conversationId = null,
     ILogger? logger = null,
-    TimeProvider? time = null) : ChatHistoryProvider
+    TimeProvider? time = null,
+    TurnsUnderWay? turns = null,
+    string? mainChat = null) : ChatHistoryProvider
 {
     internal const string StateKey = "ChatHistoryProviderState";
 
@@ -42,6 +46,7 @@ public sealed class RedisChatMessageStore(
     private readonly SemaphoreSlim _lock = new(1, 1);
     private readonly IMetricsPublisher _metricsPublisher = metricsPublisher ?? NoOpMetricsPublisher.Instance;
     private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private readonly TurnsUnderWay _turns = turns ?? new TurnsUnderWay();
 
     // The turn a session is running, to its end. Weakly keyed, so one nobody says ended (stopped on its way to the
     // model) goes with its session.
@@ -65,10 +70,21 @@ public sealed class RedisChatMessageStore(
         var underWay = new UnderWay(handle ?? new TurnSteering());
         _underWay.AddOrUpdate(session, underWay);
         await using var updates = reply.GetAsyncEnumerator(ct);
-        while (await nextAsync())
+        try
         {
-            underWay.Turn?.Stream(updates.Current);
-            yield return updates.Current;
+            while (await nextAsync())
+            {
+                underWay.Turn?.Stream(updates.Current);
+                yield return updates.Current;
+            }
+        }
+        finally
+        {
+            // However it ended, and after it was kept: until then a side chat finds it here alone.
+            if (underWay.Turn is { } turn)
+            {
+                _turns.End(ResolveRedisKey(session), turn);
+            }
         }
 
         async Task<bool> nextAsync()
@@ -112,6 +128,15 @@ public sealed class RedisChatMessageStore(
     public IReadOnlyList<ChatMessage> LastProvided(AgentSession? session) =>
         session is not null && _underWay.TryGetValue(session, out var underWay) ? underWay.Turn?.AsRead() ?? [] : [];
 
+    // What a context provider put after the turn's request, which the framework tells the history of as the turn ends.
+    public void Added(AgentSession? session, IReadOnlyList<ChatMessage> messages)
+    {
+        if (session is not null && _underWay.TryGetValue(session, out var underWay))
+        {
+            underWay.Turn?.Add(messages);
+        }
+    }
+
     // The conversation as the model reads it, for a caller that needs it before the turn runs. A
     // session with no key yet has no history, and asking must not mint one.
     public async Task<IReadOnlyList<ChatMessage>> ReadAsync(AgentSession session) =>
@@ -140,9 +165,33 @@ public sealed class RedisChatMessageStore(
 
         // Before the read: a rewrite made after it would be written over by this turn's append.
         await store.MarkTurnInFlightAsync(redisKey, _turnInFlightExpiry);
-        var turn = new TurnOnLine(await store.GetMessagesAsync(redisKey) ?? [], [.. context.RequestMessages]);
+        IReadOnlyList<ChatMessage> line = await store.GetMessagesAsync(redisKey) ?? [];
+        IReadOnlyList<ChatMessage> request = [.. context.RequestMessages];
+        var turn = new TurnOnLine(line, request, await CaughtUpAsync(line, request));
         _underWay.GetValue(context.Session, _ => new UnderWay(new TurnSteering())).Turn = turn;
+        _turns.Begin(redisKey, turn);
         return turn.AsRead();
+    }
+
+    // What a side chat's turn reads of the main chat ahead of its message, which is told the rest. Nothing where its
+    // sender no longer reads that one, nor for a turn that asks nothing new: a Continue goes on from the words the line
+    // ends on, and /compact asks for a summary of it.
+    private async Task<IReadOnlyList<ChatMessage>> CaughtUpAsync(
+        IReadOnlyList<ChatMessage> line, IReadOnlyList<ChatMessage> request)
+    {
+        if (mainChat is null
+            || request.LastOrDefault(m => m.Role == ChatRole.User) is not { } asked
+            || asked.GetSideChat() is not { ReadsMain: true }
+            || asked.IsContinuation() || asked.IsCompaction())
+        {
+            return [];
+        }
+
+        // Before the line (SideChatLine.CatchUp).
+        var running = _turns.Of(mainChat)?.SoFar();
+        var since = SideChatLine.CatchUp(line, await store.GetMessagesAsync(mainChat) ?? [], running);
+        asked.SetSideChat(since.Note);
+        return since.Messages;
     }
 
     // Overridden whole, not the base's StoreChatHistoryAsync: the base keeps nothing of a turn that failed.

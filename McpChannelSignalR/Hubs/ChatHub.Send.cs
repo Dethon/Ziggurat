@@ -157,7 +157,7 @@ public sealed partial class ChatHub
                 : await turns.VouchingAsync(sender.UserId, sender.SessionId, CancellationToken.None);
             if (vouching is Vouched)
             {
-                turn = turn with { SideChat = await MainChatsNewsAsync(session, turn) };
+                turn = turn with { SideChat = await SideChatOfAsync(session) };
             }
         }
         catch

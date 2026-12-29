@@ -331,6 +331,17 @@ public sealed class AgentSpecProjectionTests
             .ShouldBe(ProjectIn(_agentDefinition, "main", "home", now).RoutingSessionId);
     }
 
+    // Its main chat's messages are read from the history that one's own agent keeps.
+    [Fact]
+    public void ForAgent_ASideChat_ReadsTheHistoryItsMainChatKeeps()
+    {
+        var now = DateTimeOffset.Parse("2026-11-18T10:00:00Z");
+        var main = ProjectIn(_agentDefinition, "main", "home", now);
+
+        main.MainChat.ShouldBeNull();
+        ProjectIn(_agentDefinition, "side", "home", now, beside: "main").MainChat.ToString().ShouldBe(main.OwnHistory);
+    }
+
     private static AgentSpec ProjectIn(
         AgentDefinition definition, string conversationId, string tenantId, DateTimeOffset now, string? beside = null) =>
         AgentSpecProjection.ForAgent(

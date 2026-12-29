@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
@@ -7,6 +8,7 @@ using Domain.Judgments;
 using Domain.Prompts;
 using Domain.Skills;
 using Infrastructure.Agents;
+using Infrastructure.Agents.ChatClients;
 using Infrastructure.Metrics;
 using Infrastructure.Utils;
 using Microsoft.Extensions.AI;
@@ -135,6 +137,29 @@ public class McpAgentSkillPreloadTests
         secondRequest.SelectMany(m => m.Contents.OfType<FunctionCallContent>())
             .Count(c => c.Name == SkillLoadTool.Name).ShouldBe(1);
         secondRequest.Last().Role.Value.ShouldBe("user");
+    }
+
+    // The framework tells the history of the pair only as the turn ends, and a side chat reads the turn before that: the
+    // main chat's model was sent it from its first request.
+    [Fact]
+    public async Task ThePair_IsPartOfTheTurnWhileItRuns()
+    {
+        await using var server = await StartAsync(_homeText);
+        var turns = new TurnsUnderWay();
+        IReadOnlyList<ChatMessage> running = [];
+        var (client, _) = Capturing();
+        await using var agent = new McpAgent(
+            TestAgentSpec.Default with { McpServerEndpoints = [McpServerEndpoint.Configured(server.Endpoint)] },
+            new WatchedChatClient(client, () => running = turns.Of("agent-key:a:1:1").ShouldNotBeNull().SoFar().Finished),
+            new Mock<IThreadStateStore>().Object, NoOpMetricsPublisher.Instance, TimeProvider.System, [], [],
+            skillPreloader: Preloader(new ScriptedJudge(_ => Sure(Home))), turns: turns);
+
+        await agent.RunAsync(
+            [new ChatMessage(ChatRole.User, "enciende la luz")],
+            await agent.DeserializeSessionAsync(JsonSerializer.SerializeToElement("agent-key:a:1:1")));
+
+        running.Select(m => m.Role.Value).ShouldBe(["user", "assistant", "tool"]);
+        SkillLoadTool.LoadedIn(running).ShouldBe([Home]);
     }
 
     [Fact]
@@ -324,6 +349,16 @@ public class McpAgentSkillPreloadTests
     {
         var calls = new List<Captured>();
         return (new CapturingChatClient(calls, responses), calls);
+    }
+
+    private sealed class WatchedChatClient(IChatClient inner, Action asked) : DelegatingChatClient(inner)
+    {
+        public override IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            asked();
+            return base.GetStreamingResponseAsync(messages, options, cancellationToken);
+        }
     }
 
     private sealed class CapturingChatClient(List<Captured> calls, ChatResponse[] responses) : IChatClient

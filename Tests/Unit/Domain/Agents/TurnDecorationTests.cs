@@ -53,7 +53,7 @@ public class TurnDecorationTests
     {
         var msg = new ChatMessage(ChatRole.User, "is that normal?");
         msg.SetSenderId("fran");
-        msg.SetSideChat(new SideChatNote("a2", "assistant: Three failed.", Replying: true));
+        msg.SetSideChat(_note);
 
         var text = string.Concat(TurnDecoration.Apply(msg, TimeZoneInfo.Utc).Contents.OfType<TextContent>().Select(c => c.Text));
 
@@ -61,12 +61,39 @@ public class TurnDecorationTests
         text.ShouldContain("assistant: Three failed.");
     }
 
+    // A reply between steps has nothing unfinished to tell, and is still being written.
+    [Fact]
+    public void ASideChatsNote_SaysOnlyWhatIsSoOfTheMainChat()
+    {
+        var plain = SideChatPrompt.Note(new SideChatNote(ReadsMain: true));
+
+        SideChatPrompt.Note(new SideChatNote(ReadsMain: false)).ShouldBe(plain);
+        SideChatPrompt.Note(new SideChatNote(ReadsMain: true, Replying: true))
+            .ShouldStartWith($"{plain}\n\n[The main chat's reply is still being written.");
+        SideChatPrompt.Note(new SideChatNote(ReadsMain: true, Rewritten: true))
+            .ShouldStartWith($"{plain}\n\n[The main chat was rewritten");
+    }
+
+    [Fact]
+    public void TheHeadingOverTheMainChatsNews_IsTheHostsWordsAlone()
+    {
+        var heading = new ChatMessage(ChatRole.User, []);
+        heading.MarkMainChatsNews();
+
+        TurnDecoration.Apply(heading, TimeZoneInfo.Utc).Text.ShouldBe(SideChatPrompt.News);
+        heading.Contents.ShouldBeEmpty();
+        var read = JsonSerializer.Deserialize<ChatMessage>(JsonSerializer.Serialize(heading, ConversationJson.Options), ConversationJson.Options)!;
+        FirstText(read).ShouldBe(SideChatPrompt.News);
+    }
+
+    private static readonly SideChatNote _note = new(ReadsMain: true, Replying: true, UnderWay: "assistant: Three failed.");
+
     // Kept with the message as every host's note on it is, and read back from the store the same.
     [Fact]
     public void SideChat_ReadBackFromTheStore_IsTheSame()
     {
         var msg = new ChatMessage(ChatRole.User, "is that normal?");
-        msg.SetSideChat(new SideChatNote("a2", "assistant: Three failed.", Replying: true));
+        msg.SetSideChat(_note);
 
         var read = JsonSerializer.Deserialize<ChatMessage>(JsonSerializer.Serialize(msg, ConversationJson.Options), ConversationJson.Options)!;
 

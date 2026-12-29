@@ -66,14 +66,15 @@ public abstract record HistoryRewrite(string? LastSeen)
         var before = Stamped(history);
         var after = rewrite.Make(before, at, now);
 
-        // What a side chat was opened with is the main chat's: no page is shown it, so none can mean to change it.
+        // What a side chat was opened with is the main chat's: no page is shown it, so none can mean to change it. What
+        // it read of that one later goes with the messages it was read between, and is read again by the next.
         return Inherited(before).SequenceEqual(Inherited(after))
             ? new Rewritten(history, FailedTurnsWhole(after))
             : new RewriteRefused(RewriteRefusal.NotFound);
     }
 
     private static IEnumerable<string?> Inherited(ConversationHistory history) =>
-        history.Messages.Where(m => m.IsInherited()).Select(m => m.GetEntryId());
+        history.Messages.TakeWhile(m => m.IsInherited()).Select(m => m.GetEntryId());
 
     private static string? NameOf(ChatMessage? message, IReadOnlyList<ChatMessage> messages) =>
         messages.Index().LastOrDefault(x => ReferenceEquals(x.Item, message)) is { Item: not null } at

@@ -302,8 +302,9 @@ public static partial class FakeModelReplies
         _ => ""
     };
 
-    // The host's words ahead of a side chat's message, the main chat's news among them: nobody asks for what they quote.
-    private static readonly string _sideChatNote = SideChatPrompt.Note(new SideChatNote(null, null, false));
+    // The host's words ahead of a side chat's message, what the main chat has under way among them: nobody asks for what
+    // they quote.
+    private static readonly string _sideChatNote = SideChatPrompt.Note(new SideChatNote(ReadsMain: true));
 
     // By the tool's own name or the last segment of a namespaced one, so the domain tool and the raw
     // MCP one both answer to "glob".

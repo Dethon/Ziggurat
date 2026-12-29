@@ -40,6 +40,7 @@ public static class ChatMessageExtensions
     private const string SummaryKey = "Summary";
     private const string InheritedKey = "Inherited";
     private const string SideChatKey = "SideChat";
+    private const string MainChatsNewsKey = "MainChatsNews";
 
     extension(ChatMessage message)
     {
@@ -165,6 +166,22 @@ public static class ChatMessageExtensions
         }
 
         public void UnmarkInherited() => message.AdditionalProperties?.Remove(InheritedKey);
+
+        // The host's heading over what went on in the main chat between two messages of a side chat (SideChatLine). It
+        // has no words of its own: they are the decoration's.
+        public bool IsMainChatsNews() =>
+            message.AdditionalProperties?.GetValueOrDefault(MainChatsNewsKey) switch
+            {
+                true => true,
+                JsonElement { ValueKind: JsonValueKind.True } => true,
+                _ => false
+            };
+
+        public void MarkMainChatsNews()
+        {
+            message.AdditionalProperties ??= [];
+            message.AdditionalProperties[MainChatsNewsKey] = true;
+        }
 
         // The message's own name in its conversation, given as it is stored: how a page addresses one
         // message to rewrite or fork from. Not MessageId, which is the provider's per-call response id

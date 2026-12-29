@@ -145,44 +145,29 @@ public sealed partial class ChatHubTopicVisibilityTests
         await Eventually.Until(() => goneAtLauras.Contains(sides[1].TopicId), "Laura's page to be told");
     }
 
-    // Each message is told what went on in the main chat since the side chat last read it, the reply being written
-    // there with it, and the next goes on from there.
+    // Its turn reads the main chat as it starts, which is the agent's to do; whose words may be read is the hub's to say.
     [Fact]
-    public async Task AMessageInASideChat_IsToldWhatWentOnInTheMainChatSince()
+    public async Task AMessageInASideChat_SaysItIsOne_AndThatItsSenderReadsTheMainChat()
     {
         var fran = await ConnectAsync(Fran);
         var main = await StartTopicAsync(fran, "Plum jam");
-        await SaysAsync(main, ("u1", ChatRole.User, "how much sugar?"));
         var side = await OpenSideAsync(fran, main);
 
-        await SaysAsync(main, ("a1", ChatRole.Assistant, "half its weight"));
-        _streams.GetOrCreateStream(main.TopicId, "and pectin?", Fran);
-        await _streams.WriteMessageAsync(main.TopicId, new ChatStreamMessage { Content = "a sour apple will", MessageId = "m2" });
-        var first = await SentAsync(fran, side, "what does it say?");
-
-        first.SideChat.ShouldBe(new SideChatNote("a1", "assistant: half its weight\nassistant: a sour apple will", Replying: true));
-
-        await SaysAsync(side, ("s1", ChatRole.User, "what does it say?", first.SideChat));
-        _streams.CancelStream(main.TopicId);
-        await SaysAsync(main, ("a2", ChatRole.Assistant, "a sour apple will do"));
-        var second = await SentAsync(fran, side, "and now?");
-
-        second.SideChat.ShouldBe(new SideChatNote("a2", "assistant: a sour apple will do", Replying: false));
+        (await SentAsync(fran, side, "what does it say?")).SideChat.ShouldBe(new SideChatNote(ReadsMain: true));
         (await SentAsync(fran, main, "thanks")).SideChat.ShouldBeNull();
     }
 
     // A side chat outlives its opener's right to the main chat, and tells them nothing more of it.
     [Fact]
-    public async Task AMessageInASideChat_IsToldNothingOfAMainChatItsSenderNoLongerSees()
+    public async Task AMessageInASideChat_ReadsNothingOfAMainChatItsSenderNoLongerSees()
     {
         var fran = await ConnectAsync(Fran);
         var laura = await ConnectAsync(Laura);
         var main = await SharedTopicAsync(fran, "Plum jam");
         var side = await OpenSideAsync(laura, main);
         await fran.InvokeAsync("SetTopicShared", main.AgentId, main.ChatId, main.TopicId, false);
-        await SaysAsync(main, ("a1", ChatRole.Assistant, "Fran's own business"));
 
-        (await SentAsync(laura, side, "what does it say?")).SideChat.ShouldBe(new SideChatNote(null, null, false));
+        (await SentAsync(laura, side, "what does it say?")).SideChat.ShouldBe(new SideChatNote(ReadsMain: false));
     }
 
     // A file the composer already held is the main chat's, which no other conversation's message may name.
@@ -264,15 +249,11 @@ public sealed partial class ChatHubTopicVisibilityTests
         await _store.GetMessagesAsync(new AgentKey(Conversation(topic), topic.AgentId).ToString()) ?? [];
 
     private Task SaysAsync(TopicMetadata topic, params (string Id, ChatRole Role, string Text)[] said) =>
-        SaysAsync(topic, [.. said.Select(m => (m.Id, m.Role, m.Text, (SideChatNote?)null))]);
-
-    private Task SaysAsync(TopicMetadata topic, params (string Id, ChatRole Role, string Text, SideChatNote? Told)[] said) =>
         _store.AppendMessagesAsync(new AgentKey(Conversation(topic), topic.AgentId).ToString(),
             [.. said.Select(m =>
             {
                 var message = new ChatMessage(m.Role, m.Text);
                 message.SetEntryId(m.Id);
-                message.SetSideChat(m.Told);
                 return message;
             })]);
 }

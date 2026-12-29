@@ -100,11 +100,19 @@ public class CompactedConversationTests
         {
             UserId = "household", Summary = "Brief communicator", LastUpdated = new DateTimeOffset(2026, 1, 3, 0, 0, 0, TimeSpan.Zero)
         }));
-        said.SetSideChat(new SideChatNote(null, "assistant: Three failed.", Replying: false));
-        List<ChatMessage> line = [TurnDecoration.Apply(said, TimeZoneInfo.Utc), new(ChatRole.Assistant, "ok"), Person("go"), Calls("c1"), Results("c1")];
+        said.SetSideChat(new SideChatNote(ReadsMain: true, Replying: true, UnderWay: "assistant: Three failed."));
+        var heading = new ChatMessage(ChatRole.User, []);
+        heading.MarkMainChatsNews();
+        List<ChatMessage> line =
+        [
+            TurnDecoration.Apply(said, TimeZoneInfo.Utc), new(ChatRole.Assistant, "ok"), TurnDecoration.Apply(heading, TimeZoneInfo.Utc),
+            Person("go"), Calls("c1"), Results("c1")
+        ];
 
-        var kept = CompactedConversation.AsRead(line, ConversationCompaction.AfterCall("c1", "what was done"))[0];
+        var read = CompactedConversation.AsRead(line, ConversationCompaction.AfterCall("c1", "what was done"));
 
+        read.ShouldNotContain(m => m.Text == SideChatPrompt.News);
+        var kept = read[0];
         kept.Text.ShouldBe("Message from household:\nmake it blue");
         kept.AdditionalProperties.ShouldBeNull();
     }

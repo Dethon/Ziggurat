@@ -12,12 +12,24 @@ public sealed record TurnKept(int Drop, IReadOnlyList<ChatMessage> Append) : Tur
 
 public sealed record TurnNotKept(string Why) : TurnOutcome;
 
+// A turn as far as it got. Finished: what it was asked and every round of tools that has all its results, as they
+// will be kept. UnderWay: what it has said and called since.
+public sealed record TurnSoFar(IReadOnlyList<ChatMessage> Finished, IReadOnlyList<ChatMessage> UnderWay);
+
 // One turn against its conversation's line: opened on the line as read and the request it was read for, fed what
 // its reply streams, and told how it ended. The request may say that it retries the failed turn the line
 // ends on (FailedTurns.RetriedBy), or be a reroll: the message the line ends on, carried again under its name.
-// It works on copies: the framework writes into the messages it is handed.
-public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<ChatMessage> request)
+// It works on copies: the framework writes into the messages it is handed. News: what a side chat's turn reads of
+// its main chat ahead of its request (SideChatLine.CatchUp), and keeps there.
+public sealed class TurnOnLine(
+    IReadOnlyList<ChatMessage> line, IReadOnlyList<ChatMessage> request, IReadOnlyList<ChatMessage>? news = null)
 {
+    private readonly IReadOnlyList<ChatMessage> _news = news ?? [];
+
+    // The request as it stood when the turn began, under the names it is kept by: a side chat that reads the turn as
+    // it runs knows its messages again once they are on the line.
+    private readonly IReadOnlyList<ChatMessage> _asked = [.. request.Select(WithName)];
+
     private readonly FailedRetry? _retry = FailedTurns.RetriedBy(request, line);
 
     // The name of the person's message a reroll answers again. Never a reply's, which would hide nothing.
@@ -27,7 +39,10 @@ public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<Ch
             ? name
             : null;
 
+    // Written by the turn as it streams, and read by whoever asks how far it is (SoFar).
+    private readonly Lock _telling = new();
     private readonly List<AgentResponseUpdate> _streamed = [];
+    private IReadOnlyList<ChatMessage> _added = [];
 
     // The place on the line of the last message the turn read; none where there was none.
     public int? LastRead => line.Count == 0 ? null : line.Count - 1;
@@ -37,10 +52,47 @@ public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<Ch
     public IReadOnlyList<ChatMessage> AsRead() =>
     [
         .. FailedTurns.LeftOut(_again is null ? line : line.SkipLast(1)),
+        .. _news,
         .. _retry?.Earlier.Select(FailedTurns.Answered) ?? []
     ];
 
-    public void Stream(AgentResponseUpdate update) => _streamed.Add(update);
+    public void Stream(AgentResponseUpdate update)
+    {
+        lock (_telling)
+        {
+            _streamed.Add(update);
+        }
+    }
+
+    // What the run put after the request before it asked the model, which is told again as the turn ends (End).
+    public void Add(IReadOnlyList<ChatMessage> added) => Volatile.Write(ref _added, [.. added.Select(m => m.Copied())]);
+
+    // For a side chat, which reads the turn as it runs. Asked from another turn's thread.
+    public TurnSoFar SoFar()
+    {
+        List<AgentResponseUpdate> streamed;
+        lock (_telling)
+        {
+            streamed = [.. _streamed];
+        }
+
+        var messages = streamed.ToAgentResponse().Messages;
+        var finished = FinishedOf(messages);
+        var model = ModelOf(_asked);
+        var rounds = LostThought.LeftOut(Said(messages.Take(finished)));
+        foreach (var message in rounds)
+        {
+            message.SetModel(message.GetModel() ?? model);
+        }
+
+        return new TurnSoFar(
+            [
+                .. _retry?.Earlier.Select(FailedTurns.Answered) ?? [],
+                .. _asked.Concat(Volatile.Read(ref _added)).Select(m => m.Copied()),
+                .. rounds
+            ],
+            [.. messages.Skip(finished)]);
+    }
 
     // Added: what the run put after the request that the turn keeps with it (a skill loaded ahead of the answer).
     // Since: the line as it now is, from the last message the turn read (LastRead) on. It changes nothing, so a
@@ -78,15 +130,26 @@ public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<Ch
         // kept again marked as the failed turn it was, in its place and under its name. A failed turn retried is
         // taken off whole: the conversation keeps what was said once, as the person's screen does. Neither where
         // another writer added to the line since, whose messages its end now is: there the turn goes after them.
-        var asked = failed ? request : request.Where(m => _again is null || m.GetEntryId() != _again);
-        var drop = Holds(since) && since.Count == 1
-            ? (_retry?.Replaces ?? 0) + (failed && _again is not null ? 1 : 0)
-            : 0;
+        //
+        // News goes ahead of the words it was read with, so a message rerolled after some moves behind it. None is kept
+        // with a failed turn, which the model never reads: the next turn reads it anew. Nor behind another writer's
+        // words, where the message rerolled cannot move.
+        var isLast = Holds(since) && since.Count == 1;
+        var news = failed || (_again is not null && !isLast) ? [] : _news;
+        var moves = _again is not null && (failed || news.Count > 0);
+        var drop = isLast ? (_retry?.Replaces ?? 0) + (moves ? 1 : 0) : 0;
+        IEnumerable<ChatMessage> asked = (_again, moves) switch
+        {
+            (null, _) => request.Zip(_asked, (m, named) => UnderItsName(m, named.GetEntryId()!, drop)),
+            (_, false) => request.Where(m => m.GetEntryId() != _again).Select(m => m.Copied()),
+            _ when failed => request.Select(m => m.Copied()),
+            _ => request.Select(m => m.GetEntryId() == _again ? Moved(m) : m.Copied())
+        };
         IEnumerable<ChatMessage> words =
-            [.. _retry?.Earlier.Select(FailedTurns.Answered) ?? [], .. asked.Concat(added).Select(m => m.Copied())];
+            [.. news, .. _retry?.Earlier.Select(FailedTurns.Answered) ?? [], .. asked, .. added.Select(m => m.Copied())];
 
         // Each message of the reply keeps the model its turn ran on, which the turn's message carries.
-        var model = request.LastOrDefault(m => m.Role == ChatRole.User)?.GetModel();
+        var model = ModelOf(request);
         foreach (var message in reply)
         {
             message.SetTimestamp(message.GetTimestamp() ?? at);
@@ -96,18 +159,45 @@ public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<Ch
         return new TurnKept(drop, Named([.. failed ? words.Select(FailedTurns.Failed) : words, .. reply], drop));
     }
 
+    private static string? ModelOf(IReadOnlyList<ChatMessage> request) =>
+        request.LastOrDefault(m => m.Role == ChatRole.User)?.GetModel();
+
+    private static ChatMessage WithName(ChatMessage message)
+    {
+        var copy = message.Copied();
+        copy.SetEntryId(copy.GetEntryId() ?? Guid.NewGuid().ToString("N"));
+        return copy;
+    }
+
+    // A message of the request under the name it has had since the turn began, unless it takes a failed one's place.
+    // It then keeps that one's name, so whatever was kept under it (the versions of a reroll that failed) is still
+    // found by it.
+    private ChatMessage UnderItsName(ChatMessage message, string name, int drop)
+    {
+        var copy = message.Copied();
+        copy.SetEntryId(message.GetEntryId()
+            ?? (drop > 0 && _retry?.Again is { } failed && FailedTurns.IsAgain(message, failed) ? failed.GetEntryId() : null)
+            ?? name);
+        return copy;
+    }
+
+    // A message rerolled, as the line has it, told what this turn was told of the main chat.
+    private ChatMessage Moved(ChatMessage again)
+    {
+        var copy = line[^1].Copied();
+        copy.SetSideChat(again.GetSideChat());
+        return copy;
+    }
+
     // Every message kept has a name of its own on the line. A name the line still holds elsewhere is not this
-    // message's, and a legacy one is nobody's. A retry keeps the name of the message it replaces, so whatever
-    // was kept under it (the versions of a reroll that failed) is still found by it.
+    // message's, and a legacy one is nobody's.
     private IReadOnlyList<ChatMessage> Named(IReadOnlyList<ChatMessage> kept, int drop)
     {
         var held = line.SkipLast(drop).Select(m => m.GetEntryId()).ToHashSet();
         foreach (var message in kept.Where(
                      m => m.GetEntryId() is not { } name || HistoryEntries.IsLegacy(name) || held.Contains(name)))
         {
-            message.SetEntryId(drop > 0 && _retry?.Again is { } failed && FailedTurns.IsAgain(message, failed)
-                ? failed.GetEntryId() ?? Guid.NewGuid().ToString("N")
-                : Guid.NewGuid().ToString("N"));
+            message.SetEntryId(Guid.NewGuid().ToString("N"));
         }
 
         foreach (var message in kept)
@@ -136,12 +226,32 @@ public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<Ch
     // goes too, since no model can continue from it. It is marked cut off (Continuation.CutOffMarkOf).
     private IReadOnlyList<ChatMessage> SaidSoFar()
     {
-        var messages = _streamed.ToAgentResponse().Messages;
-        var answered = messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>()
-            .Select(r => r.CallId).ToHashSet();
-        var kept = WithErrorsBeside(messages.Select(finished).Where(isSaid));
+        var kept = Said(_streamed.ToAgentResponse().Messages);
         Continuation.CutOffMarkOf(kept)?.MarkInterrupted();
         return LostThought.LeftOut(kept);
+    }
+
+    // How many of a running reply's messages are over: through the last round whose every call has its result.
+    private static int FinishedOf(IList<ChatMessage> messages)
+    {
+        var answered = AnsweredIn(messages);
+        return messages.Index().Reverse()
+            .Where(x => x.Item.Role == ChatRole.Tool && callsBefore(x.Index).All(call => answered.Contains(call.CallId)))
+            .Select(x => x.Index + 1)
+            .FirstOrDefault();
+
+        IEnumerable<FunctionCallContent> callsBefore(int at) =>
+            messages.Take(at).Reverse().Select(m => m.Contents.OfType<FunctionCallContent>()).FirstOrDefault(calls => calls.Any()) ?? [];
+    }
+
+    private static HashSet<string> AnsweredIn(IEnumerable<ChatMessage> messages) =>
+        [.. messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>().Select(r => r.CallId)];
+
+    private static IReadOnlyList<ChatMessage> Said(IEnumerable<ChatMessage> streamed)
+    {
+        IReadOnlyList<ChatMessage> messages = [.. streamed];
+        var answered = AnsweredIn(messages);
+        return WithErrorsBeside(messages.Select(finished).Where(isSaid));
 
         ChatMessage finished(ChatMessage message)
         {

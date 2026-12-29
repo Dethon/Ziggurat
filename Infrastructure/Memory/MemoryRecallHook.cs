@@ -349,7 +349,7 @@ public class MemoryRecallHook(
     // whose reply it carries on.
     private static string RecallWindowText(ChatMessage message, ChatMessage[]? persisted, int windowUserTurns) =>
         string.Join("\n", (persisted ?? [])
-            .Where(Transcript.StartsPersonsTurn)
+            .Where(m => Transcript.StartsPersonsTurn(m) && !m.IsMainChatsNews())
             .Concat(message.IsContinuation() ? [] : [message])
             .TakeLast(Math.Max(1, windowUserTurns))
             .Select(m => m.Text));

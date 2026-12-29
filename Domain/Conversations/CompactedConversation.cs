@@ -150,7 +150,8 @@ public static class CompactedConversation
         string?[] decorations =
         [
             message.GetMemoryContext() is { } memory ? RecallBlock.Render(memory) : null,
-            message.GetSideChat() is { } note ? TurnDecoration.SideChatBlock(note) : null
+            message.GetSideChat() is { } note ? TurnDecoration.SideChatBlock(note) : null,
+            message.IsMainChatsNews() ? SideChatPrompt.News : null
         ];
         return string.Concat(message.Contents.OfType<TextContent>().Select(t => t.Text).Where(text => !decorations.Contains(text)));
     }

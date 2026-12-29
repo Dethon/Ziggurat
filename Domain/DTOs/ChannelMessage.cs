@@ -84,7 +84,7 @@ public record ChannelMessage
     // agent keeps no turn (ChannelCancelNotification.ReturnedTurnKeys).
     public IReadOnlyList<string>? ReturnedTurnKeys { get; init; }
 
-    // Sent in a side chat: what it is told of the main chat (ChannelMessageNotification.SideChat).
+    // Sent in a side chat, and whether its sender still reads the main chat (ChannelMessageNotification.SideChat).
     public SideChatNote? SideChat { get; init; }
 
     // Files sent with this message, as references rather than bytes. Where the bytes rest is the

@@ -12,6 +12,7 @@ namespace Tests.Unit.Domain.Conversations;
 //   TurnOnLineTests.cs          an answered turn, the names its messages are kept under, a reroll
 //   TurnOnLineTests.CutOff.cs   a turn stopped, or out of room
 //   TurnOnLineTests.Failed.cs   a turn that failed, and the retry of it
+//   TurnOnLineTests.News.cs     a turn read as it runs, and one that reads its main chat's news first
 public partial class TurnOnLineTests
 {
     private static readonly DateTimeOffset _at = new(2026, 12, 26, 10, 0, 0, TimeSpan.Zero);
@@ -220,9 +221,9 @@ public partial class TurnOnLineTests
     // Answers what the model read. `meanwhile` is what became of the line while the turn ran.
     private IReadOnlyList<ChatMessage> Take(
         TurnEnding ending, IReadOnlyList<ChatMessage> asked, IReadOnlyList<ChatMessage>? added = null,
-        Action? meanwhile = null, IReadOnlyList<AgentResponseUpdate>? streamed = null)
+        Action? meanwhile = null, IReadOnlyList<AgentResponseUpdate>? streamed = null, IReadOnlyList<ChatMessage>? news = null)
     {
-        var turn = new TurnOnLine([.. _line], asked);
+        var turn = new TurnOnLine([.. _line], asked, news);
         IReadOnlyList<ChatMessage> read = [.. turn.AsRead(), .. asked, .. added ?? []];
         (streamed ?? []).ToList().ForEach(turn.Stream);
         meanwhile?.Invoke();

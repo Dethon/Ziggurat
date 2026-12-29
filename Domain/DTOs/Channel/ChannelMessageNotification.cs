@@ -96,8 +96,8 @@ public record ChannelMessageNotification
     // the history from the same words said before. Populated by the SignalR channel alone.
     public string? SentAs { get; init; }
 
-    // The message was sent in a side chat, with what it is told of the main chat it was opened beside. Populated by
-    // the SignalR channel alone, whose hub sees the reply still being written there.
+    // The message was sent in a side chat, and whether its sender still reads the main chat it was opened beside, which
+    // is the hub's to say. Populated by the SignalR channel alone; the agent adds the rest (SideChatNote).
     public SideChatNote? SideChat { get; init; }
 
     // Files sent with this message, as references rather than bytes. Part of the shared protocol

@@ -41,6 +41,11 @@ public static class TurnDecoration
                 .ToList();
         }
 
+        if (decorated.IsMainChatsNews())
+        {
+            decorated.Contents = [new TextContent(SideChatPrompt.News)];
+        }
+
         if (decorated.GetSideChat() is { } sideChat)
         {
             decorated.Contents = decorated.Contents.Prepend(new TextContent(SideChatBlock(sideChat))).ToList();

@@ -176,9 +176,9 @@ _Avoid_: conversation, thread, chat, session
 
 **Side chat**:
 A conversation opened beside another, its **main chat**, to ask something without interrupting it. It knows
-all that was said there, and is told with each message what went on there since; nothing said in it reaches
-the main chat unless a person adds it. It is a topic of its own, kept under the main chat and in no list of
-topics, and it is deleted with it. A side chat has none of its own.
+all that was said there, and reads with each message what went on there since, a running reply's finished
+steps included; nothing said in it reaches the main chat unless a person adds it. It is a topic of its own,
+kept under the main chat and in no list of topics, and it is deleted with it. A side chat has none of its own.
 _Avoid_: fork, thread, sub-chat, btw
 
 **Review copy**:
