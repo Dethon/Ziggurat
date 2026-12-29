@@ -62,7 +62,7 @@
 
         Subscribe(ComposerStore.StateObservable, state => state.Limits, _ => StateHasChanged());
 
-        Subscribe(ComposerStore.StateObservable, state => state.HeldSend, held => _heldSend = held);
+        Subscribe(ComposerStore.StateObservable, state => state.HeldFor(_topicId), held => _heldSend = held);
 
         Subscribe(ComposerStore.StateObservable, state => state.Speech, speech => _speech = speech);
 
@@ -109,7 +109,7 @@
             // The microphone element is always in the markup, only hidden when the control is
             // Send, so the browser registers against it once and never loses its listeners to a
             // keystroke.
-            await Dictation.RegisterAsync(_micRef);
+            await Dictation.RegisterAsync(_micRef, null);
         }
 
         // Typing sizes the field in the browser (js/input.js). Words put in it, and a field put back once a strip

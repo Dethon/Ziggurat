@@ -79,7 +79,7 @@ public sealed class OpenTopicEffect : IDisposable
             return;
         }
 
-        _dispatcher.Dispatch(new SelectTopic(topicId));
+        _dispatcher.Dispatch(new SelectTopic(topicId, SideChatId: asked?.SideChatId));
     }
 
     public void Dispose()

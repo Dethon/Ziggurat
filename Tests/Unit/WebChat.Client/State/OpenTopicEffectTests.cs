@@ -170,6 +170,20 @@ public sealed class OpenTopicEffectTests : IDisposable
         _launch.Spent.ShouldBe(1);
     }
 
+    // A reply given in a side chat names both: the side chat is opened with the conversation it is beside.
+    [Fact]
+    public async Task AnAddressNamingASideChat_OpensItsConversationWithIt()
+    {
+        _launch.Topic = new LaunchTopic("agent-1", "topic-1", "side-1");
+        SelectTopic? opened = null;
+        using var _ = _dispatcher.RegisterHandler<SelectTopic>(action => opened = action);
+
+        _dispatcher.Dispatch(new TopicsLoaded([Topic("topic-1")]));
+
+        await Tests.Eventually.Until(() => opened is not null, "the conversation the address names to be opened");
+        opened.ShouldBe(new SelectTopic("topic-1", SideChatId: "side-1"));
+    }
+
     // A conversation the list does not hold (archived, past the first page, left out by the list's
     // filter) opens nothing — not the remembered one, which is not what the tap was about. The app
     // lands on the space's list.

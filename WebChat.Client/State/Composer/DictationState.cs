@@ -33,6 +33,9 @@ public sealed record DictationState
 {
     public DictationStatus Status { get; init; } = DictationStatus.Idle;
 
+    // The side chat whose composer the microphone was last pressed in, or null for the main chat's.
+    public string? SideChatId { get; init; }
+
     // A refused permission, or a browser without the APIs: the control stops trying for the
     // session rather than staying dead under a finger that keeps pressing it.
     public bool Unavailable { get; init; }
@@ -45,6 +48,11 @@ public sealed record DictationState
     public string? Hint { get; init; }
 
     public PendingTranscript? Transcript { get; init; }
+
+    // The dictation as one composer shows it: everything of its own, and of the other's only that there is no
+    // microphone to be had.
+    public DictationState In(string? sideChatId) =>
+        SideChatId == sideChatId ? this : new DictationState { Unavailable = Unavailable };
 
     public bool IsRecording => Status is DictationStatus.Recording or DictationStatus.Latched;
 }

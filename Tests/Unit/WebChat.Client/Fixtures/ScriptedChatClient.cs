@@ -70,6 +70,7 @@ public sealed class ScriptedChatClient : IAsyncDisposable
             typeof(AgentActivityEffect), typeof(AgentSettingsEffect), typeof(StreamResumeEffect),
             typeof(AttachmentEffect), typeof(DictationEffect), typeof(VoiceModeEffect), typeof(TopicRenameEffect),
             typeof(TopicShareEffect), typeof(TopicArchiveEffect), typeof(TopicMoveEffect), typeof(TopicConfigEffect), typeof(QueueEffect), typeof(ReturnedMessagesEffect),
+            typeof(SideChatEffect),
             typeof(UsageStore), typeof(ConversationUsageEffect), typeof(ReplyStepsEffect),
             typeof(ApprovalWaiverStore), typeof(ApprovalWaiverEffect), typeof(LastVisitEffect)
         }.ToList().ForEach(type => Services.GetRequiredService(type));
@@ -251,6 +252,7 @@ public sealed class ScriptedChatClient : IAsyncDisposable
     {
         connection.Answer("GetRankedTopicPage", new TopicPage([], null));
         connection.Answer("GetTopicPageFiltered", new TopicPage([], null));
+        connection.Answer("GetSideChats", new TopicPage([], null));
         connection.Answer("GetHistoryOutline", (IReadOnlyList<ChatHistoryMessage>)[]);
         connection.Answer("GetAgents", (IReadOnlyList<AgentCatalogEntry>)[]);
         // A household that saved no spaces has the one default space, and a test's hearth beside it.

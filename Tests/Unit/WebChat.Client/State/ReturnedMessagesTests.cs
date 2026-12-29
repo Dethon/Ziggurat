@@ -96,6 +96,40 @@ public sealed class ReturnedMessagesTests
         ComposerSelectors.Place("", client.Composer.State.Handed!).ShouldBe("queued while asleep");
     }
 
+    // A side chat has a composer of its own, on screen beside the main chat's.
+    [Fact]
+    public async Task ReturnedInTheSideChatOnScreen_TheyLandInItsComposer()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        Seed(client, open: "topic-1");
+        client.Dispatcher.Dispatch(new AddTopic(StoredTopic.FromMetadata(TestChat.SideChat("side-1", "topic-1"))));
+        client.Dispatcher.Dispatch(new OpenSideChat("topic-1", "side-1"));
+        await TestChat.Eventually(() => transport.Calls.Any(c => c.MethodName == "TakeReturned" && c.Arguments.Contains("side-1")));
+        transport.Answer("TakeReturned", args => (IReadOnlyList<ReturnedMessage>)[new ReturnedMessage("q1", $"queued in {args[0]}", [], null)]);
+
+        transport.Raise("OnQueueReturned", new QueueReturnedNotification("side-1", "default"));
+
+        await TestChat.Eventually(() => client.Composer.State.Handed is not null);
+        (client.Composer.State.Handed!.TopicId, client.Composer.State.Handed.Text).ShouldBe(("side-1", "queued in side-1"));
+    }
+
+    // Held by the page as any topic's are, until the composer they were written in is back on screen.
+    [Fact]
+    public async Task GivenBackAfterTheSideChatClosed_TheyWaitForItToBeOpenedAgain()
+    {
+        await using var client = new ScriptedChatClient();
+        await client.ConnectAsync();
+        Seed(client, open: "topic-1");
+        client.Dispatcher.Dispatch(new AddTopic(StoredTopic.FromMetadata(TestChat.SideChat("side-1", "topic-1"))));
+
+        client.Dispatcher.Dispatch(new WordsGivenBack("side-1", [new ReturnedMessage("q1", "never sent", [], null)]));
+        client.Composer.State.Handed.ShouldBeNull();
+        client.Dispatcher.Dispatch(new OpenSideChat("topic-1", "side-1"));
+
+        client.Composer.State.Handed.ShouldNotBeNull().TopicId.ShouldBe("side-1");
+    }
+
     // The hub hands them over once, so an answer that lands after the person moved to another topic is
     // kept on the page for the topic they came from rather than dropped or put in the wrong composer.
     [Fact]

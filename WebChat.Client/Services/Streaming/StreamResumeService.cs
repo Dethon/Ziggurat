@@ -201,10 +201,10 @@ public sealed class StreamResumeService(
         }
 
         // What waits behind the reply is asked for too, which this page may have been away for. Not awaited: the
-        // reply is shown first, and chips that cannot be read stay as they were. The topic on screen is
+        // reply is shown first, and chips that cannot be read stay as they were. A topic on screen is
         // left to the open and the return to live, which ask already, so it is asked once; a topic
         // resumed behind it has nobody else to ask.
-        if (topicsStore.State.SelectedTopicId != topic.TopicId)
+        if (!topicsStore.State.IsOnScreen(topic.TopicId))
         {
             CatchUpQueueAsync(topic.TopicId).LogFaults(logger, "queue catch-up");
         }

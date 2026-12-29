@@ -55,6 +55,9 @@ public sealed record TopicsState
     public bool IsOnScreen(string? topicId) =>
         topicId is not null && (topicId == SelectedTopicId || topicId == OpenSideChat?.TopicId);
 
+    public IReadOnlyList<string> OnScreen =>
+        [.. new[] { SelectedTopicId, OpenSideChat?.TopicId }.OfType<string>()];
+
     public IReadOnlyList<AgentCatalogEntry> Agents { get; init; } = [];
     public string? SelectedAgentId { get; init; }
     // Which list is being read, the ordinary one or the archive. Where a topic is archived by its age

@@ -13,12 +13,12 @@ internal sealed class SendHold(IChatLiveConnection connection, IDispatcher dispa
     public static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(500);
 
     // Runs `go` each time the connection is live until it answers true. False when that did not happen in time.
-    // waiting: the words to say are waiting, where the page draws them nowhere yet.
-    public async Task<bool> OutlastAsync(Func<Task<bool>> go, string? waiting = null)
+    // waiting: the words to say are waiting, where the page draws them nowhere yet, in topicId's composer.
+    public async Task<bool> OutlastAsync(Func<Task<bool>> go, string topicId, string? waiting = null)
     {
         if (waiting is not null)
         {
-            dispatcher.Dispatch(new SendHeld(waiting));
+            dispatcher.Dispatch(new SendHeld(topicId, waiting));
         }
 
         try
@@ -40,7 +40,7 @@ internal sealed class SendHold(IChatLiveConnection connection, IDispatcher dispa
         {
             if (waiting is not null)
             {
-                dispatcher.Dispatch(new SendHoldEnded());
+                dispatcher.Dispatch(new SendHoldEnded(topicId));
             }
         }
     }

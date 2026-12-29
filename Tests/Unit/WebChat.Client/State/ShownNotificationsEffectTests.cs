@@ -60,6 +60,20 @@ public sealed class ShownNotificationsEffectTests : IDisposable
         _shown.Closed.ShouldBe(["any t1", "any t1"]);
     }
 
+    [Fact]
+    public void ASideChatOnScreen_TakesItsOwnNotificationAsWell()
+    {
+        _dispatcher.Dispatch(new TopicsLoaded([Topic("t1", held: 4, read: 2)]));
+        _dispatcher.Dispatch(new SelectTopic("t1"));
+        _dispatcher.Dispatch(new AddTopic(StoredTopic.FromMetadata(TestChat.SideChat("side-1", "t1"))));
+
+        _dispatcher.Dispatch(new OpenSideChat("t1", "side-1"));
+        _shown.Closed.ShouldBe(["any t1", "any side-1"]);
+
+        _dispatcher.Dispatch(new PageVisible());
+        _shown.Closed.ShouldBe(["any t1", "any side-1", "any t1", "any side-1"]);
+    }
+
     // What the page holds of the others is as old as its sleep: a reply it has not heard of is not read.
     [Fact]
     public void ThePageSeenAgain_ShowingNoConversation_TakesNothing()

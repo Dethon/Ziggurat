@@ -43,7 +43,8 @@ public record SearchTopics(string Query) : IAction;
 public record RefreshTopicList : IAction;
 
 // Begun: the topic just made of the new conversation on screen, by its first words or a file.
-public record SelectTopic(string? TopicId, bool Begun = false) : IAction;
+// SideChatId: the side chat to open with it, once the hub has said what side chats it has.
+public record SelectTopic(string? TopicId, bool Begun = false, string? SideChatId = null) : IAction;
 
 // The command: open a side chat beside a conversation. words: what it is asked at once. quote: what waits unsent in its
 // composer. typed: what stood in the main chat's composer, whose files go along; it is put back there if none was opened.

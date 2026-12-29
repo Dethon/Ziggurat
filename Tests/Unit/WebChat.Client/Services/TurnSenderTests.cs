@@ -209,7 +209,7 @@ public sealed class TurnSenderTests
         client.LoseTheServer();
         await lost.RaiseReconnectingAsync(null);
         var outcome = SendAsync(client, "hello");
-        client.Composer.State.HeldSend.ShouldBe("hello");
+        client.Composer.State.HeldFor("topic-1").ShouldBe("hello");
 
         client.Dispatcher.Dispatch(new SelectTopic("topic-2"));
         client.Dispatcher.Dispatch(new TopicsLoaded([.. listed.Select(StoredTopic.FromMetadata)]));
@@ -352,12 +352,13 @@ public sealed class TurnSenderTests
 
         var outcome = SendAsync(client, "hello");
 
-        client.Composer.State.HeldSend.ShouldBe("hello");
+        client.Composer.State.HeldFor("topic-1").ShouldBe("hello");
+        client.Composer.State.HeldFor("topic-2").ShouldBeNull();
         Shown(client).ShouldBeEmpty();
         client.Factory.CreateBehavior = ordinary;
         await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(500));
         (await outcome).ShouldBe(TurnOutcome.Started);
-        client.Composer.State.HeldSend.ShouldBeNull();
+        client.Composer.State.HeldFor("topic-1").ShouldBeNull();
         Shown(client).ShouldBe(["user: hello"]);
     }
 

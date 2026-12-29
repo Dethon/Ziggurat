@@ -147,7 +147,7 @@ public sealed class ConversationReads(
     // seen again (TopicSelectionEffect).
     private async Task MarkReadIfViewedAsync(StoredTopic topic)
     {
-        if (topicsStore.State.SelectedTopicId == topic.TopicId && !await pageVisibility.IsHiddenAsync())
+        if (topicsStore.State.IsOnScreen(topic.TopicId) && !await pageVisibility.IsHiddenAsync())
         {
             await topicService.MarkTopicReadAsync(topic.AgentId, topic.ChatId, topic.TopicId);
         }

@@ -160,15 +160,15 @@ public sealed class HistoryEditEffectTests : IDisposable
     {
         var forked = new TopicMetadata("fork-1", 70, 80, "jonas", "Chat (fork)", DateTimeOffset.UtcNow, null, OwnerId: "me");
         _topicService.ForkAnswer = new ForkedTopic(forked, "hola");
-        string? offered = null;
-        using var _ = _dispatcher.RegisterHandler<OfferComposerText>(a => offered = a.Text);
+        OfferComposerText? offered = null;
+        using var _ = _dispatcher.RegisterHandler<OfferComposerText>(a => offered = a);
 
         await _effect.HandleForkAsync("t", "e1");
 
         _topicService.Forked.ShouldHaveSingleItem().ShouldBe(("jonas", "t", 7L, "e1"));
         _topicsStore.State.Topics.ShouldContain(t => t.TopicId == "fork-1");
         _topicsStore.State.SelectedTopicId.ShouldBe("fork-1");
-        offered.ShouldBe("hola");
+        offered.ShouldBe(new OfferComposerText("fork-1", "hola"));
     }
 
     [Fact]

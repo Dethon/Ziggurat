@@ -85,7 +85,7 @@ public sealed class TurnSender(
             // Only a send made while the page already knows it is not live waits here: on a live one this costs
             // nothing, not even the probe.
             if (connectionStore.State.Status != ConnectionStatus.Connected
-                && !await _hold.OutlastAsync(() => Task.FromResult(true), words))
+                && !await _hold.OutlastAsync(() => Task.FromResult(true), turn.TopicId, words))
             {
                 return GiveBack(turn);
             }
@@ -212,7 +212,7 @@ public sealed class TurnSender(
         var asked = 0;
         if (!await askAsync())
         {
-            await _hold.OutlastAsync(askAsync, waiting);
+            await _hold.OutlastAsync(askAsync, topic.TopicId, waiting);
         }
 
         if (receipt is null && asked > 0)
@@ -304,9 +304,10 @@ public sealed class TurnSender(
     }
 
     // Picking a file with nothing selected starts the conversation there and then, before a word
-    // has been typed, so it is named after the file. The opening message is what the person meant
-    // to call it, and it renames the conversation the way the header field does — the file's name
-    // stands only when the message is nothing but files.
+    // has been typed, so it is named after the file; a side chat opened with nothing to ask is named for
+    // want of anything. The opening message is what the person meant to call it, and it renames the
+    // conversation the way the header field does — the stand-in stays only when the message is nothing but
+    // files.
     //
     // Bounded to the opening turn by two conditions, not one: the marker is gone the moment the
     // rename lands, and an empty transcript keeps a send that races a history load from renaming

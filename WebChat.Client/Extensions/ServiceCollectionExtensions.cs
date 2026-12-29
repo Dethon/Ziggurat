@@ -160,6 +160,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<ConversationUsageEffect>();
             services.AddScoped<ReplyStepsEffect>();
             services.AddScoped<ReturnedMessagesEffect>();
+            services.AddScoped<SideChatEffect>();
             services.AddScoped<ShownNotificationsEffect>();
 
             return services;

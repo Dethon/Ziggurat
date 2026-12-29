@@ -79,6 +79,13 @@ public interface ITopicService
 
     Task<HubResult<ForkedTopic>> ForkAsync(string agentId, string topicId, long chatId, string entryId);
 
+    // sideTopicId is chosen here, so asking again after a lost answer opens no second one. files: the main chat's own,
+    // which the answer names again as the side chat's.
+    Task<HubResult<StartedSideChat>> StartSideChatAsync(
+        string agentId, string topicId, long chatId, string sideTopicId, string name, IReadOnlyList<AttachmentReference> files);
+
+    Task<HubResult<TopicPage>> GetSideChatsAsync(string agentId, string topicId, long chatId);
+
     Task<HubResult<Nothing>> SwitchVersionAsync(
         string agentId, string topicId, long chatId, string slot, int index, string? lastSeen);
 
