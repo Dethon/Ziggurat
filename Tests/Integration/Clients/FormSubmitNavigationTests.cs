@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Domain.Contracts;
 using Domain.Judgments;
+using Infrastructure.Clients.Browser;
 using Microsoft.Playwright;
 using Shouldly;
 using Tests.Integration.Fixtures;
@@ -199,35 +200,28 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
     private Task AClickWhoseRequestSendsThePageOnAMomentLater_ThenOneWhoseRequestIsLate_AreAnsweredFromWhereEachArrived() =>
         EachIsAnsweredFromWhereItArrived("/asks-then-goes", ("Reservar", "/slow-done", "Recibido tarde"), ("Comprar", "/done", "Recibido"));
 
-    // A click is given a second and a half to show that it asked for anything, and two suites at once have outlasted
-    // it: the claim is read off one where the page was seen to leave.
-    private async Task EachIsAnsweredFromWhereItArrived(string opens, params (string Button, string Arrives, string Says)[] clicks) =>
-        (await LatencyBudget.HoldsOnceAsync(() => EachWasSeenToLeaveAsync(opens, clicks))).ShouldBeTrue(opens);
-
-    private async Task<bool> EachWasSeenToLeaveAsync(string opens, (string Button, string Arrives, string Says)[] clicks)
+    // Loaded, the browser has told of a click's request later than the second and a half a click is given to show that
+    // it asked for anything; each of these does.
+    private async Task EachIsAnsweredFromWhereItArrived(string opens, params (string Button, string Arrives, string Says)[] clicks)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
-        var left = 0;
-        await WithPageAsync(opens, async (sessionId, snapshot) =>
+        await using var browser = new PlaywrightWebBrowser(
+            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint!),
+            gestureDeadline: CamoufoxBackend.Patience, gestureGrace: CamoufoxBackend.Patience);
+        await WithPageAsync(browser, opens, async (sessionId, snapshot) =>
         {
             foreach (var (button, arrives, says) in clicks)
             {
-                var result = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, button)));
+                var result = await browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, button)));
 
                 result.Status.ShouldBe(WebActionStatus.Success, $"{button}: {result.ErrorMessage}");
-                if (!result.NavigationOccurred)
-                {
-                    return;
-                }
-
-                left++;
+                result.NavigationOccurred.ShouldBeTrue(button);
                 result.Url.ShouldBe($"{Site}{arrives}", button);
                 snapshot = result.Snapshot.ShouldNotBeNull(button);
                 snapshot.ShouldContain(says, customMessage: button);
             }
         });
-        return left == clicks.Length;
     }
 
     // A form that posts to its own address is answered by a new document under the old url. Read as
@@ -237,7 +231,7 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
-        await WithPageAsync("/same-address", async (sessionId, snapshot) =>
+        await WithPageAsync(fixture.Browser, "/same-address", async (sessionId, snapshot) =>
         {
             var save = RefOf(snapshot, "Guardar");
             var result = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, save));
@@ -262,7 +256,7 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
-        await WithPageAsync("/within", async (sessionId, snapshot) =>
+        await WithPageAsync(fixture.Browser, "/within", async (sessionId, snapshot) =>
         {
             var press = RefOf(snapshot, "Pulsar");
 
@@ -291,21 +285,21 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
         });
     }
 
-    private async Task WithPageAsync(string path, Func<string, string, Task> test)
+    private static async Task WithPageAsync(PlaywrightWebBrowser browser, string path, Func<string, string, Task> test)
     {
-        await fixture.Browser.RouteOnContextAsync($"{Site}/**", ServeAsync);
+        await browser.RouteOnContextAsync($"{Site}/**", ServeAsync);
         var sessionId = $"test-{Guid.NewGuid():N}";
         try
         {
-            var nav = await fixture.Browser.NavigateAsync(
+            var nav = await browser.NavigateAsync(
                 new BrowseRequest(sessionId, $"{Site}{path}") { Caller = JudgmentCaller.None });
             nav.Status.ShouldBe(BrowseStatus.Success, nav.ErrorMessage);
-            var snapshot = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
+            var snapshot = await browser.SnapshotAsync(new SnapshotRequest(sessionId));
             await test(sessionId, snapshot.Snapshot.ShouldNotBeNull());
         }
         finally
         {
-            await fixture.Browser.CloseSessionAsync(sessionId);
+            await browser.CloseSessionAsync(sessionId);
         }
     }
 }

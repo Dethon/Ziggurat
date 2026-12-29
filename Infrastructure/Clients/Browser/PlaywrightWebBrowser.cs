@@ -37,6 +37,7 @@ public partial class PlaywrightWebBrowser(
     TimeSpan? navigationDeadline = null,
     TimeSpan? gestureNavigationDeadline = null,
     TimeSpan? gestureDeadline = null,
+    TimeSpan? gestureGrace = null,
     TimeSpan? frameDeadline = null,
     TimeProvider? clock = null,
     string? timeZone = null,
@@ -95,8 +96,9 @@ public partial class PlaywrightWebBrowser(
     // behind, and neither has a bound of its own.
     private readonly TimeSpan _connectDeadline = connectDeadline ?? TimeSpan.FromSeconds(60);
 
-    // A click that changed nothing waits this for a popup it may have opened: past a second on a cold page.
-    private static readonly TimeSpan _popupGrace = TimeSpan.FromMilliseconds(1500);
+    // A click that changed nothing waits this for what it may have asked for, a popup or a request: past a second on
+    // a cold page.
+    private readonly TimeSpan _gestureGrace = gestureGrace ?? TimeSpan.FromMilliseconds(1500);
 
     private PlaywrightHandoffTabs? _handoffTabs;
 

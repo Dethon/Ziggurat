@@ -17,7 +17,8 @@ public sealed class EvalBrowser : IAsyncLifetime
     {
         Areas = new WebFileAreas(_files, 10_000_000);
         Browsing = new PlaywrightWebBrowser(
-            browserFactory: async () => await EvalWeb.LaunchBrowserAsync(await TestPlaywright.DriverAsync()), files: Areas);
+            browserFactory: async () => await EvalWeb.LaunchBrowserAsync(await TestPlaywright.DriverAsync()), files: Areas,
+            gestureDeadline: CamoufoxBackend.Patience, frameDeadline: CamoufoxBackend.Patience);
         return Task.CompletedTask;
     }
 

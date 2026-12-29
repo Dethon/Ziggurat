@@ -45,7 +45,7 @@ internal static class SteppedSite
         var visits = new ConcurrentDictionary<string, int>();
         await using var browser = new PlaywrightWebBrowser(
             browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint!), gestureNavigationDeadline: patience,
-            gestureDeadline: CamoufoxBackend.Patience);
+            gestureDeadline: CamoufoxBackend.Patience, gestureGrace: CamoufoxBackend.Patience);
         await browser.RouteOnContextAsync($"{site}/**", async route =>
         {
             var path = new Uri(route.Request.Url).AbsolutePath;
