@@ -27,7 +27,8 @@ internal static class AgentSpecProjection
         ILogger? logger,
         string? tenantId = null,
         HouseholdAgents? household = null,
-        TimeProvider? clock = null) => new()
+        TimeProvider? clock = null,
+        string? besideConversationId = null) => new()
         {
             NoTools = RefuseFeaturesWithoutTools(definition),
             WithheldTools = new HashSet<string>(),
@@ -36,7 +37,8 @@ internal static class AgentSpecProjection
             PromptName = definition.Name,
             Description = definition.Description ?? "",
             MetricsAgentName = definition.Name,
-            RoutingSessionId = RoutingSession(definition, agentKey, tenantId, clock ?? TimeProvider.System),
+            RoutingSessionId = RoutingSession(
+                definition, besideConversationId ?? agentKey.ConversationId, tenantId, clock ?? TimeProvider.System),
             ConversationId = agentKey.ConversationId,
             UserId = userId,
             Model = definition.Model,
@@ -92,11 +94,11 @@ internal static class AgentSpecProjection
     // minutes with no request (each resets it) or on a provider error, so a household that kept
     // talking would be held on one provider for good.
     private static string RoutingSession(
-        AgentDefinition definition, AgentKey agentKey, string? tenantId, TimeProvider clock)
+        AgentDefinition definition, string conversationId, string? tenantId, TimeProvider clock)
     {
         if (definition.SharedRoutingSessionMinutes is not { } minutes)
         {
-            return $"{definition.Id}:{agentKey.ConversationId}";
+            return $"{definition.Id}:{conversationId}";
         }
 
         if (minutes <= 0)

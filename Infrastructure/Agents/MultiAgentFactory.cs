@@ -65,7 +65,7 @@ public sealed class MultiAgentFactory(
     public async Task<DisposableAgent> CreateAsync(
         AgentKey agentKey, string userId, string? agentId, IToolApprovalHandler approvalHandler, Account? account = null,
         string? tenantId = null, CancellationToken ct = default, string? channelId = null,
-        bool asksItsPerson = true)
+        bool asksItsPerson = true, string? besideConversationId = null)
     {
         // The household the turn is for runs its own agents (a turn acting for nobody runs the home's).
         // A person's custom agents are registered under their account — household and person — so a
@@ -110,7 +110,7 @@ public sealed class MultiAgentFactory(
         var lemonade = _lemonadeHosts.For(household.HouseholdId ?? householdId, home: household.Configuration is null or { IsHome: true });
         var spec = AgentSpecProjection.ForAgent(
             definition, agentKey, userId, openRouterConfig, Whitelist(lemonade, payer), lemonade?.Options.Address,
-            _credentials, deployment, _logger, householdId, household) with
+            _credentials, deployment, _logger, householdId, household, besideConversationId: besideConversationId) with
         { Lemonade = lemonade };
 
         return Build(spec, approvalHandler, household.AsBuilt(definition.Id), asksItsPerson);

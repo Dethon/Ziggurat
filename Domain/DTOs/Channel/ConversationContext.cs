@@ -34,7 +34,8 @@ namespace Domain.DTOs.Channel;
 //
 // WorkspaceOf is the conversation whose sandbox workspace this one works in, where that is not its
 // own: a fire is a conversation minted for it, and works where the turn that wrote its schedule or
-// watch did, as its verified delegation says (Delegation.Workspace). Null everywhere else. Read through Workspace, never alone.
+// watch did, as its verified delegation says (Delegation.Workspace); a side chat works in the main chat's, as
+// its topic says (TopicMetadata.SideOf). Null everywhere else. Read through Workspace, never alone.
 [PublicAPI]
 public record ConversationContext(
     string AgentId,
@@ -50,8 +51,8 @@ public record ConversationContext(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     ConversationRef? WorkspaceOf = null)
 {
-    // The conversation whose workspace this one's files and commands are in: its own, or the one a
-    // fire was written in. What a delegation signed from here names, so a schedule or watch a fire
+    // The conversation whose workspace this one's files and commands are in: its own, the one a
+    // fire was written in, or a side chat's main chat. What a delegation signed from here names, so a schedule or watch a fire
     // rewrites keeps the workspace it had rather than moving to that fire's own conversation.
     [JsonIgnore]
     public ConversationRef Workspace => WorkspaceOf ?? new ConversationRef(AgentId, ConversationId);

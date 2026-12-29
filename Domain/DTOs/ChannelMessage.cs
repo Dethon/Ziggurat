@@ -26,8 +26,9 @@ public record ChannelMessage
     // the fire arrives and nothing else reads it (ChannelMessageNotification.Delegation).
     public FireDelegation? Delegation { get; init; }
 
-    // The conversation whose sandbox workspace a fire works in: its verified delegation's, set by the
-    // conversation group as it admits the fire. No channel carries it, so no server can name one.
+    // The conversation whose sandbox workspace the turn works in where it is not its own: a fire's verified
+    // delegation's, or a side chat's main chat, set by the conversation group as it admits the turn. No channel
+    // carries it, so no server can name one.
     public ConversationRef? WorkspaceOf { get; init; }
 
     // What the fire's server reported beside what it asks (ChannelMessageNotification.FireReport): the

@@ -29,7 +29,7 @@ public class ChatMonitorStaleAgentTests
         public Task<DisposableAgent> CreateAsync(
             AgentKey agentKey, string userId, string? agentId, IToolApprovalHandler approvalHandler, Account? account = null,
             string? tenantId = null, CancellationToken ct = default, string? channelId = null,
-        bool asksItsPerson = true)
+        bool asksItsPerson = true, string? besideConversationId = null)
         {
             AsksItsPerson.Enqueue(asksItsPerson);
             return Interlocked.Increment(ref _built) is var at && at <= agents.Length

@@ -22,10 +22,13 @@ public interface IAgentFactory
     // asksItsPerson is whether the agent is offered its question for the person: false for a group a
     // channel that only attaches opened (a satellite), where nobody could answer one (user's decision,
     // 2026-12-14). Decided once per group like the channel, so a tool list never changes under a run.
+    //
+    // besideConversationId is the main chat's conversation where this one is a side chat: its line begins with that
+    // one's, so its requests go under that one's provider session, which holds the cached prompt.
     Task<DisposableAgent> CreateAsync(
         AgentKey agentKey, string userId, string? agentId, IToolApprovalHandler approvalHandler, Account? account = null,
         string? tenantId = null, CancellationToken ct = default, string? channelId = null,
-        bool asksItsPerson = true);
+        bool asksItsPerson = true, string? besideConversationId = null);
     DisposableAgent CreateSubAgent(
         SubAgentDefinition definition, IToolApprovalHandler approvalHandler, SpawnContext spawn);
 }
