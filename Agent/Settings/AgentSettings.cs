@@ -209,8 +209,12 @@ public record OpenRouterConfiguration
     // (PatchableModels) goes by that. Unset, only /compact writes one and a turn is cut at its window.
     public int? CompactAtTokens { get; [UsedImplicitly] init; }
 
-    // How long the model asked for that summary may go without saying anything, before its first word or
-    // after: it thinks the whole conversation over first, and past this the turn goes on without one.
+    // How long a hosted model may go without saying anything, before its first word or after: every one, on a
+    // household's ChatGPT plan or through OpenRouter, for a turn or for memory.
+    public TimeSpan AnswerTimeout { get; [UsedImplicitly] init; } = OpenRouterChatClient.DefaultAnswerWithin;
+
+    // And the one asked for that summary: it thinks the whole conversation over first, and past this the turn
+    // goes on without one.
     public TimeSpan SummaryAnswerTimeout { get; [UsedImplicitly] init; } = ConversationSummaries.DefaultAnswerWithin;
     public ProviderRouting? ProviderRouting { get; [UsedImplicitly] init; }
 }

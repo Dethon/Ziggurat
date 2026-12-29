@@ -18,7 +18,7 @@ internal sealed class OpenRouterHost(IChatClient turns, IChatClient summaries, p
     // that is not asked the same again, where one silent over a turn's answer is.
     public static OpenRouterHost Over(
         HttpMessageHandler handler, string endpoint, string apiKey, string model, int maxRetries,
-        TimeSpan? answerWithin, TimeSpan? summaryWithin)
+        TimeSpan answerWithin, TimeSpan summaryWithin)
     {
         var (turns, summaries) = (ConnectionOver(handler, answerWithin), ConnectionOver(handler, summaryWithin));
         return new OpenRouterHost(
@@ -38,12 +38,8 @@ internal sealed class OpenRouterHost(IChatClient turns, IChatClient summaries, p
     }
 
     // The handlers go on to the process's one pool, which no client's end is the end of.
-    private static HttpClient ConnectionOver(HttpMessageHandler handler, TimeSpan? within)
-    {
-        var http = new HttpClient(handler, disposeHandler: false);
-        http.Timeout = within ?? http.Timeout;
-        return http;
-    }
+    private static HttpClient ConnectionOver(HttpMessageHandler handler, TimeSpan within) =>
+        new(handler, disposeHandler: false) { Timeout = within };
 
     // The Responses wire, because it is the one on which a tool result may carry an image: a
     // Chat Completions tool message is a plain string, and that constraint shaped the whole
@@ -51,21 +47,17 @@ internal sealed class OpenRouterHost(IChatClient turns, IChatClient summaries, p
     // honours session_id, provider routing and usage accounting on it, and translates it for
     // non-OpenAI models. See docs/adr/0029.
     private static IChatClient CreateClient(
-        string endpoint, string apiKey, string model, HttpClient http, TimeSpan? answerWithin, OpenRouterRetryPolicy retries)
+        string endpoint, string apiKey, string model, HttpClient http, TimeSpan answerWithin, OpenRouterRetryPolicy retries)
     {
         var options = new ResponsesClientOptions
         {
             Endpoint = new Uri(endpoint),
-            Transport = new HttpClientPipelineTransport(http)
+            Transport = new HttpClientPipelineTransport(http),
+            // How long the host may say nothing, set twice because two clocks run on it: the HTTP client's
+            // until the headers, and the pipeline's until the headers and then on each read of the stream.
+            // Each is a hundred seconds unless told, which a model's thought outlasts.
+            NetworkTimeout = answerWithin
         };
-        // How long the host may say nothing, set twice because two clocks run on it: the HTTP client's
-        // until the headers, and the pipeline's until the headers and then on each read of the stream.
-        // Unset is the SDK's hundred seconds for each, which a hosted model keeps to in a turn and a retry
-        // follows; a summary's is its own (ConversationSummaries.AnswerWithin).
-        if (answerWithin is { } wait)
-        {
-            options.NetworkTimeout = wait;
-        }
 
         // Unset is the hosted default: the SDK's budget and backoff for transient failures, and a
         // longer, provider-hinted one for a 429 (OpenRouterRetryPolicy). Zero is for a host that

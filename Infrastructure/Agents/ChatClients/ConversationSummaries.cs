@@ -11,9 +11,8 @@ public sealed record ConversationSummaries(IConversationCompactions Kept, string
 {
     public static readonly TimeSpan DefaultAnswerWithin = TimeSpan.FromMinutes(15);
 
-    // How long the host may say nothing of a summary, before its first word and between any two after it:
-    // far longer than of a turn's answer. A model thinks a whole long conversation over in silence, and
-    // Astra on a plan said that it had begun and nothing more for a turn's hundred seconds, seven
-    // summaries running and four tries at each (2026-12-23).
+    // How long the host may say nothing of a summary, before its first word and between any two after it. A
+    // model thinks a whole long conversation over in silence: at a hundred seconds, Astra on a plan had said that
+    // it had begun and nothing more, seven summaries running and four tries at each (2026-12-23).
     public TimeSpan AnswerWithin { get; init; } = DefaultAnswerWithin;
 }

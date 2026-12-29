@@ -19,7 +19,7 @@ namespace Infrastructure.Agents.ChatClients;
 // reasoning from earlier turns is not replayed because the box refuses it, the bearer token is
 // sent only when a key is set, and any failure to get an answer — refused connection, timeout,
 // non-2xx, or the error event the box streams inside a 200 — becomes one named error, with no
-// retry and no fallback. The box is waited on far longer than a hosted model (answerWithin): it
+// retry and no fallback. The box is waited on longer than a hosted model (answerWithin): it
 // loads a model and prefills a long prompt for minutes before the first word, sending only
 // keep-alive comments, and those are read past in one read that the wait is on. The OpenRouter-only body fields are left in place; the box tolerates them.
 // Provider routing is the exception, removed because it has nothing to route among here.

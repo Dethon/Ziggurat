@@ -14,7 +14,9 @@ using Microsoft.Extensions.AI;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using Tests.Unit;
+using Tests.Unit.Infrastructure.Agents.ChatClients;
 using Tests.Unit.Judgments;
+using static Tests.Unit.Infrastructure.Agents.ChatClients.ScriptedResponses;
 
 namespace Tests.Integration.Memory;
 
@@ -54,6 +56,19 @@ public sealed class PaidChatClientsTests : IAsyncLifetime
 
         _model.Requests.ShouldAllBe(request => request.Authorization == "Bearer deployment-key");
         _metrics.Published.OfType<TokenUsageEvent>().Select(e => e.TenantId).ShouldBe([Household, null]);
+    }
+
+    [Fact]
+    public async Task ACall_IsWaitedOnForAsLongAsItsClientsAreTold()
+    {
+        var host = new ScriptedResponses(Silent(Word("Once ")), Whole(Word("upon a time."), Completed()));
+        var clients = new PaidChatClients(
+            "http://openrouter.test/api/v1", "deployment-key", "m", _metrics, transportHandler: host, answerWithin: TimeSpan.FromMilliseconds(500));
+
+        var reply = await clients.For(ModelPayer.Deployment)
+            .GetResponseAsync([new ChatMessage(ChatRole.User, "hola")]).WaitAsync(TimeSpan.FromSeconds(60));
+
+        reply.Text.ShouldBe("Once upon a time.");
     }
 
     // Memory of a household with a ChatGPT plan is paid for as its turns are: on the plan where it serves
