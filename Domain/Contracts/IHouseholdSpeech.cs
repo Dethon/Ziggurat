@@ -5,5 +5,6 @@ namespace Domain.Contracts;
 // microphone that cannot work.
 public interface IHouseholdSpeech
 {
-    Task<bool> IsAvailableAsync(string? household, CancellationToken ct);
+    // Null where nobody could tell: no answer in time, or a refusal that is not about having none.
+    Task<bool?> IsAvailableAsync(string? household, CancellationToken ct);
 }

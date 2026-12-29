@@ -121,15 +121,34 @@ public sealed class ChatHubDictationTests : IDisposable
         _speech.Asked.Count.ShouldBe(2);
     }
 
+    // No answer in time says nothing of what the household has: a page told "none" by a voice server that was only
+    // slow hid its microphone until it was next live again, and every page opened in the next half minute with it.
+    [Fact]
+    public async Task HasSpeech_WhileTheVoiceServerDoesNotSay_IsWhatItLastWas_AndAskedAgainAtOnce()
+    {
+        _speech.Has["home"] = null;
+        (await _hub.HasSpeech()).ShouldBeTrue();
+
+        _speech.Has["home"] = false;
+        (await _hub.HasSpeech()).ShouldBeFalse();
+
+        _time.Advance(SpeechAvailability.KeptFor);
+        _speech.Has["home"] = null;
+        (await _hub.HasSpeech()).ShouldBeFalse();
+
+        _speech.Has["home"] = true;
+        (await _hub.HasSpeech()).ShouldBeTrue();
+    }
+
     private sealed class AskedSpeech : IHouseholdSpeech
     {
-        public Dictionary<string, bool> Has { get; } = [];
+        public Dictionary<string, bool?> Has { get; } = [];
         public List<string?> Asked { get; } = [];
 
-        public Task<bool> IsAvailableAsync(string? household, CancellationToken ct)
+        public Task<bool?> IsAvailableAsync(string? household, CancellationToken ct)
         {
             Asked.Add(household);
-            return Task.FromResult(household is not null && Has.GetValueOrDefault(household));
+            return Task.FromResult(household is not null && Has.TryGetValue(household, out var has) ? has : false);
         }
     }
 }

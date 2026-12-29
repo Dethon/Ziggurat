@@ -40,7 +40,7 @@ public sealed class HouseholdSpeechClient(
         SampleRateHz = HouseholdSpeechProtocol.SampleRateHz, SampleWidthBytes = 2, Channels = 1
     };
 
-    public async Task<bool> IsAvailableAsync(string? household, CancellationToken ct)
+    public async Task<bool?> IsAvailableAsync(string? household, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(household))
         {
@@ -53,14 +53,20 @@ public sealed class HouseholdSpeechClient(
         {
             using var request = Request(HttpMethod.Get, HouseholdSpeechProtocol.Path, household);
             using var response = await factory.CreateClient(ClientName).SendAsync(request, waiting.Token);
-            if (!response.IsSuccessStatusCode && !IsNoSpeech(response.StatusCode))
+            if (response.IsSuccessStatusCode)
             {
-                logger.LogWarning(
-                    "Asked whether household {Household} has speech and was answered {Status}", household,
-                    (int)response.StatusCode);
+                return true;
             }
 
-            return response.IsSuccessStatusCode;
+            if (IsNoSpeech(response.StatusCode))
+            {
+                return false;
+            }
+
+            logger.LogWarning(
+                "Asked whether household {Household} has speech and was answered {Status}", household,
+                (int)response.StatusCode);
+            return null;
         }
         catch (Exception e) when (e is HttpRequestException or SocketException)
         {
@@ -68,7 +74,7 @@ public sealed class HouseholdSpeechClient(
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return false;
+            return null;
         }
     }
 

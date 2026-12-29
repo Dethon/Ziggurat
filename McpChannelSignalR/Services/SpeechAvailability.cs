@@ -6,7 +6,8 @@ namespace McpChannelSignalR.Services;
 // Whether a household has speech, as its pages ask: every page asks as it opens and whenever it is
 // live again, and the answer is a request down the household's tunnel, so one answer serves them
 // all for a while. Short enough that a voice server started a moment ago is offered on the next
-// look, and one that went away is not offered for long.
+// look, and one that went away is not offered for long. While nobody can tell, a page has what the
+// household last had, or its controls where nothing is known yet, and the next one asks again.
 public sealed class SpeechAvailability(IHouseholdSpeech speech, TimeProvider time)
 {
     public static readonly TimeSpan KeptFor = TimeSpan.FromSeconds(30);
@@ -21,12 +22,17 @@ public sealed class SpeechAvailability(IHouseholdSpeech speech, TimeProvider tim
         }
 
         var now = time.GetUtcNow();
-        if (_known.TryGetValue(household, out var known) && now - known.At < KeptFor)
+        var isKnown = _known.TryGetValue(household, out var known);
+        if (isKnown && now - known.At < KeptFor)
         {
             return known.Has;
         }
 
-        var has = await speech.IsAvailableAsync(household, ct);
+        if (await speech.IsAvailableAsync(household, ct) is not { } has)
+        {
+            return !isKnown || known.Has;
+        }
+
         _known[household] = new Known(has, now);
         return has;
     }
