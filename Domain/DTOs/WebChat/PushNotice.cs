@@ -11,5 +11,11 @@ public sealed record PushNotice(
     string Title, string Body, string Url, PushTopic? Topic = null, bool Reply = false, TimeSpan? HeldFor = null,
     string? AlertId = null);
 
-// A topic is listed per agent, so the app needs both to find it.
-public sealed record PushTopic(string AgentId, string TopicId);
+// A topic is listed per agent, so the app needs both to find it. One in a side chat names the topic it was opened
+// beside, which is where it is shown, and itself apart.
+public sealed record PushTopic(string AgentId, string TopicId, string? SideTopicId = null)
+{
+    // topic: the one held under that id, where one is.
+    public static PushTopic Of(string agentId, string topicId, TopicMetadata? topic) =>
+        topic?.SideOf is { } beside ? new PushTopic(agentId, beside.TopicId, topicId) : new PushTopic(agentId, topicId);
+}

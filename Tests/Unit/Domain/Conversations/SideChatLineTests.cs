@@ -71,6 +71,43 @@ public class SideChatLineTests
             .ShouldBeOfType<Rewritten>().After.Messages.Count.ShouldBe(_main.Count);
     }
 
+    // How far into the main chat it has read is what the news starts from: what it was opened with, then what its own
+    // messages were told, each going on from the last.
+    [Fact]
+    public void ItHasRead_WhatItBeganWith_AndThenWhatItsMessagesWereTold()
+    {
+        var opened = SideChatLine.Of(_main);
+        var asked = Told("aside", "a3");
+
+        SideChatLine.ReadThrough([]).ShouldBeNull();
+        SideChatLine.ReadThrough(opened).ShouldBe("c2-result");
+        SideChatLine.ReadThrough([.. opened, Message("aside", ChatRole.User)]).ShouldBe("c2-result");
+        SideChatLine.ReadThrough([.. opened, asked, Message("answer", ChatRole.Assistant)]).ShouldBe("a3");
+        SideChatLine.ReadThrough([.. opened, asked, Told("unread", null)]).ShouldBe("a3");
+    }
+
+    // The model never read what a failed turn was told, and a message answered again is told all it was told before.
+    [Fact]
+    public void ItHasNotRead_WhatAFailedMessage_OrTheOneAnsweredAgain_WasTold()
+    {
+        var opened = SideChatLine.Of(_main);
+
+        SideChatLine.ReadThrough([.. opened, FailedTurns.Failed(Told("failed", "a3"))]).ShouldBe("c2-result");
+        SideChatLine.ReadThrough([.. opened, Told("first", "a3"), Told("again", "a4")], answeredAgain: "again").ShouldBe("a3");
+    }
+
+    // A fork of a side chat is an ordinary conversation, whose messages kept what they were told of another one.
+    [Fact]
+    public void WhatTheMainChatsOwnMessagesWereTold_IsNotItsOwn() =>
+        SideChatLine.ReadThrough(SideChatLine.Of([Told("u1", "elsewhere"), Message("a1", ChatRole.Assistant)])).ShouldBe("a1");
+
+    private static ChatMessage Told(string id, string? through)
+    {
+        var message = Message(id, ChatRole.User);
+        message.SetSideChat(new SideChatNote(through, null, false));
+        return message;
+    }
+
     private static ChatMessage Message(string id, ChatRole role)
     {
         var message = new ChatMessage(role, id);

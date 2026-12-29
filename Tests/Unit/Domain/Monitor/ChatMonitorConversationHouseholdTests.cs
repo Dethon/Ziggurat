@@ -70,7 +70,7 @@ public class ChatMonitorConversationHouseholdTests
         var store = new Mock<IThreadStateStore>();
         store.Setup(s => s.GetTopicByChatIdAndThreadIdAsync("jonas", 7, 42, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TopicMetadata("t-side", 7, 42, "jonas", "Kitchen", DateTimeOffset.UtcNow, null, TenantId: "home",
-                SideOf: new SideChatOf("t-main", "8:43", "a1")));
+                SideOf: new SideChatOf("t-main", "8:43")));
         var channel = new FakeChannelConnection { ChannelId = "signalr" };
         channel.WriteMessage(MonitorTestMocks.CreateChannelMessage(conversationId: "7:42", channelId: "signalr", agentId: "jonas") with
         {

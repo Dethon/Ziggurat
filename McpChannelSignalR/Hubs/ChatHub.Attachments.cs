@@ -69,7 +69,7 @@ public sealed partial class ChatHub
     // The agent fetches whatever id is named, so another conversation's file would leak into this line.
     // An unknown id (swept since) passes: the agent gets nothing and says so. So does a file the model cannot
     // read, which the agent puts in the sandbox and names to the model.
-    private bool NamesAnotherConversationsFile(ChannelSession session, IReadOnlyList<AttachmentReference>? attachments) =>
+    private bool NamesAnotherConversationsFile(ConversationIdentity own, IReadOnlyList<AttachmentReference>? attachments) =>
         (attachments ?? []).Any(a => attachmentService.ConversationOf(a.Id) is { } held
-                                     && held.ConversationId != session.Identity.ConversationId);
+                                     && held.ConversationId != own.ConversationId);
 }

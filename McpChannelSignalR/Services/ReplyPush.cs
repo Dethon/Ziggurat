@@ -31,11 +31,11 @@ internal sealed class ReplyPush(
     {
         try
         {
-            var notice = new PushNotice(
-                topicName ?? "New response", said ?? NoExcerpt, $"/{spaceSlug}", new PushTopic(session.AgentId, topicId),
-                Reply: true);
             var topic = await threadStore.GetTopicByChatIdAndThreadIdAsync(
                 session.AgentId, session.ChatId, session.ThreadId);
+            var notice = new PushNotice(
+                topicName ?? "New response", said ?? NoExcerpt, $"/{spaceSlug}", PushTopic.Of(session.AgentId, topicId, topic),
+                Reply: true);
 
             // A space is its household's: a topic recording none, or none held, has no phones to tell.
             if (topic?.TenantId is not { } household)

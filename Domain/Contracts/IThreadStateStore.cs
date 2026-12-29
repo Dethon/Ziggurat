@@ -110,7 +110,7 @@ public interface IThreadStateStore
     Task DeleteTopicAsync(string tenantId, string agentId, long chatId, string topicId);
 
     // The side chats opened beside a topic (TopicMetadata.SideOf), whoever's they are, in the order they were opened.
-    // No list, archive or search holds one. Deleting the topic leaves them: whoever deletes it deletes them first.
+    // No list, archive or search holds one. Deleting the topic leaves them: whoever deletes it deletes them too.
     Task<IReadOnlyList<TopicMetadata>> GetSideChatsAsync(string tenantId, string agentId, string topicId);
 
     // Its name, and whether its household's people see it. No writes to the conversation either: a rename must not

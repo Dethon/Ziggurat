@@ -61,7 +61,7 @@ public class TopicSearchDocumentsTests(TopicSearchFixture redis) : IClassFixture
     public async Task SearchTopicsAsync_PassesOverASideChat_ByItsNameAndByWhatWasSaidInIt()
     {
         var store = NewStore();
-        await store.SaveTopicAsync(Topic("t-aside", 792, "Medlar jelly") with { SideOf = new SideChatOf("t-main", "1:0", null) });
+        await store.SaveTopicAsync(Topic("t-aside", 792, "Medlar jelly") with { SideOf = new SideChatOf("t-main", "1:0") });
         await store.AppendMessagesAsync(
             new AgentKey("792:0", _agentId).ToString(), [new ChatMessage(ChatRole.User, "bletted medlar")]);
         await store.SetTopicNameAsync("home", _agentId, 792, "t-aside", "Medlar cheese");

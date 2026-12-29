@@ -183,7 +183,7 @@ public sealed partial class ApprovalService(
                 "Approval needed",
                 session.TopicName is { Length: > 0 } name ? $"{question} ({name})" : question,
                 $"/{spaceSlug}",
-                new PushTopic(session.AgentId, topicId)));
+                PushTopic.Of(session.AgentId, topicId, await threadStore.TopicOfAsync(session))));
         }
         catch (Exception ex)
         {

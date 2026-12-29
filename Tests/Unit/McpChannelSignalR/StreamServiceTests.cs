@@ -233,6 +233,28 @@ public class StreamServiceTests : IDisposable
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PushNotice>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // A side chat is in no list, so a tap opens it in the conversation it was opened beside: named apart, for a phone's
+    // worker from before knows a push by one conversation, and opens that.
+    [Fact]
+    public async Task WriteReplyAsync_StreamCompleteInASideChat_PushesTheMainChatAndTheSideChatInIt()
+    {
+        _sessionService.StartSession("side1", "agent1", 100, 200, spaceSlug: "myspace", topicName: "And parking?");
+        _threadStore.Setup(s => s.GetTopicByChatIdAndThreadIdAsync("agent1", 100, 200, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TopicMetadata("side1", 100, 200, "agent1", "And parking?", DateTimeOffset.UtcNow, null,
+                SpaceSlug: "myspace", OwnerId: "fran", TenantId: "home", SideOf: new SideChatOf("topic1", "1:2")));
+        _sut.GetOrCreateStream("side1", "prompt", "fran");
+
+        await _sut.WriteReplyAsync(new SendReplyParams
+        { ConversationId = "100:200", Content = "", ContentType = ReplyContentType.StreamComplete, IsComplete = true });
+
+        await Eventually.Until(() => _pushNotification.Invocations.Count > 0, "the push to go out");
+        _pushNotification.Verify(p => p.SendToPersonAsync(
+            new Account("home", "fran"), "myspace",
+            new PushNotice("And parking?", "The agent has finished responding", "/myspace",
+                new PushTopic("agent1", "topic1", SideTopicId: "side1"), Reply: true),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     // A space is its household's, so a conversation no topic of a household holds has no space whose
     // phones may hear of it.
     [Fact]

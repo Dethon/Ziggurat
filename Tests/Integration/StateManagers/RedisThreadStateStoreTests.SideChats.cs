@@ -16,7 +16,7 @@ public partial class RedisThreadStateStoreTests
     private static readonly DateTimeOffset _aside = new(2026, 5, 1, 9, 0, 0, TimeSpan.Zero);
 
     private static TopicMetadata Side(string topicId, long chatId, string agentId, string of, DateTimeOffset? at = null) =>
-        Topic(topicId, chatId, agentId, at ?? _aside) with { SideOf = new SideChatOf(of, "900:0", "a1") };
+        Topic(topicId, chatId, agentId, at ?? _aside) with { SideOf = new SideChatOf(of, "900:0") };
 
     [Fact]
     public async Task ASideChat_IsHeldByItsParentAlone()
@@ -33,7 +33,7 @@ public partial class RedisThreadStateStoreTests
             .Select(t => t.TopicId).ShouldBe(["t-main"]);
         var side = (await store.GetSideChatsAsync("home", "agent-side", "t-main")).ShouldHaveSingleItem();
         (side.TopicId, side.MessageCount, side.LastMessageSnippet).ShouldBe(("t-side", 1, "four"));
-        side.SideOf.ShouldBe(new SideChatOf("t-main", "900:0", "a1"));
+        side.SideOf.ShouldBe(new SideChatOf("t-main", "900:0"));
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public partial class RedisThreadStateStoreTests
     public async Task ASideChat_WithWideIds_KeepsThemAndItsParents()
     {
         const long wide = 7_034_567_890_123_456_789;
-        var of = new SideChatOf("t-wide-main", "8034567890123456789:4034567890123456789", null);
+        var of = new SideChatOf("t-wide-main", "8034567890123456789:4034567890123456789");
         var store = NewStore(new FakeTimeProvider(_aside));
         await store.SaveTopicAsync(Topic("t-wide", wide, "agent-side-wide", _aside) with { SideOf = of });
 

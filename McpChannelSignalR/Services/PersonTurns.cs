@@ -43,7 +43,9 @@ public sealed record TurnMessage(
     bool Continuation = false,
     // Said aloud in voice mode: answered under the voice rules and read back.
     bool Spoken = false,
-    string? RetryOf = null)
+    string? RetryOf = null,
+    // Sent in a side chat: what went on in the main chat since it last read it, as the message was sent.
+    SideChatNote? SideChat = null)
 {
     // Words of theirs, which can wait, be handed back and be sent again: a reroll and a Continue are asked of the
     // reply that is there.
@@ -177,6 +179,7 @@ public sealed class PersonTurns(
         Spoken = message.Spoken,
         Attachments = message.Attachments,
         SentAs = message.CorrelationId,
+        SideChat = message.SideChat,
         Timestamp = time.GetUtcNow()
     };
 }

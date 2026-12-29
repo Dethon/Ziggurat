@@ -19,6 +19,9 @@ public static class TopicRefusals
     // A conversation was put after one the list no longer holds.
     public const string ListChanged = "The list changed since it was shown, so the conversation was not moved. Try again.";
 
+    // It is reached through the main chat alone: shared, archived and deleted with it.
+    public const string SideChat = "A side chat belongs to the conversation it was opened beside, so it can't be shared, archived or given a side chat of its own.";
+
     // Only a person's own message is sent again: not a reply, not a turn a service started.
     public const string NotRerunnable = "Only a message somebody wrote can be run again.";
 

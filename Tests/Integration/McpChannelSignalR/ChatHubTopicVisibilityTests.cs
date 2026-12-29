@@ -40,7 +40,7 @@ namespace Tests.Integration.McpChannelSignalR;
 // — because who a connection is, what the store pages past and what the hub refuses are three
 // halves of one answer, and a call on a hub instance skips the first.
 [Trait("Category", "Integration")]
-public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
+public sealed partial class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
     : IClassFixture<TopicSearchFixture>, IAsyncLifetime
 {
     private const string Home = "home";
@@ -188,7 +188,7 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
     private static readonly IReadOnlyList<string> _callsByName =
     [
         "GetHistory", "GetHistoryOutline", "GetSteps", "GetConversationUsage", "MarkTopicRead", "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "SetTopicConfig",
-        "GetApprovalsWaived", "SetApprovalsWaived",
+        "GetApprovalsWaived", "SetApprovalsWaived", "StartSideChat", "GetSideChats",
         "CancelTopic", "SendTurn", "SendMessage", "EnqueueMessage", "ResumeStream", "ResumeStreamFrom", "GetStreamState", "IsProcessing",
         "CreateUploadTicket", "GetPendingApprovalForTopic", "GetPendingApprovalsForTopic", "GetPendingQuestionsForTopic"
     ];
@@ -214,6 +214,9 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
             "GetApprovalsWaived", topic.AgentId, topic.ChatId, topic.TopicId),
         "SetApprovalsWaived" => connection.InvokeAsync(
             "SetApprovalsWaived", topic.AgentId, topic.ChatId, topic.TopicId, true),
+        "StartSideChat" => connection.InvokeAsync<StartedSideChat>(
+            "StartSideChat", topic.AgentId, topic.TopicId, topic.ChatId, ConversationIdGenerator.NewTopicId(), "Aside", null),
+        "GetSideChats" => connection.InvokeAsync<TopicPage>("GetSideChats", topic.AgentId, topic.TopicId, topic.ChatId),
         "CancelTopic" => connection.InvokeAsync("CancelTopic", topic.TopicId),
         "SendTurn" => TakenAsync(connection.StreamAsync<SendReceipt>("SendTurn", new TurnRequest(topic.TopicId, "c-1", "let me in"))),
         "SendMessage" => ReadAllAsync(connection.StreamAsync<ChatStreamMessage>(

@@ -28,6 +28,9 @@ public record StreamStartedNotification(
 // A fork: the new topic, and the words of the message it was forked from, handed back to the composer.
 public record ForkedTopic(TopicMetadata Topic, string? ComposerText);
 
+// A side chat as it was opened, and the files of the main chat's composer that went into it, under its own names.
+public record StartedSideChat(TopicMetadata Topic, IReadOnlyList<AttachmentReference> Files);
+
 // A person rewrote the conversation — deleted, edited, rerolled, switched a version — so every page on
 // it reads its history again. Gone: what the messages no longer in it were sent under and what the provider called them,
 // for a page that has not read yet what the history does. A hub from before does not say.

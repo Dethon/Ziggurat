@@ -29,9 +29,11 @@ self.addEventListener('push', event => {
     const notificationUrl = data.url ?? '/';
 
     // A finished reply names its conversation beside the space's address; a tap opens the app on it
-    // (LaunchLink reads the query). The address alone is what says whether the space is on screen.
+    // (LaunchLink reads the query), and in it the side chat the reply was given in, where it was one. The address
+    // alone is what says whether the space is on screen.
+    const side = data.sideTopicId ? `&side=${encodeURIComponent(data.sideTopicId)}` : '';
     const openUrl = data.agentId && data.topicId
-        ? `${notificationUrl}?agent=${encodeURIComponent(data.agentId)}&topic=${encodeURIComponent(data.topicId)}`
+        ? `${notificationUrl}?agent=${encodeURIComponent(data.agentId)}&topic=${encodeURIComponent(data.topicId)}${side}`
         : notificationUrl;
 
     event.waitUntil(
@@ -53,7 +55,8 @@ self.addEventListener('push', event => {
                     icon: '/icon.svg',
                     data: { url: openUrl, reply: data.reply === true }
                 };
-                const tag = data.alertId ? `alert:${data.alertId}` : data.topicId && `topic:${data.topicId}`;
+                const conversation = data.sideTopicId ?? data.topicId;
+                const tag = data.alertId ? `alert:${data.alertId}` : conversation && `topic:${conversation}`;
                 if (tag) {
                     options.tag = tag;
                     options.renotify = true;
