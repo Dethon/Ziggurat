@@ -37,6 +37,10 @@ public class SandboxFileSystem(
         Under(root.BaseLibraryPath, directories.Tmps, nameof(directories.Tmps))
     ];
 
+    // Where commands write, so where what its mode closes is theirs to open.
+    private readonly PathJail[] _commandsOwn =
+        [new(directories.Home), new(directories.Workspaces), new(directories.Tmps)];
+
     public override string Workspace => _workspace;
 
     // The home every conversation of the household reads and writes.
@@ -150,13 +154,62 @@ public class SandboxFileSystem(
             : await act(onDisk) switch
             {
                 FsResult<T>.Ok ok => new FsResult<T>.Ok(spell(_own!, ok.Value)),
-                FsResult<T>.Err failed => new FsResult<T>.Err(failed.Error with
+                FsResult<T>.Err failed when Explained(failed.Error, paths, onDisk) is var error => new FsResult<T>.Err(error with
                 {
-                    Message = _own!.Spelled(failed.Error.Message),
-                    Hint = failed.Error.Hint is { } hint ? _own.Spelled(hint) : null
+                    Message = _own!.Spelled(error.Message),
+                    Hint = error.Hint is { } hint ? _own.Spelled(hint) : null
                 }),
                 _ => throw new InvalidOperationException("Unreachable FsResult variant.")
             };
+
+    // What a command keeps to its own user, as a chmod 600, mkstemp and mkdtemp do, is closed to the file tools, which
+    // run as the server's. The disk does not say so: of the file it says that access is denied, and of what is in such a
+    // directory that nothing is there, while a command goes on reading both.
+    private ToolErrorResult Explained(ToolErrorResult failed, string[] paths, string[] onDisk) => failed.ErrorCode switch
+    {
+        ToolError.Codes.PermissionDenied when onDisk.Select(at => WhyClosed(at, itself: true)).OfType<string>().FirstOrDefault() is { } why =>
+            failed with { Hint = $"{failed.Hint} {why}".TrimStart() },
+        ToolError.Codes.NotFound =>
+            paths.Zip(onDisk, (path, at) => Closed(path, at, itself: false)).FirstOrDefault(closed => closed is not null) ?? failed,
+        _ => failed
+    };
+
+    // Nothing there is an answer to some, and not a failure to explain: of a place closed to the server it is a wrong one.
+    private FsResult<T> UnlessClosed<T>(FsResult<T> result, Func<T, bool> nothing, string path, string onDisk) where T : class =>
+        result is FsResult<T>.Ok { Value: var value } && nothing(value) && Closed(path, onDisk, itself: true) is { } closed
+            ? new FsResult<T>.Err(closed)
+            : result;
+
+    private ToolErrorResult? Closed(string path, string onDisk, bool itself) => WhyClosed(onDisk, itself) is { } why
+        ? ToolError.Result(ToolError.Codes.PermissionDenied, $"'{path}' could not be reached.", why)
+        : null;
+
+    // The first thing whose mode keeps the server out: a directory on the way to a place, or the place itself.
+    private string? WhyClosed(string onDisk, bool itself)
+    {
+        if (PathJail.LandingOf(_jail.Combine(onDisk)) is not { } place)
+        {
+            return null;
+        }
+
+        var (closed, mode, _) = WayTo(place)
+            .Where(step => Path.GetDirectoryName(step) is { } parent && _commandsOwn.Any(own => own.PhysicallyContains(parent)))
+            .Select(step => (Step: step, Mode: new FileInfo(step).UnixFileMode,
+                Needed: step != place ? UnixFileMode.GroupExecute : itself ? UnixFileMode.GroupRead : UnixFileMode.None))
+            .FirstOrDefault(step => !step.Mode.HasFlag(step.Needed));
+        if (closed is null)
+        {
+            return null;
+        }
+
+        var whose = closed == place ? "Its mode" : $"The mode of the directory '{Path.GetFileName(closed)}' on the way to it";
+        var opens = Directory.Exists(closed) ? "g+rx" : "g+r";
+        return $"{whose} ({Convert.ToString((int)mode & 0b111_111_111, 8)}) opens it only to the user commands run as, and "
+               + $"the file tools run as another. `chmod {opens}` on it in a command opens it to them.";
+    }
+
+    private static IEnumerable<string> WayTo(string place) =>
+        Path.GetDirectoryName(place) is { } parent ? WayTo(parent).Append(place) : [place];
 
     private ToolErrorResult? Reach(string[] paths, out string[] onDisk)
     {
@@ -203,7 +256,8 @@ public class SandboxFileSystem(
         Within([path], on => base.ReadAsync(on[0], offset, limit, ct), (own, r) => r with { FilePath = own.Spelled(r.FilePath) });
 
     public override Task<FsResult<FsInfoResult>> InfoAsync(string path, CancellationToken ct) =>
-        Within([path], on => base.InfoAsync(on[0], ct), (own, r) => r with { Path = own.Spelled(r.Path) });
+        Within([path], async on => UnlessClosed(await base.InfoAsync(on[0], ct), r => !r.Exists, path, on[0]),
+            (own, r) => r with { Path = own.Spelled(r.Path) });
 
     // Every write names what it made to the runner, which hands it to the command's user before the
     // next command: the server writes as a user of its own, and a command must be able to chmod a
@@ -221,7 +275,7 @@ public class SandboxFileSystem(
     // all, and this is the same answer where one can. The caller's own is walked from its name.
     public override Task<FsResult<FsGlobResult>> GlobAsync(string basePath, string pattern, CancellationToken ct) =>
         Within([_own?.BaseOnDisk(basePath) ?? basePath],
-            async on => (await base.GlobAsync(on[0], _own!.PatternOnDisk(pattern), ct)).Map(r =>
+            async on => UnlessClosed(await base.GlobAsync(on[0], _own!.PatternOnDisk(pattern), ct), r => r.Total == 0, basePath, on[0]).Map(r =>
             {
                 var entries = r.Entries.Where(Reported(on[0])).ToArray();
                 return r with
@@ -237,8 +291,9 @@ public class SandboxFileSystem(
         string? directoryPath, string? filePattern, int maxResults, int contextLines,
         VfsTextSearchOutputMode outputMode, CancellationToken ct) =>
         Within([path ?? "", directoryPath ?? ""],
-            async on => (await base.SearchAsync(query, regex, path is null ? null : on[0],
-                directoryPath is null ? null : on[1], filePattern, maxResults, contextLines, outputMode, ct)).Map(r =>
+            async on => UnlessClosed(await base.SearchAsync(query, regex, path is null ? null : on[0],
+                directoryPath is null ? null : on[1], filePattern, maxResults, contextLines, outputMode, ct),
+                r => r.TotalMatches == 0, path ?? directoryPath ?? "", path is null ? on[1] : on[0]).Map(r =>
             {
                 var reported = Reported(path is null ? on[1] : on[0]);
                 var kept = r.Results.Where(f => reported(f.File)).ToList();

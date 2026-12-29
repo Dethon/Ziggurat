@@ -346,6 +346,40 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
         Stdout(await ExecAsync(client, $"cat ~/{name}", cts.Token)).ShouldBe("before\n");
     }
 
+    // A script that ends in chmod 600, or makes its file with mkstemp: the server is another user and cannot read it, and
+    // what it answers is all that tells the agent why, and what to do.
+    [SkippableFact]
+    public async Task ACommandsFileKeptToItsUser_IsRefusedWithWhatOpensIt_AndThenRead()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+        var name = $"kept-{Guid.NewGuid():N}";
+        await ExecAsync(client, $"mkdir -m 700 ~/{name} && echo before > ~/{name}/file && chmod 600 ~/{name}/file", cts.Token);
+
+        var inside = Parse(await ReadBytesAsync(client, $"{name}/file", cts.Token));
+        await ExecAsync(client, $"chmod g+rx ~/{name}", cts.Token);
+        var file = Parse(await ReadBytesAsync(client, $"{name}/file", cts.Token));
+        await ExecAsync(client, $"chmod g+r ~/{name}/file", cts.Token);
+        var read = Parse(await ReadBytesAsync(client, $"{name}/file", cts.Token));
+
+        foreach (var (refused, opens) in new[] { (inside, "(700)"), (file, "(600)") })
+        {
+            refused.GetProperty("errorCode").GetString().ShouldBe(ToolError.Codes.PermissionDenied, refused.ToString());
+            refused.GetProperty("hint").GetString().ShouldNotBeNull().ShouldContain(opens);
+        }
+
+        Encoding.UTF8.GetString(read.GetProperty("contentBase64").GetBytesFromBase64()).ShouldBe("before\n");
+    }
+
+    private static async Task<CallToolResult> ReadBytesAsync(McpClient client, string name, CancellationToken ct) =>
+        await client.CallToolAsync("fs_blob_read", new Dictionary<string, object?>
+        {
+            ["path"] = $"workspace/{name}",
+            ["offset"] = 0,
+            ["length"] = 1024
+        }, cancellationToken: ct);
+
     private static async Task<CallToolResult> EditAsync(McpClient client, string name, CancellationToken ct) =>
         await client.CallToolAsync("fs_edit", new Dictionary<string, object?>
         {

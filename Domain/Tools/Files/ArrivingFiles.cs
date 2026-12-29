@@ -76,7 +76,20 @@ public sealed class ArrivingFiles
 
         return part.Transfer is { } transfer
             ? await KeepAsync(part, bytes, NameOf(transfer, place), place, ct)
-            : await place.WriteAsync(part, bytes, ct);
+            : await WriteAsync(part, bytes, place, ct);
+    }
+
+    // What the sender had there before may be cut short by now, so nothing is said of it.
+    private static async Task<FsResult<FsBlobWriteResult>> WriteAsync(BlobPart part, byte[] bytes, IArrivalPlace place, CancellationToken ct)
+    {
+        try
+        {
+            return await place.WriteAsync(part, bytes, ct);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException and not FileSystemOperationException)
+        {
+            return FsError.Fail<FsBlobWriteResult>(ToolError.CodeFor(ex), $"'{part.Path}' was not written.", $"{DiskFailure.Said(ex)}.");
+        }
     }
 
     private async Task<FsResult<FsBlobWriteResult>> KeepAsync(

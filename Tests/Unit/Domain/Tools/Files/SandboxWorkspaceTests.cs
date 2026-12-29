@@ -439,6 +439,49 @@ public sealed class SandboxWorkspaceTests : IDisposable
         refused.Hint.ShouldNotContain(Key("one"));
     }
 
+    // The file tools run as a user of the server's own, so what a command keeps to its user is closed to them, and a
+    // command that looks sees a file anybody could read.
+    [SkippableTheory]
+    [InlineData("workspace/kept.md")]
+    [InlineData("home/kept.md")]
+    [InlineData("tmp/kept.md")]
+    public async Task AFileItsModeClosesToTheServer_IsRefusedWithWhatOpensIt(string path)
+    {
+        Skip.If(DiskModes.AreIgnored, "No modes hold this process");
+        await As("one").CreateAsync(path, "kept", false, true, CancellationToken.None);
+
+        var refusals = await DiskModes.WithAsync(_wrote[^1], UnixFileMode.None, async () => new[]
+        {
+            Refusal(await As("one").ReadAsync(path, null, null, CancellationToken.None)),
+            Refusal(await As("one").ReadBlobAsync(path, 0, 16, CancellationToken.None)),
+            Refusal(await As("one").SearchAsync("kept", false, path, null, null, 10, 0,
+                VfsTextSearchOutputMode.Content, CancellationToken.None)),
+            Refusal(await As("one").EditAsync(path, [new TextEdit("kept", "read")], CancellationToken.None)),
+            Refusal(await As("one").CopyAsync(path, "home/copy.md", false, true, CancellationToken.None))
+        });
+
+        refusals.ShouldAllBe(refused => refused != null
+            && refused.ErrorCode == ToolError.Codes.PermissionDenied && refused.Hint!.Contains("`chmod g+r`"));
+    }
+
+    // The disk says of what is in there that nothing is.
+    [SkippableTheory]
+    [MemberData(nameof(Operations))]
+    public async Task WhatIsInADirectoryItsModeCloses_IsSaidToBeClosed_AndNotMissing(string operation)
+    {
+        Skip.If(DiskModes.AreIgnored, "No modes hold this process");
+        await As("one").CreateAsync("workspace/private/kept.md", "kept", false, true, CancellationToken.None);
+        await As("one").CreateAsync("workspace/mine.md", "mine", false, true, CancellationToken.None);
+
+        var refused = await DiskModes.WithAsync(In("workspaces", Key("one"), "private"), UnixFileMode.None,
+            () => _reaching[operation](As("one"), "workspace/private/kept.md"));
+
+        refused.ShouldNotBeNull();
+        refused.ErrorCode.ShouldBe(ToolError.Codes.PermissionDenied);
+        refused.Hint.ShouldNotBeNull().ShouldContain("`chmod g+rx`");
+        $"{refused.Message} {refused.Hint}".ShouldNotContain(Key("one"));
+    }
+
     [Fact]
     public async Task AMoveBetweenTheWorkspaceAndTheHome_ReportsBothAsTheCallerSpelledThem()
     {
