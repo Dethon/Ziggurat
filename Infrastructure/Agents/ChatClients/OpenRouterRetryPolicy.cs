@@ -26,8 +26,8 @@ public class OpenRouterRetryPolicy : ClientRetryPolicy
     // rate-limited ones included, because a caller that asked for none must never see a turn
     // sent twice (the Lemonade host is that caller).
     //
-    // repeatsSilence is whether a request the host said nothing to for all of its wait is made again. A
-    // short wait is what finds a lost connection; after a long one the same request would wait as long.
+    // repeatsSilence is whether a request the host said nothing to for all of its wait is made again: a
+    // turn's is, which has no other answer to give, and a summary's is not, which its turn goes on without.
     public OpenRouterRetryPolicy(int maxRetries = DefaultMaxRetries, bool repeatsSilence = true) : base(maxRetries)
     {
         _repeatsSilence = repeatsSilence;

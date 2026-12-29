@@ -307,6 +307,7 @@ public sealed class MultiAgentFactory(
                 : publisher,
             providerRouting: openRouterConfig.ProviderRouting,
             transportHandler: serviceProvider?.GetService<ModelTransport>()?.Handler,
+            answerWithin: openRouterConfig.AnswerTimeout,
             counted: CountOf(spec.OwnHistory) is { } counted ? counted with { OwnRounds = false } : null,
             logger: loggerFactory?.CreateLogger<OpenRouterChatClient>()),
         spec.Payer);
@@ -366,6 +367,7 @@ public sealed class MultiAgentFactory(
             readImageStore: readImageStore,
             inputs: inputs,
             turnZone: turnZone,
+            answerWithin: openRouterConfig.AnswerTimeout,
             chatGptPlan: funds.Plan,
             modelOwnEfforts: m => openRouterConfig.ModelEfforts?.GetValueOrDefault(m) ?? [],
             summaries: history is { } own && serviceProvider?.GetService<IConversationCompactions>() is { } kept
@@ -435,7 +437,10 @@ public record OpenRouterConfig
             _ => agentWindow ?? modelWindow
         };
 
-    // How long a hosted model may go without saying anything of a summary (ConversationSummaries.AnswerWithin).
+    // How long a hosted model may go without saying anything (OpenRouterChatClient.DefaultAnswerWithin).
+    public TimeSpan AnswerTimeout { get; init; } = OpenRouterChatClient.DefaultAnswerWithin;
+
+    // And of a summary (ConversationSummaries.AnswerWithin).
     public TimeSpan SummaryAnswerTimeout { get; init; } = ConversationSummaries.DefaultAnswerWithin;
 
     public ProviderRouting? ProviderRouting { get; init; }
@@ -453,6 +458,6 @@ public record OpenRouterConfig
     // Who writes a sound down for a turn whose model is not played it.
     public SoundListeningSettings SoundListening { get; init; } = new();
 
-    // How long a Lemonade box may go without saying anything: a hosted model's wait for a turn stays the SDK's.
+    // How long a Lemonade box may go without saying anything.
     public TimeSpan LemonadeAnswerTimeout { get; init; } = LemonadeChatClient.DefaultAnswerWithin;
 }

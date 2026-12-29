@@ -362,6 +362,47 @@ public sealed class ChatGptPlanSocketTests : IAsyncLifetime
         _openAi.Requests.Select(a => a.By).ShouldBe(["socket"]);
     }
 
+    // A failure may be told twice, as an error and as the answer's own end. Whatever is left unread of one answer is
+    // read as the next one's, and every answer after is the one before it: on prod a conversation's summary was
+    // written into the chat as the reply, and ended the turn (2026-12-29).
+    [Fact]
+    public async Task ASummaryThatFailsPartWay_ToldTwice_LeavesTheTurnItsOwnAnswer()
+    {
+        var kept = new Compactions();
+        using var client = Client(summaries: new ConversationSummaries(kept, "conv-1", _ => 1_000));
+        List<ChatMessage> talk = [.. Talk(new string('x', 8_000)), .. Read("call-1")];
+        var summary = "SUMMARY: " + new string('s', 400);
+        var asks = 0;
+        _openAi.Answers = asked => !asked.Held[^1].ToJsonString().Contains("grown too long") ? FakeOpenAiSocket.Said("Done.")
+            : ++asks == 1 ? _failedPartWay
+            : FakeOpenAiSocket.Said(summary);
+
+        (await SayAsync(client, talk, _inConversation)).ShouldBe("Done.");
+
+        kept.Written[^1].Summary.ShouldBe(summary);
+        _openAi.Requests.Select(a => (a.By, a.Line)).ShouldBe([("socket", 1), ("socket", 2), ("socket", 2)]);
+    }
+
+    [Fact]
+    public async Task ARefusalToldTwice_IsNotTheNextRequestsAnswer()
+    {
+        using var client = Client();
+        _openAi.Answers = asked => asked.By == "openrouter" ? FakeOpenAiSocket.Said("instead")
+            : asked.Line == 1 ? new([], [Refused(400, "invalid_prompt").Events![0], _failedPartWay.Events![^1]])
+            : FakeOpenAiSocket.Said("ok");
+        (await SayAsync(client, Talk("hi"))).ShouldBe("instead");
+
+        (await SayAsync(client, Talk("again"))).ShouldBe("ok");
+
+        _openAi.Requests.Select(a => (a.By, a.Line)).ShouldBe([("socket", 1), ("openrouter", 0), ("socket", 2)]);
+    }
+
+    private static readonly Answer _failedPartWay = new([], [
+        """{"type":"response.created","response":{"id":"resp_9","object":"response","created_at":1788300608,"status":"in_progress","model":"m","output":[]}}""",
+        """{"type":"response.output_text.delta","item_id":"msg_1","output_index":0,"content_index":0,"delta":"Once"}""",
+        """{"type":"error","code":"invalid_prompt","message":"Invalid prompt: your prompt was flagged.","param":null,"sequence_number":2}""",
+        """{"type":"response.failed","response":{"id":"resp_9","object":"response","created_at":1788300608,"status":"failed","model":"m","output":[],"error":{"code":"invalid_prompt","message":"Invalid prompt: your prompt was flagged."}}}"""]);
+
     private static ChatMessage SummaryAsk()
     {
         var ask = new ChatMessage(ChatRole.User, "/compact");

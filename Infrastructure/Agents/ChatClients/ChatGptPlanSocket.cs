@@ -20,6 +20,11 @@ namespace Infrastructure.Agents.ChatClients;
 // that answer read and said, and asks for it the same way; any other — a picture left view, a summary
 // took a stretch's place, the line was lost — is sent whole, and is what the next one is carried on from.
 //
+// Nothing on the line says which request an event answers, so a line is kept only past an answer that came to
+// its end. One that failed may be told of twice, as an error and as a failed answer: left there, the second is
+// the next request's answer, that one's is the next one's, and so on for as long as the line is open. By every
+// sign in the log that is how a summary written for the host became a turn's reply on prod (2026-12-29).
+//
 // Null for an answer is "ask without me": the plan's HTTP route takes the same request, and pays the same.
 internal sealed class ChatGptPlanSocket(ChatGptPlanSessions sessions, string sessionId, HttpMessageHandler transport, HeldMedia media)
     : IDisposable
@@ -178,6 +183,7 @@ internal sealed class ChatGptPlanSocket(ChatGptPlanSessions sessions, string ses
         using var parsed = JsonDocument.Parse(first);
         if (parsed.RootElement.TryGetProperty("status", out var said) && said.TryGetInt32(out var status) && status is >= 400 and < 600)
         {
+            HangUp();
             return new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent(first, Encoding.UTF8, "application/json") };
         }
 
@@ -423,6 +429,10 @@ internal sealed class ChatGptPlanSocket(ChatGptPlanSessions sessions, string ses
             {
                 owner._last = new Answered(id, asking.Settings,
                     [.. asking.Items.OfType<string>(), .. _said.OrderBy(s => s.Index).Select(s => Said(s.Item)).OfType<string>()]);
+            }
+            else
+            {
+                owner.HangUp();
             }
 
             _ended = true;
