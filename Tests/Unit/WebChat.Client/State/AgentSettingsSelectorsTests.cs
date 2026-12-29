@@ -208,6 +208,7 @@ public class AgentSettingsSelectorsTests
     [InlineData("OpenAI/gpt-6-luna", "OpenAI")]
     [InlineData("x-ai/grok-4.7", "xAI")]
     [InlineData("mistralai/mistral-large-4-0", "Mistral")]
+    [InlineData("moonshotai/kimi-k3.2-flash", "Moonshot AI")]
     [InlineData("anthropic/claude-opus-5.5", "Anthropic")]
     [InlineData("newlab/first-model", "newlab")]
     [InlineData("bare-model", "Other")]
