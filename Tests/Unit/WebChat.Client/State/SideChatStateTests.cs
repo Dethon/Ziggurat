@@ -15,7 +15,7 @@ public sealed class SideChatStateTests : IDisposable
     public SideChatStateTests()
     {
         _store = new TopicsStore(_dispatcher);
-        _dispatcher.Dispatch(new TopicsLoaded([Main("main-1"), Main("main-2")]));
+        _dispatcher.Dispatch(new TopicsLoaded([MainChat("main-1"), MainChat("main-2")]));
         _dispatcher.Dispatch(new SelectTopic("main-1"));
     }
 
@@ -134,7 +134,7 @@ public sealed class SideChatStateTests : IDisposable
         _store.State.Find("side-1")!.NameIsAStandIn.ShouldBeFalse();
     }
 
-    private static StoredTopic Main(string topicId) => StoredTopic.FromMetadata(TestChat.Topic(topicId));
+    private static StoredTopic MainChat(string topicId) => StoredTopic.FromMetadata(TestChat.Topic(topicId));
 
     private static StoredTopic Side(string topicId, int writtenAt = 0, string name = "Aside") =>
         StoredTopic.FromMetadata(TestChat.SideChat(topicId, "main-1") with
