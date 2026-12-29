@@ -2,6 +2,7 @@
 @page "/{Slug}"
 @inherits StoreSubscriberComponent
 @inject IDispatcher Dispatcher
+@inject TopicsStore TopicsStore
 
 <ApprovalModal />
 <AlertModal />
@@ -15,12 +16,23 @@
         </div>
     </div>
 
+    @if (_open is ({ } mainTopicId, { } sideChatId))
+    {
+        <SideChatPanel @key="sideChatId" SideChatId="@sideChatId" MainTopicId="@mainTopicId" />
+    }
+
     <TopicList />
 </div>
+
+<SelectedWords />
 
 @code {
     [Parameter] public string? Slug { get; set; }
     private bool _initialized;
+    private (string? MainTopicId, string? SideChatId) _open;
+
+    protected override void OnInitialized() =>
+        Subscribe(TopicsStore.StateObservable, s => (s.SelectedTopicId, s.OpenSideChat?.TopicId), open => _open = open);
 
     protected override void OnParametersSet()
     {

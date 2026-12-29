@@ -224,6 +224,10 @@ public static class Icons
         """,
         1.5);
 
+    // A side chat: one bubble beside another.
+    public static readonly IconGlyph SideChat = Stroked(
+        """<path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z" /><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1" />""");
+
     // A reply's activity: a tool call, a command run on a machine, a thought, words said on the way, and
     // how a call came out.
     public static readonly IconGlyph Wrench = Stroked(

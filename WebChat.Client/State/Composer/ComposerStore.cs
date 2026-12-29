@@ -48,7 +48,7 @@ public record DictationTranscribed(string Text) : IAction;
 
 // Words handed to a conversation's composer from elsewhere — a fork's, from the message it was forked from; what was
 // selected in the main chat, for a side chat — which land in the box as a transcript does, for the person to send.
-public record OfferComposerText(string TopicId, string Text) : IAction;
+public record OfferComposerText(string TopicId, string Text, TextPlacement Placement = TextPlacement.After) : IAction;
 
 // A composer put the handed words, or the transcript, under this stamp in its box: they are the person's from there
 // on, and no composer drawn later puts them in again.
@@ -137,7 +137,7 @@ public sealed class ComposerStore : IDisposable
 
         OfferComposerText a => state with
         {
-            Handed = new HandedWords(a.TopicId, a.Text, Stamp(), TextPlacement.After)
+            Handed = new HandedWords(a.TopicId, a.Text, Stamp(), a.Placement)
         },
 
         ComposerTookWords a when state.Handed?.Stamp == a.Stamp => state with { Handed = null },

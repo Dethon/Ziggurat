@@ -43,32 +43,39 @@ window.chatInput = {
     bindFileDrops: function (composer) {
         if (!composer) return;
 
-        const hand = function (files) {
-            const input = composer.querySelector('input[type=file]');
-            if (!input || input.disabled || !files || files.length === 0) return false;
-            const transfer = new DataTransfer();
-            for (const file of files) transfer.items.add(file);
-            input.files = transfer.files;
-            input.dispatchEvent(new Event('change', { bubbles: true }));
-            return true;
-        };
-
         composer.addEventListener('dragover', function (e) { e.preventDefault(); });
         composer.addEventListener('drop', function (e) {
-            if (hand(e.dataTransfer && e.dataTransfer.files)) e.preventDefault();
+            if (window.chatInput._hand(composer, e.dataTransfer && e.dataTransfer.files)) e.preventDefault();
         });
+        composer.addEventListener('focusin', () => this._use(composer));
+        this._use(composer);
+    },
 
-        // On the document, since the textarea is not always focused when a screenshot is pasted. One
-        // listener at a time: a stack of them would hand every paste to detached composers too.
-        if (this._onPaste) document.removeEventListener('paste', this._onPaste);
-        this._onPaste = function (e) {
-            if (!e.clipboardData) return;
-            const files = Array.from(e.clipboardData.files || []);
-            if (files.length > 0 && hand(files)) e.preventDefault();
-        };
-        document.addEventListener('paste', this._onPaste);
+    // The composers on the page, the one last written in first: a side chat's is there beside the main chat's.
+    _composers: [],
+
+    _use: function (composer) {
+        this._composers = [composer, ...this._composers.filter(c => c !== composer && c.isConnected)];
+    },
+
+    _hand: function (composer, files) {
+        const input = composer.querySelector('input[type=file]');
+        if (!input || input.disabled || !files || files.length === 0) return false;
+        const transfer = new DataTransfer();
+        for (const file of files) transfer.items.add(file);
+        input.files = transfer.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
     }
 };
+
+// On the document, since the textarea is not always focused when a screenshot is pasted: it goes to the composer
+// last written in.
+document.addEventListener('paste', function (e) {
+    const composer = window.chatInput._composers.find(c => c.isConnected);
+    const files = Array.from((e.clipboardData && e.clipboardData.files) || []);
+    if (composer && files.length > 0 && window.chatInput._hand(composer, files)) e.preventDefault();
+});
 
 // A press outside a dropdown closes it and must still reach what it was aimed at, so no full-screen
 // backdrop (it eats the press: two taps per selection on a phone). Captured on the document, never

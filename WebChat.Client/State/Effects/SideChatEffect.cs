@@ -202,7 +202,7 @@ public sealed class SideChatEffect : IDisposable
         _dispatcher.Dispatch(new OpenSideChat(main.TopicId, side.TopicId));
         if (asked.Quote is { } quote)
         {
-            _dispatcher.Dispatch(new OfferComposerText(side.TopicId, quote));
+            _dispatcher.Dispatch(new OfferComposerText(side.TopicId, quote, TextPlacement.Below));
         }
 
         if (asked.Words is { } words)

@@ -161,6 +161,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<ReplyStepsEffect>();
             services.AddScoped<ReturnedMessagesEffect>();
             services.AddScoped<SideChatEffect>();
+            services.AddScoped<SideChatPage>();
             services.AddScoped<ShownNotificationsEffect>();
 
             return services;

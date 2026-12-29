@@ -45,6 +45,8 @@ public sealed class QueuedWithdrawalTests
         var returned = client.Composer.State.Handed.ShouldNotBeNull();
         ComposerSelectors.Place("half a thought", returned).ShouldBe("the queued words\n\nhalf a thought");
         ComposerSelectors.Place("", returned).ShouldBe("the queued words");
+        ComposerSelectors.Place("half a thought ", returned with { Placement = TextPlacement.Below })
+            .ShouldBe("half a thought\n\nthe queued words");
         Chips(client).ShouldBeEmpty();
     }
 

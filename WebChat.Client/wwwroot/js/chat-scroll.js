@@ -2,7 +2,7 @@
 // (TurnRailView) and the "Scroll to end" pill read it. What changes every frame — which turns are on
 // screen, which one is being read, whether the pill shows — is decided here and written onto their
 // elements, never sent to .NET per scroll tick.
-window.chatScroll = {
+const conversationScroll = () => ({
     _stickyState: true,  // Follow the end: the reader is at it, or asked to go there
     _element: null,
     _scrollHandler: null,
@@ -375,4 +375,8 @@ window.chatScroll = {
         this._current = null;
         this._stickyState = true;
     }
-};
+});
+
+// Two conversations are on screen at once, each scrolled by itself.
+window.chatScroll = conversationScroll();
+window.sideChatScroll = conversationScroll();

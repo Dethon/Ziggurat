@@ -10,6 +10,12 @@
 @inject RenderCoordinator RenderCoordinator
 
 @code {
+    // The side chat this draws (SideChatPanel); none for the main chat's list, which draws whichever conversation is
+    // open.
+    [Parameter] public string? SideChatId { get; set; }
+
+    private bool Aside => SideChatId is not null;
+
     private IReadOnlyList<ChatMessageModel> _messages = [];
 
     // The conversation's turns for the rail, and the turn each row that starts one starts.
@@ -40,7 +46,7 @@
     {
         // Subscribe to selected topic ID
         Subscribe(TopicsStore.StateObservable,
-            state => state.SelectedTopicId,
+            state => SideChatId ?? state.SelectedTopicId,
             id =>
             {
                 _topicId = id;
@@ -56,7 +62,7 @@
 
         // The open topic, for who started it
         Subscribe(TopicsStore.StateObservable,
-            state => state.Find(state.SelectedTopicId),
+            state => state.Find(SideChatId ?? state.SelectedTopicId),
             topic => _topic = topic);
 
         // Subscribe to selected agent
@@ -179,7 +185,7 @@
         _streamingContentSubscription?.Dispose();
         try
         {
-            ((IJSInProcessRuntime)Js).InvokeVoid("chatScroll.dispose");
+            ((IJSInProcessRuntime)Js).InvokeVoid($"{Scroll}.dispose");
         }
         catch
         {
@@ -330,22 +336,25 @@
             && message.SenderId == _currentUserId;
     }
 
+    // Each has a scroll of its own (js/chat-scroll.js).
+    private string Scroll => Aside ? "sideChatScroll" : "chatScroll";
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
         {
-            await Js.InvokeVoidAsync("chatScroll.initStickyScroll", _messagesArea);
-            await Js.InvokeVoidAsync("chatScroll.scrollToBottom", _messagesArea, false);
+            await Js.InvokeVoidAsync($"{Scroll}.initStickyScroll", _messagesArea);
+            await Js.InvokeVoidAsync($"{Scroll}.scrollToBottom", _messagesArea, false);
         }
         else if (_forceScrollToBottom)
         {
             _forceScrollToBottom = false;
-            await Js.InvokeVoidAsync("chatScroll.scrollToBottom", _messagesArea, false);
+            await Js.InvokeVoidAsync($"{Scroll}.scrollToBottom", _messagesArea, false);
         }
         else
         {
             // Sticky scroll: only scroll if user hasn't scrolled away
-            await Js.InvokeVoidAsync("chatScroll.scrollToBottomIfSticky", _messagesArea);
+            await Js.InvokeVoidAsync($"{Scroll}.scrollToBottomIfSticky", _messagesArea);
         }
     }
 }
@@ -355,6 +364,10 @@
         @if (Awaited)
         {
             @* Nothing, until what was said in it is here: the greeting is a new conversation's. *@
+        }
+        else if (_messages.Count == 0 && !_isStreaming && Aside)
+        {
+            <p class="side-chat-empty">Ask something on the side. What was said in the main chat is known here, and nothing said here goes into it unless you add it.</p>
         }
         else if (_messages.Count == 0 && !_isStreaming)
         {
@@ -480,7 +493,10 @@
             }
         }
     </div>
-    <TurnRailView Items="@_turns" />
-    <ContextMeter />
-    <ScrollToEndButton />
+    @if (!Aside)
+    {
+        <TurnRailView Items="@_turns" />
+        <ContextMeter />
+    }
+    <ScrollToEndButton Scroll="@Scroll" />
 </div>

@@ -17,7 +17,7 @@ public static class ShownTopicCatchUp
             {
                 if (a.TopicId is not null)
                 {
-                    CatchUpOnScreen(nameof(SelectTopic));
+                    catchUpOnScreen(nameof(SelectTopic));
                 }
             }),
             dispatcher.RegisterHandler<OpenSideChat>(a =>
@@ -27,9 +27,9 @@ public static class ShownTopicCatchUp
                     catchUp(a.SideChatId, nameof(OpenSideChat));
                 }
             }),
-            connection.BecameLiveAgain.Subscribe(_ => CatchUpOnScreen(nameof(ConnectionStore.BecameLiveAgain))));
+            connection.BecameLiveAgain.Subscribe(_ => catchUpOnScreen(nameof(ConnectionStore.BecameLiveAgain))));
 
-        void CatchUpOnScreen(string moment) =>
+        void catchUpOnScreen(string moment) =>
             topics.State.OnScreen.ToList().ForEach(topicId => catchUp(topicId, moment));
     }
 }

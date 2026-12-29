@@ -132,7 +132,7 @@ public abstract class DictationE2EBase
         // reaches no handler at all — the case simply does nothing and fails on whatever it asserted
         // next. Registration sets _mic, so that is the thing to wait for.
         await page.WaitForFunctionAsync(
-            "() => window.dictation && window.dictation._mic",
+            "() => window.dictation && window.dictation._mics.size > 0",
             null,
             new PageWaitForFunctionOptions { Timeout = 30_000 });
     }

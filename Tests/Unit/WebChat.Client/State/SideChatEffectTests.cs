@@ -183,13 +183,13 @@ public sealed class SideChatEffectTests
         client.Dispatcher.Dispatch(new AddTopic(Side("side-1")));
         client.Dispatcher.Dispatch(new OpenSideChat("main-1", "side-1"));
         client.Dispatcher.Dispatch(new SelectTopic("main-2"));
-        await TestChat.Eventually(() => QueuesAsked(transport) == 1);
+        await TestChat.Eventually(() => queuesAsked(transport) == 1);
 
         client.Dispatcher.Dispatch(new SelectTopic("main-1"));
 
-        await TestChat.Eventually(() => QueuesAsked(transport) == 2);
+        await TestChat.Eventually(() => queuesAsked(transport) == 2);
 
-        static int QueuesAsked(FakeHubConnection transport) =>
+        static int queuesAsked(FakeHubConnection transport) =>
             transport.Calls.Count(c => c.MethodName == "GetQueue" && c.Arguments.Contains("side-1"));
     }
 

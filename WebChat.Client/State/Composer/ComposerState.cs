@@ -26,10 +26,12 @@ public sealed record ComposerAttachment
 }
 
 // Where words handed to the composer go: after what is typed there (a fork's words, a send that went
-// nowhere), or before it (a message given back from the queue, which was written first).
+// nowhere), a paragraph below it (a quote), or before it (a message given back from the queue, which was written
+// first).
 public enum TextPlacement
 {
     After,
+    Below,
     Before
 }
 

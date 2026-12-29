@@ -1,0 +1,168 @@
+@inherits StoreSubscriberComponent
+@using WebChat.Client.Helpers
+@inject TopicsStore TopicsStore
+@inject StreamingStore StreamingStore
+@inject QuestionStore QuestionStore
+@inject UserIdentityStore UserIdentityStore
+@inject IDispatcher Dispatcher
+@inject IJSRuntime Js
+
+@* The open conversation's side chats, beside its name: the only place they are listed. With none, the button starts the
+   first one. *@
+<div class="side-chats @(_listing ? "open" : "")" @ref="_root">
+    <button type="button" class="side-chats-toggle @(_rows.Any(r => r.Open) ? "on" : "")" data-testid="side-chats"
+            aria-haspopup="@(_rows.Count > 0 ? "true" : null)" aria-expanded="@(_rows.Count > 0 ? _listing.ToString().ToLowerInvariant() : null)"
+            title="@(_rows.Count > 0 ? "This conversation's side chats" : "Ask on the side, without interrupting this conversation")"
+            @onclick="Toggle">
+        <Icon Glyph="Icons.SideChat" Size="12" />
+        <span>@(_rows.Count switch { 0 => "Side chat", 1 => "1 side chat", var count => $"{count} side chats" })</span>
+        @if (_rows.FirstOrDefault(r => r.Asking || r.Unread > 0) is { } waiting)
+        {
+            <span class="side-chats-waiting" data-testid="side-chats-waiting" role="img"
+                  aria-label="@(waiting.Asking ? "One waits for your answer" : "One has something new")"></span>
+        }
+        else if (_rows.Any(r => r is { Running: true, Open: false }))
+        {
+            <span class="topic-streaming-indicator" role="img" aria-label="One is replying"><span></span><span></span><span></span></span>
+        }
+    </button>
+
+    @if (_listing && _rows.Count > 0)
+    {
+        <div class="side-chats-menu" data-testid="side-chats-menu">
+            @foreach (var row in _rows)
+            {
+                <div class="side-chats-row @(row.Open ? "on" : "")" @key="row.Topic.TopicId">
+                    <button type="button" class="side-chats-pick" data-testid="side-chats-pick" @onclick="() => Open(row.Topic)">
+                        <span class="side-chats-name">@row.Topic.Name</span>
+                        <span class="side-chats-time">@row.Topic.LastWriteAt.ToLocalTime().ToString("MMM d, h:mm tt")</span>
+                    </button>
+                    @if (row.Running)
+                    {
+                        <span class="topic-streaming-indicator" role="img" aria-label="Replying"><span></span><span></span><span></span></span>
+                    }
+                    @if (row.Asking)
+                    {
+                        <span class="topic-question-mark" role="img" aria-label="Waiting for your answer" title="Waiting for your answer">
+                            <Icon Glyph="Icons.Question" Size="14" />
+                        </span>
+                    }
+                    @if (row.Unread > 0)
+                    {
+                        <span class="topic-unread-badge">@(row.Unread > 99 ? "99+" : row.Unread)</span>
+                    }
+                    @if (row.Topic.MayRenameOrDelete(_signedInUserId))
+                    {
+                        @* Cancel takes the place of the button just pressed, as in the conversation list, so pressing
+                           twice deletes nothing. *@
+                        @if (_deleting == row.Topic.TopicId)
+                        {
+                            <button type="button" class="topic-action-btn confirm-delete-btn" @onclick="() => Delete(row.Topic)"
+                                    aria-label="Delete side chat" title="Delete side chat">
+                                <Icon Glyph="Icons.Trash" Size="16" />
+                            </button>
+                            <button type="button" class="topic-action-btn" @onclick="() => _deleting = null" aria-label="Cancel" title="Cancel">
+                                <Icon Glyph="Icons.Close" Size="16" />
+                            </button>
+                        }
+                        else
+                        {
+                            <button type="button" class="side-chats-delete" @onclick="() => _deleting = row.Topic.TopicId"
+                                    aria-label="Delete this side chat…" title="Delete">
+                                <Icon Glyph="Icons.Close" Size="14" />
+                            </button>
+                        }
+                    }
+                </div>
+            }
+            <button type="button" class="side-chats-new" data-testid="side-chats-new" @onclick="Start">
+                <Icon Glyph="Icons.SideChat" Size="14" />
+                New side chat
+            </button>
+        </div>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<SideChatRow> _rows = [];
+    private string? _mainTopicId;
+    private string? _signedInUserId;
+    private bool _listing;
+    private string? _deleting;
+    private ElementReference _root;
+    private OutsidePressWatcher? _watcher;
+
+    private OutsidePressWatcher Watcher => _watcher ??= new OutsidePressWatcher(Js, () =>
+    {
+        PutAway();
+        StateHasChanged();
+    });
+
+    protected override void OnInitialized()
+    {
+        Subscribe(TopicsStore.StateObservable, s => s.SelectedTopicId, topicId =>
+        {
+            _mainTopicId = topicId;
+            PutAway();
+        });
+        Subscribe(TopicsStore.StateObservable, s => (s.SelectedTopicId, s.SideChats, s.OpenedBeside), _ => Update());
+        Subscribe(StreamingStore.StateObservable, s => s.StreamingTopics, _ => Update());
+        Subscribe(QuestionStore.StateObservable, s => s.Pending, _ => Update());
+        Subscribe(UserIdentityStore.StateObservable, s => s.SignedIn?.UserId, id => _signedInUserId = id);
+    }
+
+    protected override Task OnAfterRenderAsync(bool firstRender) => Watcher.SyncAsync(_listing && _rows.Count > 0, _root);
+
+    private void Update() => _rows = SideChatRow.Of(
+        TopicsStore.State,
+        StreamingStore.State.StreamingTopics,
+        QuestionStore.State.Pending.Select(p => p.TopicId).ToHashSet());
+
+    private void Toggle()
+    {
+        if (_rows.Count == 0)
+        {
+            Start();
+            return;
+        }
+
+        _deleting = null;
+        _listing = !_listing;
+    }
+
+    private void PutAway()
+    {
+        _listing = false;
+        _deleting = null;
+    }
+
+    private void Start()
+    {
+        PutAway();
+        if (_mainTopicId is not null)
+        {
+            Dispatcher.Dispatch(new StartSideChat(_mainTopicId));
+        }
+    }
+
+    private void Open(StoredTopic side)
+    {
+        PutAway();
+        if (_mainTopicId is not null)
+        {
+            Dispatcher.Dispatch(new OpenSideChat(_mainTopicId, side.TopicId));
+        }
+    }
+
+    private void Delete(StoredTopic side)
+    {
+        _deleting = null;
+        Dispatcher.Dispatch(new RemoveTopic(side.TopicId, side.AgentId, side.ChatId, side.ThreadId));
+    }
+
+    public override void Dispose()
+    {
+        _watcher?.Dispose();
+        base.Dispose();
+    }
+}

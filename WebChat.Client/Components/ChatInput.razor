@@ -1,5 +1,6 @@
 @inherits StoreSubscriberComponent
 @using WebChat.Client.Components.Chat
+@using WebChat.Client.State.Toast
 
 @inject IJSRuntime Js
 @inject IDispatcher Dispatcher
@@ -16,6 +17,12 @@
     // from it, and the installed app behaves exactly as the browser tab does. It offers every kind of
     // file: what the model cannot read is put in the agent's sandbox and named to it.
 
+    // The side chat this is the composer of, for life (SideChatPanel); none for the main chat's, which goes with
+    // whichever conversation is open.
+    [Parameter] public string? SideChatId { get; set; }
+
+    private bool Aside => SideChatId is not null;
+
     private string _inputText = "";
     private ElementReference _textareaRef;
     private ElementReference _composerRef;
@@ -27,6 +34,9 @@
     private IReadOnlyList<ComposerAttachment> _attachments = [];
     private ElementReference _micRef;
     private DictationState _dictation = new();
+
+    // The microphone is one for the page: what the other composer does with it is this one's to know too.
+    private DictationStatus _microphone;
     private bool _speech = true;
     private VoiceModeState _voice = new();
     private long _lastTranscriptStamp;
@@ -41,13 +51,15 @@
 
     protected override void OnInitialized()
     {
-        Subscribe(TopicsStore.StateObservable, state => (state.SelectedTopicId, state.SelectedAgentId), tuple =>
+        Subscribe(TopicsStore.StateObservable, state => (state.SelectedTopicId, state.SelectedAgentId), open =>
         {
-            _topicId = tuple.SelectedTopicId;
-            _selectedAgentId = tuple.SelectedAgentId;
+            _topicId = SideChatId ?? open.SelectedTopicId;
+            _selectedAgentId = open.SelectedAgentId;
             UpdateDisabledState();
             UpdateStreamingStatus();
             UpdateAttachments();
+            UpdateHeldSend();
+            TakeHandedWords();
         });
 
         Subscribe(StreamingStore.StateObservable, state => state.StreamingTopics, _ =>
@@ -62,7 +74,7 @@
 
         Subscribe(ComposerStore.StateObservable, state => state.Limits, _ => StateHasChanged());
 
-        Subscribe(ComposerStore.StateObservable, state => state.HeldFor(_topicId), held => _heldSend = held);
+        Subscribe(ComposerStore.StateObservable, state => state.HeldSends, _ => UpdateHeldSend());
 
         Subscribe(ComposerStore.StateObservable, state => state.Speech, speech => _speech = speech);
 
@@ -71,11 +83,13 @@
         // twice instead of being taken for the one already in the box.
         Subscribe(ComposerStore.StateObservable, state => state.Dictation, dictation =>
         {
-            _dictation = dictation;
-            if (dictation.Transcript is { } transcript && transcript.Stamp != _lastTranscriptStamp)
+            _microphone = dictation.Status;
+            _dictation = dictation.In(SideChatId);
+            if (_dictation.Transcript is { } transcript && transcript.Stamp != _lastTranscriptStamp)
             {
                 _lastTranscriptStamp = transcript.Stamp;
                 _inputText = ComposerSelectors.Append(_inputText, transcript.Text);
+                Dispatcher.Dispatch(new ComposerTookWords(transcript.Stamp));
             }
 
             StateHasChanged();
@@ -83,21 +97,11 @@
 
         Subscribe(VoiceModeStore.StateObservable, state => state, voice => _voice = voice);
 
-        // A stamp of its own beside the transcript's, so neither slot changing makes the other's words land
-        // again.
-        Subscribe(ComposerStore.StateObservable, state => state.Handed, handed =>
-        {
-            if (handed is not null && handed.Stamp != _lastHandedStamp)
-            {
-                _lastHandedStamp = handed.Stamp;
-                _inputText = ComposerSelectors.Place(_inputText, handed);
-                StateHasChanged();
-            }
-        });
+        Subscribe(ComposerStore.StateObservable, state => state.Handed, _ => TakeHandedWords());
 
         // Whether this viewer may write in the open topic: the topic, its sharing and who is signed in
         // can each change it.
-        Subscribe(TopicsStore.StateObservable, state => state.Topics, _ => UpdateDisabledState());
+        Subscribe(TopicsStore.StateObservable, state => (state.Topics, state.SideChats), _ => UpdateDisabledState());
         Subscribe(UserIdentityStore.StateObservable, state => state.SignedIn?.UserId, _ => UpdateDisabledState());
     }
 
@@ -109,7 +113,15 @@
             // The microphone element is always in the markup, only hidden when the control is
             // Send, so the browser registers against it once and never loses its listeners to a
             // keystroke.
-            await Dictation.RegisterAsync(_micRef, null);
+            await Dictation.RegisterAsync(_micRef, SideChatId);
+
+            // One opened with nothing asked is there to be written in. A phone's keyboard comes when it is asked for.
+            if (SideChatId is not null
+                && MessagesStore.State.For(SideChatId) is { IsDrawn: true, Messages.Count: 0 }
+                && !EnterAddsALine())
+            {
+                await _textareaRef.FocusAsync();
+            }
         }
 
         // Typing sizes the field in the browser (js/input.js). Words put in it, and a field put back once a strip
@@ -125,7 +137,34 @@
         }
     }
 
-    private bool StripInItsPlace => _dictation.IsRecording || _voice.IsOn;
+    // A side chat put away keeps what was being written in it, handed to the composer it is next drawn with.
+    public override void Dispose()
+    {
+        if (SideChatId is not null && !string.IsNullOrWhiteSpace(_inputText))
+        {
+            Dispatcher.Dispatch(new OfferComposerText(SideChatId, _inputText));
+        }
+
+        base.Dispose();
+    }
+
+    // Voice mode is the main chat's alone.
+    private bool Speaking => _voice.IsOn && !Aside;
+
+    private bool StripInItsPlace => _dictation.IsRecording || Speaking;
+
+    private void UpdateHeldSend() => _heldSend = ComposerStore.State.HeldFor(_topicId);
+
+    // A stamp of its own beside the transcript's, so neither slot changing makes the other's words land again.
+    private void TakeHandedWords()
+    {
+        if (ComposerStore.State.Handed is { } handed && handed.TopicId == (_topicId ?? "") && handed.Stamp != _lastHandedStamp)
+        {
+            _lastHandedStamp = handed.Stamp;
+            _inputText = ComposerSelectors.Place(_inputText, handed);
+            Dispatcher.Dispatch(new ComposerTookWords(handed.Stamp));
+        }
+    }
 
     private void UpdateStreamingStatus()
     {
@@ -165,7 +204,7 @@
     private SendControl Control => Controls.Main;
 
     private bool OffersVoiceMode =>
-        ComposerSelectors.OffersVoiceMode(_inputText, ReadyCount, _dictation.Status, _voice.IsOn, _speech);
+        !Aside && ComposerSelectors.OffersVoiceMode(_inputText, ReadyCount, _microphone, _voice.IsOn, _speech);
 
     private void ToggleVoiceMode() => Dispatcher.Dispatch(new ToggleVoiceMode());
 
@@ -217,6 +256,11 @@
         }
 
         var message = _inputText;
+        if (ComposerCommands.AsksAside(message) is { } aside)
+        {
+            AskAside(message, aside);
+            return;
+        }
 
         // Continue's word is the page's own act, never a message: files beside it make it one.
         var carriesOn = ReadyCount == 0 && ComposerCommands.CarriesOn(message, CanContinue);
@@ -229,6 +273,26 @@
         }
 
         Dispatcher.Dispatch(new SendMessage(_topicId, message));
+    }
+
+    // In a side chat already, the word asks for nothing more than its words do.
+    private void AskAside(string typed, AsideAsk asked)
+    {
+        if (_topicId is null)
+        {
+            Dispatcher.Dispatch(new ShowError("There is no conversation to ask beside yet. Send this one's first message, then ask on the side."));
+            return;
+        }
+
+        _inputText = "";
+        if (!Aside)
+        {
+            Dispatcher.Dispatch(new StartSideChat(_topicId, asked.Words, Typed: typed));
+        }
+        else if (asked.Words is not null || ReadyCount > 0)
+        {
+            Dispatcher.Dispatch(new SendMessage(_topicId, asked.Words ?? ""));
+        }
     }
 
     // Asked at the key, as the page's own listener asks it: a tablet gains and loses its keyboard while the page
@@ -253,7 +317,7 @@
     private CommandMenu Commands =>
         _disabled || _inputText == _commandsPutAwayFor
             ? CommandMenu.Closed
-            : CommandMenu.For(_inputText, _commandHighlight, CanContinue);
+            : CommandMenu.For(_inputText, _commandHighlight, CanContinue, canAskAside: !Aside && _topicId is not null);
 
     // Whether the open conversation ends on a turn that was cut off, which Continue's word carries
     // on as the row's own menu does (MessageActionsLogic). Asked only of what could be a command.
@@ -273,7 +337,9 @@
 
     private string? HighlightedCommandId => Commands is { IsOpen: true } commands ? CommandId(commands.Highlighted) : null;
 
-    private static string CommandId(int index) => $"command-option-{index}";
+    private string CommandMenuId => Aside ? "side-command-menu" : "command-menu";
+
+    private string CommandId(int index) => $"{CommandMenuId}-option-{index}";
 
     private void HandleTyped()
     {
@@ -320,7 +386,7 @@
 
     private async Task PickCommand(ComposerCommand command)
     {
-        WriteOut(command.Word);
+        WriteOut(CommandMenu.WrittenOut(command));
         await _textareaRef.FocusAsync();
     }
 
@@ -433,7 +499,7 @@
                 }
             </div>
         }
-        else if (_voice.IsOn)
+        else if (Speaking)
         {
             @* Voice mode takes the textarea's place the way a dictation does: there is nothing to
                type into while the conversation is spoken, and what it is doing right now is the one
@@ -471,7 +537,7 @@
                    a keystroke, and a row of its own would move the conversation under each one. The
                    press is kept from taking the focus, so the box stays the one being typed in and a
                    phone's keyboard stays up between the pick and the send. *@
-                <div class="command-menu" id="command-menu" role="listbox" aria-label="Commands"
+                <div class="command-menu" id="@CommandMenuId" role="listbox" aria-label="Commands"
                      data-testid="command-menu">
                     @foreach (var (command, index) in commands.Commands.Select((command, index) => (command, index)))
                     {
@@ -490,14 +556,14 @@
 
             <textarea @ref="_textareaRef"
                       class="chat-input"
-                      placeholder="Message"
+                      placeholder="@(Aside ? "Ask on the side" : "Message")"
                       @bind="_inputText"
                       @bind:event="oninput"
                       @bind:after="HandleTyped"
                       @onkeydown="HandleKeyDown"
                       disabled="@_disabled"
                       data-command-keys="@CommandKeys"
-                      aria-controls="@(CommandKeys is null ? null : "command-menu")"
+                      aria-controls="@(CommandKeys is null ? null : CommandMenuId)"
                       aria-activedescendant="@HighlightedCommandId"
                       rows="1"></textarea>
         }
@@ -510,16 +576,19 @@
        once and does not lose its listeners to a keystroke. *@
     @* Voice mode's one control: on from off, off from anything else. Offered only with nothing to
        send, and not while a dictation holds the microphone (ComposerSelectors.OffersVoiceMode). *@
-    <button type="button"
-            class="btn btn-secondary voice-button @(_voice.IsOn ? "on" : "") @(OffersVoiceMode ? "" : "control-hidden")"
-            data-testid="voice-mode"
-            title="@(_voice.IsOn ? "End voice mode" : "Talk instead of typing")"
-            aria-label="@(_voice.IsOn ? "End voice mode" : "Start voice mode")"
-            aria-pressed="@(_voice.IsOn ? "true" : "false")"
-            @onclick="ToggleVoiceMode"
-            disabled="@(_disabled && !_voice.IsOn)">
-        <Icon Glyph="Icons.Waveform" Size="20" Class="composer-icon" />
-    </button>
+    @if (!Aside)
+    {
+        <button type="button"
+                class="btn btn-secondary voice-button @(_voice.IsOn ? "on" : "") @(OffersVoiceMode ? "" : "control-hidden")"
+                data-testid="voice-mode"
+                title="@(_voice.IsOn ? "End voice mode" : "Talk instead of typing")"
+                aria-label="@(_voice.IsOn ? "End voice mode" : "Start voice mode")"
+                aria-pressed="@(_voice.IsOn ? "true" : "false")"
+                @onclick="ToggleVoiceMode"
+                disabled="@(_disabled && !_voice.IsOn)">
+            <Icon Glyph="Icons.Waveform" Size="20" Class="composer-icon" />
+        </button>
+    }
     @if (Controls.Stop)
     {
         <button class="btn btn-secondary cancel-button"
@@ -560,7 +629,7 @@
                 @ref="_micRef"
                 data-testid="dictation-mic"
                 title="Hold to dictate"
-                disabled="@(_disabled || _voice.IsOn || _dictation.Unavailable || _dictation.Status == DictationStatus.Transcribing)">
+                disabled="@(_disabled || _voice.IsOn || _dictation.Unavailable || _microphone == DictationStatus.Transcribing)">
             <Icon Glyph="Icons.Microphone" Size="20" Class="dictation-mic-icon" />
         </button>
     </div>
