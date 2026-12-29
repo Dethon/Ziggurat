@@ -30,12 +30,17 @@ public partial class PlaywrightWebBrowser
         }
         catch (TimeoutException)
         {
-            // Stale, not slow: no extra waiting brings it back, so fail fast and name the recovery.
-            return (null, new WebActionResult(
-                request.SessionId, WebActionStatus.ElementNotFound,
-                page.Url, false, null,
-                $"Element {request.Ref} is no longer on the page — the page has changed since the " +
-                "snapshot was taken."));
+            // Out of time is not gone: a page at work, or a browser on a loaded machine, answers late and is waited
+            // for as long as any look at it is.
+            if (!await target.Frame.IsVisibleAsync(target.Locator))
+            {
+                // Stale, not slow: no extra waiting brings it back, so fail fast and name the recovery.
+                return (null, new WebActionResult(
+                    request.SessionId, WebActionStatus.ElementNotFound,
+                    page.Url, false, null,
+                    $"Element {request.Ref} is no longer on the page — the page has changed since the " +
+                    "snapshot was taken."));
+            }
         }
 
         var endTarget = request is { Action: WebActionType.Drag, EndRef: { Length: > 0 } endRef }

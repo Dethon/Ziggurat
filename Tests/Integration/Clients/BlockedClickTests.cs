@@ -88,4 +88,28 @@ public class BlockedClickTests(IsolatedSessionBrowserFixture fixture)
             result.Hint.ShouldNotBeNull().ShouldNotContain("force");
         });
     }
+
+    // Out of time is not gone: a page at work answers nothing for a while, and a browser on a loaded machine is as slow.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task AnElementOfAPageTooBusyToAnswer_IsWaitedFor_AndNotSaidToBeGone()
+    {
+        await HermeticPage.WithMarkupAsync(fixture, "<button>Buy</button>", async (sessionId, snapshot) =>
+        {
+            await fixture.Browser.EvaluateOnSessionAsync(sessionId,
+                """
+                () => {
+                    setTimeout(() => {
+                        const done = Date.now() + 4000;
+                        while (Date.now() < done) { }
+                    }, 0);
+                }
+                """);
+
+            var result = await fixture.Browser.ActionAsync(
+                new WebActionRequest(sessionId, RefOf(snapshot, "Buy"), WebActionType.Hover));
+
+            result.Status.ShouldBe(WebActionStatus.Success, result.ErrorMessage);
+        });
+    }
 }
