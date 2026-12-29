@@ -83,6 +83,9 @@ public record ChannelMessage
     // agent keeps no turn (ChannelCancelNotification.ReturnedTurnKeys).
     public IReadOnlyList<string>? ReturnedTurnKeys { get; init; }
 
+    // Sent in a side chat: what it is told of the main chat (ChannelMessageNotification.SideChat).
+    public SideChatNote? SideChat { get; init; }
+
     // Files sent with this message, as references rather than bytes. Where the bytes rest is the
     // channel's own business — an upload store, or the transport that already keeps them — and
     // they are fetched back only on the way to the model (ADR 0020).
@@ -119,6 +122,7 @@ public record ChannelMessage
         ReviewCopy = notification.ReviewCopy,
         TurnKey = notification.TurnKey,
         SentAs = notification.SentAs,
+        SideChat = notification.SideChat,
         Attachments = notification.Attachments
     };
 }

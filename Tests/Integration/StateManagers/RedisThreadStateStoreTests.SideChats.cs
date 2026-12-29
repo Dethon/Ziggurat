@@ -1,4 +1,7 @@
+using Domain.Agents;
+using Domain.DTOs;
 using Domain.DTOs.WebChat;
+using Domain.Extensions;
 using Infrastructure.StateManagers;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
@@ -84,5 +87,51 @@ public partial class RedisThreadStateStoreTests
 
         var side = (await store.GetSideChatsAsync("home", "agent-side-wide", "t-wide-main")).ShouldHaveSingleItem();
         (side.ChatId, side.MessageCount, side.SideOf).ShouldBe((wide, 2, of));
+    }
+
+    // Everything the main chat held goes with it, and none of it counts as said in the side chat, which would be drawn
+    // unread and kept as used.
+    [Fact]
+    public async Task BeginAsideAsync_CopiesTheMainChatsLine_ItsRunsAndItsSummary_AndShowsNoneOfIt()
+    {
+        var store = NewStore();
+        var main = Conversation("agent-side-line", out _);
+        var side = Conversation("agent-side-line", out var sideId);
+        await store.AppendMessagesAsync(main.ToString(), ATurnThatRan("call-1"));
+        await store.AppendMessagesAsync(new WorkerRunKey(main, "0a1b2c3d").ToString(), ARun("call-1"));
+        await store.KeepAsync(main.ToString(), ConversationCompaction.AfterCall("call-1", "summary"), default);
+        await store.SaveTopicAsync(Side("t-line", sideId, "agent-side-line", of: "t-main"));
+
+        await store.BeginAsideAsync(main, side);
+
+        var line = (await store.GetMessagesAsync(side.ToString())).ShouldNotBeNull();
+        line.Select(m => m.Text).ShouldBe((await store.GetMessagesAsync(main.ToString()))!.Select(m => m.Text));
+        line.ShouldAllBe(m => m.IsInherited());
+        (await store.GetMessagesAsync(new WorkerRunKey(side, "0a1b2c3d").ToString())).ShouldNotBeNull().Length.ShouldBe(4);
+        (await store.FindAsync(side.ToString(), default)).ShouldBe(ConversationCompaction.AfterCall("call-1", "summary"));
+        (await store.GetHistoryAsync("agent-side-line", sideId, 0)).ShouldBeEmpty();
+        var topic = (await store.GetTopicAsync("home", "agent-side-line", sideId, "t-line")).ShouldNotBeNull();
+        (topic.MessageCount, topic.LastMessageSnippet).ShouldBe((0, null));
+
+        await store.AppendMessagesAsync(side.ToString(), [new ChatMessage(ChatRole.User, "aside")]);
+
+        (await store.GetHistoryAsync("agent-side-line", sideId, 0)).ShouldHaveSingleItem().Content.ShouldBe("aside");
+        (await store.GetTopicAsync("home", "agent-side-line", sideId, "t-line")).ShouldNotBeNull().MessageCount.ShouldBe(1);
+    }
+
+    // A page that lost the answer asks for the same side chat again.
+    [Fact]
+    public async Task BeginAsideAsync_AskedAgain_CopiesNothingTwice()
+    {
+        var store = NewStore();
+        var main = Conversation("agent-side-twice", out _);
+        var side = Conversation("agent-side-twice", out _);
+        await store.AppendMessagesAsync(main.ToString(), [new ChatMessage(ChatRole.User, "hola")]);
+
+        await store.BeginAsideAsync(main, side);
+        await store.AppendMessagesAsync(side.ToString(), [new ChatMessage(ChatRole.User, "aside")]);
+        await store.BeginAsideAsync(main, side);
+
+        (await store.GetMessagesAsync(side.ToString()))!.Select(m => m.Text).ShouldBe(["hola", "aside"]);
     }
 }

@@ -43,6 +43,8 @@ public sealed class NullThreadStateStore : IThreadStateStore
 
     public Task CopyRunsAsync(AgentKey from, AgentKey to) => Task.CompletedTask;
 
+    public Task BeginAsideAsync(AgentKey main, AgentKey side) => Task.CompletedTask;
+
     public Task<bool> ExistsAsync(string key, CancellationToken ct = default) => Task.FromResult(false);
 
     public Task SaveTopicAsync(TopicMetadata topic) => Task.CompletedTask;

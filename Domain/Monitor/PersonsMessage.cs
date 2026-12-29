@@ -22,6 +22,7 @@ public static class PersonsMessage
         userMessage.SetDismissedAlert(message.DismissedAlert);
         userMessage.SetSentAs(message.SentAs);
         userMessage.SetConfigPatch(message.ConfigPatch);
+        userMessage.SetSideChat(message.SideChat);
 
         // A reroll's message goes as itself, by its entry id.
         if (message.RerunOf is { } rerun)

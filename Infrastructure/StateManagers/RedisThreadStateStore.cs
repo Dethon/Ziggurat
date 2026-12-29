@@ -267,6 +267,30 @@ public sealed partial class RedisThreadStateStore(
         await _db.KeyExpireAsync(RunsKey(to.ToString()), _expiration);
     }
 
+    public async Task BeginAsideAsync(AgentKey main, AgentKey side)
+    {
+        var (from, to) = (main.ToString(), side.ToString());
+        if (SideChatLine.Of(await GetMessagesAsync(from) ?? []) is not { Count: > 0 } line)
+        {
+            return;
+        }
+
+        var begin = _db.CreateTransaction();
+        begin.AddCondition(Condition.KeyNotExists(to));
+        _ = begin.ListRightPushAsync(to, Serialize(line));
+        _ = begin.KeyExpireAsync(to, _expiration);
+        if (!await begin.ExecuteAsync())
+        {
+            return;
+        }
+
+        await CopyRunsAsync(main, side);
+        if (await FindAsync(from, CancellationToken.None) is { } summary)
+        {
+            await KeepAsync(to, summary, CancellationToken.None);
+        }
+    }
+
     // What each call that ran a worker had it do, read off the runs the conversation keeps, each with
     // where its own summary says it was summarised.
     private async Task<IReadOnlyDictionary<string, IReadOnlyList<WorkerStep>>> WorkersOfAsync(string history)

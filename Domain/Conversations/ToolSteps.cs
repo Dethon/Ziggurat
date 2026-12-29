@@ -58,6 +58,10 @@ public static class ToolSteps
         };
     }
 
+    // mcp__timers__timer_set is timer_set to a person.
+    public static string BareName(string name) =>
+        name.LastIndexOf("__", StringComparison.Ordinal) is var at and >= 0 ? name[(at + 2)..] : name;
+
     public static string Reasoning(string text) => Cut(text, MaxReasoningLength);
 
     private static ToolCallOutcome OutcomeOf(ToolResult answer) =>

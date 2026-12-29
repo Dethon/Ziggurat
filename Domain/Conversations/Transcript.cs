@@ -12,10 +12,11 @@ public static class Transcript
     // conversation is searched by are all the same set. Role alone is not enough — a tool-using turn
     // persists assistant-role function calls with nothing to render, and a message carrying only files
     // must still survive. A call the person turned down reads as a line of the reply. Continue's ask is
-    // nobody's message.
+    // nobody's message, and what a side chat was opened with is the main chat's.
     public static bool IsShown(ChatMessage message) =>
         (message.Role == ChatRole.User || message.Role == ChatRole.Assistant || message.Role == ChatRole.Tool)
         && !message.IsContinuation()
+        && !message.IsInherited()
         && (!string.IsNullOrWhiteSpace(TextOf(message)) || message.GetAttachments() is { Count: > 0 });
 
     // The messages of a line a reader is shown, in order. A reply that ran tools and ended on their
@@ -27,6 +28,7 @@ public static class Transcript
     private static bool EndsAReplyWithoutWords(IReadOnlyList<ChatMessage> line, int at) =>
         line[at].Role == ChatRole.Tool
         && !line[at].IsFailedTurn()
+        && !line[at].IsInherited()
         && (at == line.Count - 1 || line[at + 1].Role == ChatRole.User || line[at + 1].IsFailedTurn())
         && line.Take(at).Reverse().TakeWhile(m => m.Role != ChatRole.User).All(m => !IsShown(m));
 

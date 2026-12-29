@@ -43,6 +43,11 @@ public interface IThreadStateStore
     // workers did, and its agent can continue a run the copied line names.
     Task CopyRunsAsync(AgentKey from, AgentKey to);
 
+    // Begins a side chat's conversation with everything the main chat's holds (SideChatLine): its line, its workers'
+    // runs and the summary it is read through. Nothing of it is a write to the side chat's topic, and a side chat
+    // already begun is left as it is.
+    Task BeginAsideAsync(AgentKey main, AgentKey side);
+
     // The line with the versions put aside beside it (HistoryRewrite).
     Task<ConversationHistory> GetConversationAsync(string key);
 

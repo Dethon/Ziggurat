@@ -58,10 +58,22 @@ public abstract record HistoryRewrite(string? LastSeen)
             return new RewriteRefused(RewriteRefusal.NotFound);
         }
 
-        return rewrite.Refusal(history.Messages, at) is { } refusal
-            ? new RewriteRefused(refusal)
-            : new Rewritten(history, FailedTurnsWhole(rewrite.Make(Stamped(history), at, now)));
+        if (rewrite.Refusal(history.Messages, at) is { } refusal)
+        {
+            return new RewriteRefused(refusal);
+        }
+
+        var before = Stamped(history);
+        var after = rewrite.Make(before, at, now);
+
+        // What a side chat was opened with is the main chat's: no page is shown it, so none can mean to change it.
+        return Inherited(before).SequenceEqual(Inherited(after))
+            ? new Rewritten(history, FailedTurnsWhole(after))
+            : new RewriteRefused(RewriteRefusal.NotFound);
     }
+
+    private static IEnumerable<string?> Inherited(ConversationHistory history) =>
+        history.Messages.Where(m => m.IsInherited()).Select(m => m.GetEntryId());
 
     private static string? NameOf(ChatMessage? message, IReadOnlyList<ChatMessage> messages) =>
         messages.Index().LastOrDefault(x => ReferenceEquals(x.Item, message)) is { Item: not null } at

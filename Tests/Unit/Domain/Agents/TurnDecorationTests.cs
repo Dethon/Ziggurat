@@ -1,6 +1,10 @@
+using System.Text.Json;
 using Domain.Agents;
+using Domain.Conversations;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 using Domain.Extensions;
+using Domain.Prompts;
 using Microsoft.Extensions.AI;
 using Shouldly;
 
@@ -41,6 +45,33 @@ public class TurnDecorationTests
         msg.SetSatelliteId("kitchen-01");
 
         FirstText(msg).ShouldStartWith("Message from household (via kitchen-01):");
+    }
+
+    // Said with every message rather than once at the start: a side chat summarised since would have forgotten it is one.
+    [Fact]
+    public void Apply_InASideChat_SaysSoFirst_WithTheMainChatsNews()
+    {
+        var msg = new ChatMessage(ChatRole.User, "is that normal?");
+        msg.SetSenderId("fran");
+        msg.SetSideChat(new SideChatNote("a2", "assistant: Three failed.", Replying: true));
+
+        var text = string.Concat(TurnDecoration.Apply(msg, TimeZoneInfo.Utc).Contents.OfType<TextContent>().Select(c => c.Text));
+
+        text.ShouldBe($"{SideChatPrompt.Note(msg.GetSideChat()!)}\nMessage from fran:\nis that normal?");
+        text.ShouldContain("assistant: Three failed.");
+    }
+
+    // Kept with the message as every host's note on it is, and read back from the store the same.
+    [Fact]
+    public void SideChat_ReadBackFromTheStore_IsTheSame()
+    {
+        var msg = new ChatMessage(ChatRole.User, "is that normal?");
+        msg.SetSideChat(new SideChatNote("a2", "assistant: Three failed.", Replying: true));
+
+        var read = JsonSerializer.Deserialize<ChatMessage>(JsonSerializer.Serialize(msg, ConversationJson.Options), ConversationJson.Options)!;
+
+        read.GetSideChat().ShouldBe(msg.GetSideChat());
+        FirstText(read).ShouldBe(FirstText(msg));
     }
 
     [Theory]
