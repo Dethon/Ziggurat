@@ -19,7 +19,7 @@ public static class HubParts
 
     private sealed class NoSpeech : IHouseholdSpeech
     {
-        public Task<bool> IsAvailableAsync(string? household, CancellationToken ct) => Task.FromResult(false);
+        public Task<bool?> IsAvailableAsync(string? household, CancellationToken ct) => Task.FromResult<bool?>(false);
     }
 
     public static PersonTurns Turns(

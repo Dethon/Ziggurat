@@ -225,11 +225,11 @@ public class FakeModelRepliesTests
             .ShouldBe("BRAVO1");
 
     [Fact]
-    public void ALongStory_StreamsSlowlyEnoughToBeStopped()
+    public void ALongStory_IsStillBeingWritten_WhenASlowPageComesToStopIt()
     {
         var story = For(Request(User("Write a very long and detailed story about a space adventure."))).Output.ShouldBeOfType<Text>();
 
-        (story.ChunkDelay * story.Chunks.Count).ShouldBeGreaterThan(TimeSpan.FromSeconds(20));
+        (story.ChunkDelay * story.Chunks.Count).ShouldBeGreaterThan(TimeSpan.FromMinutes(4));
     }
 
     [Fact]

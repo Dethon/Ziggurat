@@ -6,7 +6,7 @@ using Tests.E2E.Fixtures;
 namespace Tests.E2E.WebChat;
 
 // The feature's one end-to-end test: attach an image, send it, see it in the transcript and open it,
-// reload, see it still there. The transcript is a record and not a session.
+// open the conversation on another device, see it there. The transcript is a record and not a session.
 [Collection(WebChatE2ECollections.Attachments)]
 [Trait("Category", "E2E")]
 public class WebChatAttachmentE2ETests(WebChatE2EFixture fixture)
@@ -17,7 +17,7 @@ public class WebChatAttachmentE2ETests(WebChatE2EFixture fixture)
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
 
     [SkippableFact]
-    public async Task AnAttachedImage_OpensInPlace_IsDownloadedFromItsMenu_AndIsStillThereAfterAReload()
+    public async Task AnAttachedImage_OpensInPlace_IsDownloadedFromItsMenu_AndIsThereOnTheirOtherDevice()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
@@ -74,31 +74,23 @@ public class WebChatAttachmentE2ETests(WebChatE2EFixture fixture)
             download.SuggestedFilename.ShouldBe("e2e-photo.png");
             await Assertions.Expect(menu).ToHaveCountAsync(0);
 
-            // The reply is the proof the turn reached the agent and its record was written; reloading
-            // before it races the history read against the agent's own persistence. Read off the
+            // The reply is the proof the turn reached the agent and its record was written; reading it
+            // again before it races the history read against the agent's own persistence. Read off the
             // conversation's row, whose preview is its last message's words — the question until the
             // reply is kept, then the reply — rather than off the streamed bubble: what this case is
-            // about is the record the reload reads, and drawing a reply as it streams is every other
+            // about is the record the other device reads, and drawing a reply as it streams is every other
             // conversation's.
             var row = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"What is in this picture? {tag}" }).First;
             await Assertions.Expect(row.Locator(".topic-preview"))
                 .ToHaveTextAsync(new Regex(@"^(?![\s\S]*What is in this picture)[\s\S]*\S"),
                     new LocatorAssertionsToHaveTextOptions { Timeout = 180_000 });
 
-            await WebChatE2ETests.ReloadWebChatAsync(page);
-
-            // A reload restores the record, not the session: nothing is selected until the person
-            // opens a conversation, so open it again before asking after its attachments.
-            await WebChatE2ETests.DismissApprovalOverlayAsync(page);
             // A conversation started by attaching a file is named after the file only until the
             // opening message arrives, and that rename is persisted, so the row carries the text.
-            await page.Locator(".topic-item", new PageLocatorOptions { HasText = $"What is in this picture? {tag}" })
-                .First.ClickAsync(new LocatorClickOptions { Timeout = 30_000 });
-            await QueueE2E.DrawnFromTheHubAsync(page);
-
-            var afterReload = page.Locator(".chat-message.user .message-attachments");
-            await afterReload.First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-            (await afterReload.CountAsync()).ShouldBeGreaterThan(0);
+            var other = await StandingPage.OnTheirOtherDeviceAsync(fixture, page, $"What is in this picture? {tag}");
+            var kept = other.Locator(".chat-message.user .message-attachments");
+            await kept.First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+            (await kept.CountAsync()).ShouldBeGreaterThan(0);
         });
     }
 }

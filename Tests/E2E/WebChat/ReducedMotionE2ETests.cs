@@ -8,7 +8,7 @@ namespace Tests.E2E.WebChat;
 
 // A browser asking for reduced motion (Windows with its animation effects off, for one) gets no slides or
 // pop-ins, but what says that something is under way keeps moving: a stopped spinner reads as a hang.
-[Collection(WebChatE2ECollections.Approvals)]
+[Collection(WebChatE2ECollections.Rewrites)]
 [Trait("Category", "E2E")]
 public class ReducedMotionE2ETests(WebChatE2EFixture fixture)
 {

@@ -28,19 +28,25 @@ public sealed class PageChanges
     public PageChanges(PageReading before, PageReading after)
     {
         (_before, _after) = (before.Tree, after.Tree);
-        var stands = _after.Nodes.CountBy(Compared).ToDictionary();
+        NotCompared = ReadInOne(_before, _after).Concat(ReadInOne(_after, _before)).ToHashSet();
+        var (was, stands) = (Outside(_before, NotCompared), Outside(_after, NotCompared));
+        var standing = stands.CountBy(Compared).ToDictionary();
         _removed =
         [
-            .. _before.Nodes.Select(Compared).GroupBy(line => line)
-                .SelectMany(alike => alike.Skip(stands.GetValueOrDefault(alike.Key)))
+            .. was.Select(Compared).GroupBy(line => line)
+                .SelectMany(alike => alike.Skip(standing.GetValueOrDefault(alike.Key)))
         ];
-        _added = Past(_before.Nodes, _after.Nodes, Compared);
-        _renumbered = Renumbered(_before, _after, _added);
+        _added = Past(was, stands, Compared);
+        _renumbered = Renumbered(was, stands, _added);
 
         // What an added node is named by is told there, with its ref.
         var named = _added.Select(node => node.Name).ToHashSet();
         _appeared = [.. Past(before.TextLines, after.TextLines, line => line).Where(line => !named.Contains(line))];
     }
+
+    // The frames, as they are listed, that one of the two readings has nothing of because they did not answer in time:
+    // what is in them was not seen to come or to go.
+    public IReadOnlySet<string> NotCompared { get; }
 
     // The keyboard moving is no change of the page's: every click moves it.
     public bool None => _removed.Count == 0 && _added.Count == 0 && _renumbered.Count == 0 && _appeared.Count == 0;
@@ -62,6 +68,11 @@ public sealed class PageChanges
         if (_after.Focused is { } focused && !ReferenceEquals(focused, actedOn) && focused.Ref != _before.Focused?.Ref)
         {
             yield return $"[focus on: {(focused with { Depth = 0, Focused = false }).Line}]";
+        }
+
+        foreach (var frame in NotCompared)
+        {
+            yield return $"[not compared: {frame.TrimStart()}, which did not answer in time]";
         }
 
         if (None)
@@ -93,6 +104,34 @@ public sealed class PageChanges
     // A node as two readings are compared: without its ref, and without where the keyboard is.
     private static string Compared(SnapshotNode node) => (node with { Ref = null, Focused = false }).Line;
 
+    private static IEnumerable<string> ReadInOne(PageSnapshot unread, PageSnapshot read)
+    {
+        var silent = unread.Nodes.Where(node => node.Unread).Select(Compared).ToHashSet();
+        return read.Nodes.Zip(read.Nodes.Skip(1))
+            .Where(pair => pair.Second.Depth > pair.First.Depth)
+            .Select(pair => Compared(pair.First))
+            .Where(silent.Contains);
+    }
+
+    // Without what is listed in the frames that read as these do.
+    private static IReadOnlyList<SnapshotNode> Outside(PageSnapshot tree, IReadOnlySet<string> frames)
+    {
+        var kept = new List<SnapshotNode>();
+        int? within = null;
+        foreach (var node in tree.Nodes)
+        {
+            if (node.Depth > within)
+            {
+                continue;
+            }
+
+            within = frames.Contains(Compared(node)) ? node.Depth : null;
+            kept.Add(node);
+        }
+
+        return kept;
+    }
+
     // Those of `after` past as many as `before` had that read alike, in the order the page gives them.
     private static IReadOnlyList<T> Past<T>(IEnumerable<T> before, IEnumerable<T> after, Func<T, string> read)
     {
@@ -109,15 +148,15 @@ public sealed class PageChanges
     // Nodes that read as they did under another number: a control the page drew anew, or one that came to stand for
     // the next item of its list. The two readings cancel out, and nobody was told the number had gone.
     private static IReadOnlyList<SnapshotNode> Renumbered(
-        PageSnapshot before, PageSnapshot after, IEnumerable<SnapshotNode> added)
+        IReadOnlyList<SnapshotNode> before, IReadOnlyList<SnapshotNode> after, IEnumerable<SnapshotNode> added)
     {
-        var numbers = before.Nodes.Where(node => node.Ref is not (null or SnapshotNode.Unnumbered))
+        var numbers = before.Where(node => node.Ref is not (null or SnapshotNode.Unnumbered))
             .ToLookup(Compared, node => node.Ref);
         var held = numbers.SelectMany(refs => refs).ToHashSet();
-        var standing = after.Nodes.Select(node => node.Ref).ToHashSet();
+        var standing = after.Select(node => node.Ref).ToHashSet();
         return
         [
-            .. after.Nodes.Except(added).Where(node =>
+            .. after.Except(added).Where(node =>
                 node.Ref is not null
                 && !held.Contains(node.Ref)
                 && numbers[Compared(node)].Any(old => !standing.Contains(old)))

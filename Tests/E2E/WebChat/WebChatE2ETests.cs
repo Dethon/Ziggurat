@@ -117,11 +117,17 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
     internal static async Task ClickThroughApprovalsAsync(IPage page, ILocator target, int clickTimeoutMs = 5_000)
     {
         var giveUp = DateTime.UtcNow + TimeSpan.FromMinutes(1);
+        (bool Shown, string? Expanded)? clicked = null;
         while (true)
         {
             await DismissApprovalOverlayAsync(page);
-            var shown = await target.IsVisibleAsync();
-            var expanded = shown ? await ExpandedAsync(target) : null;
+            var stands = await standsAsync();
+            // It landed after the look that followed it.
+            if (clicked is { } before && stands != before)
+            {
+                return;
+            }
+
             try
             {
                 await target.ClickAsync(new LocatorClickOptions { Timeout = clickTimeoutMs });
@@ -129,9 +135,13 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
             }
             catch (TimeoutException failure)
             {
-                if (shown && (!await target.IsVisibleAsync() || await ExpandedAsync(target) != expanded))
+                if (stands.Shown)
                 {
-                    return;
+                    clicked = stands;
+                    if (await standsAsync() != stands)
+                    {
+                        return;
+                    }
                 }
 
                 if (DateTime.UtcNow >= giveUp)
@@ -140,6 +150,9 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
                 }
             }
         }
+
+        async Task<(bool Shown, string? Expanded)> standsAsync() =>
+            await target.IsVisibleAsync() ? (true, await ExpandedAsync(target)) : (false, null);
     }
 
     // What a page that would not take a click was showing: a minute of a control missing or covered is a
@@ -397,84 +410,48 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
     }
 
     // A space is its household's configuration: its name and colour on the page and in the manifest an
-    // install reads (its title bar a shade of the colour, which the icon drawn in it stands out from), and the agent it opens on when the person picked none there. Its picker is the
-    // household's agents, in its configuration's order and under the names it gives them.
+    // install reads (its title bar a shade of the colour, which the icon drawn in it stands out from), and the
+    // agent it opens on when the person picked none there. Its picker is the household's agents, in its
+    // configuration's order and under the names it gives them.
+    //
+    // The orbit is everyone's mark. Holding it swaps it for the cat on this device alone: on the page,
+    // in the tab and in the manifest an install reads, none of which the menu's press may open. Her
+    // badge carries the space's colour, the orbit being drawn in it. A mouse holds it and so does a finger:
+    // real touch input over CDP, which Chromium turns into the pointer events and the long-press gesture a
+    // person's finger makes.
     //
     // An installed app's browser reads the manifest a launch links, as early as the page's first, and
     // swaps the app's icon and name for whatever it says: a default-coloured one linked before the hub
     // had named the space turned the space's installed app into the default space's. A page that has
-    // heard from the hub once links the space's own from the start and never another on the way.
+    // heard from the hub once links the space's own, with the device's mark, from the start and never another
+    // on the way.
     [SkippableFact]
-    public async Task ASpace_OpensWithItsHouseholdsNameColourAndAgent_AndOpenedAgainLinksOnlyItsOwnManifestFromTheFirst()
+    public async Task ASpace_OpensWithItsHouseholdsNameColourAndAgent_AndTheMarkThisDeviceHeld_OpenedAgainLinksOnlyItsOwnManifestFromTheFirst()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var kitchen = WebChatStack.Kitchen;
+        var orbit = SpaceIcon.Url(kitchen.AccentColor);
+        var cat = SpaceIcon.Url(kitchen.AccentColor, SpaceMark.Cat);
         const string accentApplied =
             "color => getComputedStyle(document.documentElement).getPropertyValue('--space-accent').trim() === color";
 
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), withServiceWorker: true);
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), withServiceWorker: true, hasTouch: true);
         await GotoWebChatAsync(page, fixture.DefaultSpaceUrl + kitchen.Slug);
 
         await Assertions.Expect(page.Locator(".agent-seg.on:visible").First)
             .ToContainTextAsync("Vision Agent", new LocatorAssertionsToContainTextOptions { Timeout = 60_000 });
         await Assertions.Expect(page).ToHaveTitleAsync(new Regex($"{kitchen.Name}$"));
         await page.WaitForFunctionAsync(accentApplied, kitchen.AccentColor);
-        var manifestHref = await page.Locator("link[rel=manifest]").GetAttributeAsync("href");
-        var manifest = await page.APIRequest.GetAsync(new Uri(new Uri(fixture.WebChatUrl), manifestHref).ToString());
-        var installed = JsonNode.Parse(await manifest.TextAsync())!.AsObject();
+        var installed = await ManifestAsync(page, await LinkedManifestAsync(page));
         installed["short_name"]!.GetValue<string>().ShouldBe(kitchen.Name);
         installed["start_url"]!.GetValue<string>().ShouldBe($"/{kitchen.Slug}");
         installed["theme_color"]!.GetValue<string>().ShouldBe(SpaceIcon.BarColor(kitchen.AccentColor));
+        IconOf(installed).ShouldBe(orbit);
         await Assertions.Expect(page.Locator(".agent-seg:visible .agent-seg-name"))
             .ToHaveTextAsync([.. WebChatStack.Agents.Agents.Select(agent => agent.Definition!.Name)]);
 
-        await page.AddInitScriptAsync("""
-            window.__manifestHrefs = [];
-            document.addEventListener('DOMContentLoaded', () => {
-                const link = document.querySelector('link[rel=manifest]');
-                window.__manifestHrefs.push(link.getAttribute('href'));
-                new MutationObserver(() => window.__manifestHrefs.push(link.getAttribute('href')))
-                    .observe(link, { attributes: true, attributeFilter: ['href'] });
-            });
-            """);
-        await page.ReloadAsync();
-        // A boot like the first, said why when it does not come: it once stayed away a whole wait
-        // under the full suite and left nothing to read, and was not seen again in ninety tries.
-        await PageHistory.ExplainingAsync(page, () => page.WaitForFunctionAsync(accentApplied, kitchen.AccentColor));
-        await page.WaitForFunctionAsync("name => document.title.endsWith(name)", kitchen.Name);
-
-        var hrefs = await page.EvaluateAsync<string[]>("() => window.__manifestHrefs");
-        hrefs.ShouldNotBeEmpty();
-        foreach (var href in hrefs)
-        {
-            var linked = JsonNode.Parse(await (await page.APIRequest.GetAsync(new Uri(new Uri(fixture.WebChatUrl), href).ToString())).TextAsync())!.AsObject();
-            linked["short_name"]!.GetValue<string>().ShouldBe(kitchen.Name, href);
-            linked["theme_color"]!.GetValue<string>().ShouldBe(SpaceIcon.BarColor(kitchen.AccentColor), href);
-            linked["icons"]![0]!["src"]!.GetValue<string>()
-                .ShouldBe($"/icon.svg?color={Uri.EscapeDataString(kitchen.AccentColor)}", href);
-        }
-    }
-
-    // The orbit is everyone's mark. Holding it swaps it for the cat on this device alone: on the page,
-    // in the tab and in the manifest an install reads, none of which the menu's press may open. Her
-    // badge carries the space's colour, the orbit being drawn in it. A page loaded again links the
-    // cat's manifest from the first, for the same reason a space's is (the test above). A mouse holds it and
-    // so does a finger: real touch input over CDP, which Chromium turns into the pointer events and the
-    // long-press gesture a person's finger makes.
-    [SkippableFact]
-    public async Task HoldingTheMark_ByMouseOrFinger_SwapsItForTheCatAndBackOnThisDevice_OnThePageTheTabAndTheManifestFromTheFirst()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var kitchen = WebChatStack.Kitchen;
-        var orbit = SpaceIcon.Url(kitchen.AccentColor);
-        var cat = SpaceIcon.Url(kitchen.AccentColor, SpaceMark.Cat);
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), hasTouch: true);
-        await GotoWebChatAsync(page, fixture.DefaultSpaceUrl + kitchen.Slug);
-        await AppOnScreenAsync(page);
         var mark = page.Locator(".header-logo");
         await Assertions.Expect(mark).ToHaveAttributeAsync("src", orbit, new LocatorAssertionsToHaveAttributeOptions { Timeout = 60_000 });
-
         var menu = page.Locator(".space-switcher-toggle");
         await Assertions.Expect(menu).ToHaveCountAsync(1);
 
@@ -484,8 +461,7 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(page.Locator(".space-switcher.open")).ToHaveCountAsync(0);
         await Assertions.Expect(page.Locator("link[rel=icon]"))
             .ToHaveAttributeAsync("href", SpaceIcon.TabUrl(kitchen.AccentColor, SpaceMark.Cat));
-        var manifestHref = await page.Locator("link[rel=manifest]").GetAttributeAsync("href");
-        (await IconOfAsync(page, manifestHref!)).ShouldBe(cat);
+        IconOf(await ManifestAsync(page, await LinkedManifestAsync(page))).ShouldBe(cat);
         (await TextOfAsync(page, cat)).ShouldBe(SpaceIcon.Svg(kitchen.AccentColor, SpaceMark.Cat));
         (await TextOfAsync(page, SpaceIcon.TabUrl(kitchen.AccentColor)))
             .ShouldBe(SpaceIcon.Tab(kitchen.AccentColor));
@@ -500,6 +476,10 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
             });
             """);
         await page.ReloadAsync();
+        // A boot like the first, said why when it does not come: it once stayed away a whole wait
+        // under the full suite and left nothing to read, and was not seen again in ninety tries.
+        await PageHistory.ExplainingAsync(page, () => page.WaitForFunctionAsync(accentApplied, kitchen.AccentColor));
+        // The last screen's picture has a mark too, until the app takes over from it.
         await AppOnScreenAsync(page);
         await Assertions.Expect(mark).ToHaveAttributeAsync("src", cat, new LocatorAssertionsToHaveAttributeOptions { Timeout = 60_000 });
         await page.WaitForFunctionAsync("name => document.title.endsWith(name)", kitchen.Name);
@@ -507,7 +487,10 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         hrefs.ShouldNotBeEmpty();
         foreach (var href in hrefs)
         {
-            (await IconOfAsync(page, href)).ShouldBe(cat, href);
+            var linked = await ManifestAsync(page, href);
+            linked["short_name"]!.GetValue<string>().ShouldBe(kitchen.Name, href);
+            linked["theme_color"]!.GetValue<string>().ShouldBe(SpaceIcon.BarColor(kitchen.AccentColor), href);
+            IconOf(linked).ShouldBe(cat, href);
         }
 
         // A hold let go somewhere else ends in no press, and the next press is the menu's as ever.
@@ -517,7 +500,7 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         await page.Mouse.UpAsync();
         await Assertions.Expect(page.Locator("link[rel=icon]"))
             .ToHaveAttributeAsync("href", SpaceIcon.TabUrl(kitchen.AccentColor));
-        (await IconOfAsync(page, (await page.Locator("link[rel=manifest]").GetAttributeAsync("href"))!)).ShouldBe(orbit);
+        IconOf(await ManifestAsync(page, await LinkedManifestAsync(page))).ShouldBe(orbit);
         await menu.ClickAsync();
         await Assertions.Expect(open).ToHaveCountAsync(1);
         await menu.ClickAsync();
@@ -554,6 +537,11 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
     private async Task<string> TextOfAsync(IPage page, string path) =>
         await (await page.APIRequest.GetAsync(new Uri(new Uri(fixture.WebChatUrl!), path).ToString())).TextAsync();
 
-    private async Task<string> IconOfAsync(IPage page, string manifestHref) =>
-        JsonNode.Parse(await TextOfAsync(page, manifestHref))!["icons"]![0]!["src"]!.GetValue<string>();
+    private async Task<JsonObject> ManifestAsync(IPage page, string href) =>
+        JsonNode.Parse(await TextOfAsync(page, href))!.AsObject();
+
+    private static async Task<string> LinkedManifestAsync(IPage page) =>
+        (await page.Locator("link[rel=manifest]").GetAttributeAsync("href"))!;
+
+    private static string IconOf(JsonObject manifest) => manifest["icons"]![0]!["src"]!.GetValue<string>();
 }

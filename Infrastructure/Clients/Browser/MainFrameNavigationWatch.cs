@@ -38,6 +38,19 @@ internal sealed class MainFrameNavigationWatch : IDisposable
         }
     }
 
+    // More than the one arrival a load was asked for: the page has sent itself on since, whether or not it was seen
+    // to leave. A move within a document is counted too.
+    public bool ArrivedAgain
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _commits > 1;
+            }
+        }
+    }
+
     // Answers once the navigation in flight commits or fails, or at the deadline: a follow-up the
     // server never answers is read as what is on screen rather than holding the browse to its cap.
     // False at the deadline: the flight is still on, and waiting for it again waits as long again.
@@ -54,7 +67,7 @@ internal sealed class MainFrameNavigationWatch : IDisposable
             arrived = _arrived.Task;
         }
 
-        var first = await Task.WhenAny(arrived, Task.Delay(deadline, ct));
+        var first = await Task.WhenAny(arrived, Task.Delay(deadline, _page.Time, ct));
         ct.ThrowIfCancellationRequested();
         return ReferenceEquals(first, arrived);
     }

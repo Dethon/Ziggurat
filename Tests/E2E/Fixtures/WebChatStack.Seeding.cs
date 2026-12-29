@@ -16,13 +16,12 @@ namespace Tests.E2E.Fixtures;
 internal sealed partial class WebChatStack
 {
     // The stack's people, built in this process with the service's own stores and copied in before it
-    // starts: a command per person was the E2E run's floor and a fifth of its CPU. Each collection's
-    // first users by index, and a pool a test that needs a person of its own takes from (PersonAsync).
+    // starts: a command per person was the E2E run's floor and a fifth of its CPU. Every collection's
+    // users by index, and a pool a test that needs a person of its own takes from (PersonAsync).
     private const string SeededStorePath = "/tmp/accounts.db";
 
     // $APP_UID, which the service runs as, so the copied store is its own to write.
     private const uint AppUid = 1654;
-    private const int SeededPerCollection = 12;
     private const int PooledPerRole = 32;
     private const int PooledElsewhere = 16;
 
@@ -61,11 +60,9 @@ internal sealed partial class WebChatStack
                     return new Seeded(session.Token, new Account(person.TenantId, person.Id));
                 }
 
-                foreach (var index in Enumerable.Range(0, CollectionSlices)
-                             .SelectMany(slice => Enumerable.Range(slice * UsersPerCollection, SeededPerCollection)))
+                foreach (var index in Enumerable.Range(0, CollectionSlices * UsersPerCollection))
                 {
-                    var seeded = await makeAsync(NameOf(index), Role.Member);
-                    _sessions[index] = new Lazy<Task<Seeded>>(Task.FromResult(seeded));
+                    _users.Add(await makeAsync(NameOf(index), Role.Member));
                 }
 
                 _probe = await makeAsync("Probe", Role.Member);

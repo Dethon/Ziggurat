@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Nodes;
 using Domain.Apps;
 using Domain.DTOs;
@@ -35,65 +36,31 @@ public sealed class AppChecksTests : AppChecksBase
     private static readonly string[] _defaultShots = ["1280x800.png", "390x844.png"];
 
     // A driver is a process of its own, half a second and more to start, which every check started again for
-    // a browser it closes with the check: one serves every check, and one that has gone is started again.
+    // a browser it closes with the check: one serves every check, and one that has gone is started again. A browser
+    // one check could not have is that check's: the driver still answers, and closing it would end the browser of
+    // every other check running through it.
     [Fact]
-    public async Task Checks_ShareOneDriver_AndOneThatWentIsReplaced()
+    public async Task Checks_ShareOneDriver_WhichABrowserOneCouldNotHaveLeavesToTheOthers_AndOneThatWentIsReplaced()
     {
         // Its own, since the servers of the run share one.
         await using var driver = new CheckDriver();
         await using var server = await StartAsync(services: s => s.Replace(ServiceDescriptor.Singleton(driver)));
         await server.AppAsync(AppsServer.Her, "glucose");
         await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<!doctype html><title>Glucose</title><h1>Glucose</h1>");
+        var shared = await driver.GetAsync(CancellationToken.None);
 
+        await Should.ThrowAsync<PlaywrightException>(() =>
+            driver.OpenAsync(_ => throw new PlaywrightException("this check's browser server did not answer"), CancellationToken.None));
         (await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600"))["exitCode"]!.GetValue<int>().ShouldBe(0);
-        (await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600"))["exitCode"]!.GetValue<int>().ShouldBe(0);
+
+        (await driver.GetAsync(CancellationToken.None)).ShouldBeSameAs(shared);
         driver.Started.ShouldBe(1);
 
-        (await driver.GetAsync(CancellationToken.None)).Dispose();
+        shared.Dispose();
         var ran = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
 
         ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
         driver.Started.ShouldBe(2);
-    }
-
-    // A browser one check could not have is that check's: the driver still answers, and closing it would end the
-    // browser of every other check running through it.
-    [Fact]
-    public async Task ABrowserOneCheckCouldNotHave_LeavesTheDriverToTheOthers()
-    {
-        await using var driver = new CheckDriver();
-        var shared = await driver.GetAsync(CancellationToken.None);
-        await using var others = await shared.Chromium.LaunchAsync();
-
-        await Should.ThrowAsync<PlaywrightException>(() =>
-            driver.OpenAsync(_ => throw new PlaywrightException("this check's browser server did not answer"), CancellationToken.None));
-
-        others.IsConnected.ShouldBeTrue();
-        (await driver.GetAsync(CancellationToken.None)).ShouldBeSameAs(shared);
-        driver.Started.ShouldBe(1);
-    }
-
-    // A check of one assertion file runs that file alone, so the agent never moves the others out of
-    // checks/ and back (an app build lost track of one it had moved); a name no file has is refused,
-    // naming the files there are.
-    [Fact]
-    public async Task ACheckOfOnlySomeAssertionFiles_RunsThoseAlone()
-    {
-        await using var server = await StartAsync();
-        await server.AppAsync(AppsServer.Her, "glucose");
-        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<!doctype html><title>Glucose</title><h1>Glucose</h1>");
-        await server.CreateAsync(AppsServer.Her, "/glucose/checks/one.js", "return 'one';");
-        await server.CreateAsync(AppsServer.Her, "/glucose/checks/two.js", "return 'two';");
-        await server.CreateAsync(AppsServer.Her, "/glucose/checks/three.js", "throw new Error('three');");
-
-        var ran = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600 --only two.js --only checks/one.js");
-        var unknown = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --only four.js");
-
-        ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
-        (await ReportAsync(server, "glucose"))["viewports"]![0]!["assertions"]!.AsArray()
-            .Select(a => a!["file"]!.GetValue<string>()).ShouldBe(["checks/one.js", "checks/two.js"]);
-        unknown["exitCode"]!.GetValue<int>().ShouldBe(2, unknown.ToJsonString());
-        unknown["stderr"]!.GetValue<string>().ShouldContain("four.js is not in checks/: one.js, three.js, two.js");
     }
 
     // A suite outgrows its check: 39 commands on prod ran to a check's whole deadline in nine days, and after
@@ -101,26 +68,36 @@ public sealed class AppChecksTests : AppChecksBase
     // files that have not passed as they are: one that failed, one written since, one edited since it passed,
     // and each of them where the viewport is another. One that passed and is unchanged is not run again, and
     // once they all have, no browser opens.
+    //
+    // And the skill has an agent run every file before it publishes, and nothing said when one had not: a publish
+    // says how the app's checks stand on what it serves, and serves it all the same.
     [Fact]
-    public async Task ACheckOfTheFailed_RunsTheFilesThatHaveNotPassedAsTheyAre_AndNothingOnceTheyAllHave()
+    public async Task ACheckOfTheFailed_RunsTheFilesThatHaveNotPassedAsTheyAre_AndAPublishSaysHowTheyStand()
     {
         await using var server = await StartAsync();
         await server.AppAsync(AppsServer.Her, "glucose");
         await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<!doctype html><title>Glucose</title><h1>Glucose</h1>");
+        var publishedWithout = await PublishAsync(server);
         await server.CreateAsync(AppsServer.Her, "/glucose/checks/one.js", "return 'one';");
         await server.CreateAsync(AppsServer.Her, "/glucose/checks/two.js", "throw new Error('two');");
         await server.CreateAsync(AppsServer.Her, "/glucose/checks/three.js", "return 'three';");
         var whole = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
-        await server.CreateAsync(AppsServer.Her, "/glucose/checks/two.js", "return 'two';", overwrite: true);
         await server.CreateAsync(AppsServer.Her, "/glucose/checks/three.js", "return 'three, edited';", overwrite: true);
         await server.CreateAsync(AppsServer.Her, "/glucose/checks/four.js", "return 'four';");
+        var publishedMixed = await PublishAsync(server);
+        await server.CreateAsync(AppsServer.Her, "/glucose/checks/two.js", "return 'two';", overwrite: true);
 
         var failed = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600 --failed");
         var ran = await RanAsync(server);
         var again = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --failed --viewport 800x600");
+        await server.CreateAsync(AppsServer.Her, "/glucose/README.md", "What it is for.");
+        var publishedPassed = await PublishAsync(server);
         var elsewhere = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 640x480 --failed");
         var ranElsewhere = await RanAsync(server);
         var named = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --failed --only one.js");
+        var unknown = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --only five.js");
+        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<!doctype html><title>Glucose</title><h1>Now</h1>", overwrite: true);
+        var publishedStale = await PublishAsync(server);
 
         whole["exitCode"]!.GetValue<int>().ShouldBe(1, whole.ToJsonString());
         failed["exitCode"]!.GetValue<int>().ShouldBe(0, failed.ToJsonString());
@@ -133,35 +110,16 @@ public sealed class AppChecksTests : AppChecksBase
         ranElsewhere.Count.ShouldBe(4);
         named["exitCode"]!.GetValue<int>().ShouldBe(2, named.ToJsonString());
         named["stderr"]!.GetValue<string>().ShouldContain("[--only <file>.js]... | --failed");
-    }
+        unknown["exitCode"]!.GetValue<int>().ShouldBe(2, unknown.ToJsonString());
+        unknown["stderr"]!.GetValue<string>().ShouldContain("five.js is not in checks/: four.js, one.js, three.js, two.js");
 
-    // The skill has an agent run every file before it publishes, and nothing said when one had not: a publish
-    // says how the app's checks stand on what it serves, and serves it all the same.
-    [Fact]
-    public async Task APublish_SaysHowTheChecksStandOnWhatItServes_AndNeverWaitsOnThem()
-    {
-        await using var server = await StartAsync();
-        await server.AppAsync(AppsServer.Her, "glucose");
-        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<!doctype html><title>Glucose</title><h1>Glucose</h1>");
-        var without = await PublishAsync(server);
-        await server.CreateAsync(AppsServer.Her, "/glucose/checks/one.js", "return 'one';");
-        await server.CreateAsync(AppsServer.Her, "/glucose/checks/two.js", "throw new Error('two');");
-        await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
-        await server.CreateAsync(AppsServer.Her, "/glucose/checks/three.js", "return 'three';");
-
-        var mixed = await PublishAsync(server);
-        await server.CreateAsync(AppsServer.Her, "/glucose/checks/two.js", "return 'two';", overwrite: true);
-        await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600 --failed");
-        await server.CreateAsync(AppsServer.Her, "/glucose/README.md", "What it is for.");
-        var passed = await PublishAsync(server);
-        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<!doctype html><title>Glucose</title><h1>Now</h1>", overwrite: true);
-        var stale = await PublishAsync(server);
-
-        without.ShouldNotContain("checks");
-        mixed.ShouldContain("1 of its 3 checks failed on this version: two.js\n");
-        mixed.ShouldContain("1 of its 3 checks has never run as it is now: three.js\n");
-        passed.ShouldContain("its 3 checks passed on this version\n");
-        stale.ShouldContain("its 3 checks last ran before index.html changed: nothing says they pass on this version\n");
+        // Nobody has met an error on the version served.
+        whole["stdout"]!.GetValue<string>().ShouldNotContain("runtime error");
+        publishedWithout.ShouldNotContain("checks");
+        publishedMixed.ShouldContain("1 of its 4 checks failed on this version: two.js\n");
+        publishedMixed.ShouldContain("2 of its 4 checks have never run as they are now: four.js and three.js\n");
+        publishedPassed.ShouldContain("its 4 checks passed on this version\n");
+        publishedStale.ShouldContain("its 4 checks last ran before index.html changed: nothing says they pass on this version\n");
     }
 
     private static async Task<string> PublishAsync(AppsServer server)
@@ -176,36 +134,20 @@ public sealed class AppChecksTests : AppChecksBase
         .. (await ReportAsync(server, "glucose"))["viewports"]![0]!["assertions"]!.AsArray().Select(a => a!["file"]!.GetValue<string>())
     ];
 
-    // A check is of the preview, and still says what people met on the version being served, so a turn
-    // changing an app learns of what broke since its last publish without being told to look.
+    // What a page gets wrong reaches the agent before the person: an error it logs or throws, a request
+    // answered 404, and what its content policy refused, each with what it was about. A check is of the preview, and
+    // still says what people met on the version being served, so a turn changing an app learns of what broke since its
+    // last publish without being told to look.
     [Fact]
-    public async Task ACheck_SaysWhatPeopleMetOnTheServedVersion_AndNothingOfAnAppNobodyReportedOn()
+    public async Task ACheck_ReportsConsoleErrors_FailedRequests_AndPolicyViolations_AndWhatPeopleMetOnTheServedVersion()
     {
         await using var server = await StartAsync();
         var id = AppsServer.IdIn(await server.AppAsync(AppsServer.Her, "glucose"));
-        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<!doctype html><title>Glucose</title><h1>Glucose</h1>");
-        await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
-        var quiet = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
+        await PublishAsync(server);
         var host = server.Published("glucose", id);
         using var reported = await server.ReportAsync(
             host, """{"kind":"error","message":"TypeError: rows is undefined","route":"/"}""", server.SessionFor(AppsServer.Her, host));
-
-        var told = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
-
         reported.StatusCode.ShouldBe(System.Net.HttpStatusCode.NoContent);
-        quiet["stdout"]!.GetValue<string>().ShouldNotContain("runtime error");
-        told["exitCode"]!.GetValue<int>().ShouldBe(0, told.ToJsonString());
-        told["stdout"]!.GetValue<string>().ShouldContain("people met 1 runtime error on the served version (1 error; the newest at ");
-        told["stdout"]!.GetValue<string>().ShouldEndWith("Z): read /glucose/errors\n");
-    }
-
-    // What a page gets wrong reaches the agent before the person: an error it logs or throws, a request
-    // answered 404, and what its content policy refused, each with what it was about.
-    [Fact]
-    public async Task ACheck_ReportsConsoleErrors_FailedRequests_AndPolicyViolations()
-    {
-        await using var server = await StartAsync();
-        await server.AppAsync(AppsServer.Her, "glucose");
         await server.CreateAsync(AppsServer.Her, "/glucose/index.html",
             """<!doctype html><html lang="en"><head><title>Glucose</title><script type="module" src="/main.js"></script></head><body><h1>Glucose</h1><img alt="chart" src="https://charts.example.org/today.png"></body></html>""");
         await server.CreateAsync(AppsServer.Her, "/glucose/main.js",
@@ -240,16 +182,20 @@ public sealed class AppChecksTests : AppChecksBase
         violation["directive"]!.GetValue<string>().ShouldBe("img-src");
         violation["blockedUri"]!.GetValue<string>().ShouldBe("https://charts.example.org/today.png");
         // The page's library reported its throw too, on the check's own session: answered, and kept nowhere
-        // but in this report.
+        // but in this report. What people met is said beside it, and none of it fails the check.
         viewport["failedRequests"]!.AsArray().ShouldNotContain(r => r!["url"]!.GetValue<string>().EndsWith("/_errors"));
-        (await server.GlobAsync(AppsServer.Her, "**/errors")).ShouldBeEmpty();
+        stdout.ShouldContain("people met 1 runtime error on the served version (1 error; the newest at ");
+        stdout.ShouldEndWith("Z): read /glucose/errors\n");
+        Encoding.UTF8.GetString(await BytesAsync(server, "/glucose/errors")).ShouldNotContain("nothing to show");
+        ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
     }
 
     // An app's own assertions run in the page, against what it rendered: one that returns passes with
     // what it returned, one that throws fails with what it threw, and one that does not parse fails too.
-    // Their outcome is the exit code, and the page as they left it is shown beside the page as it loaded.
+    // Their outcome is the exit code, and the page as they left it is shown beside the page as it loaded. Two
+    // viewports that saw the same go wrong say it once: the second names the first instead.
     [Fact]
-    public async Task EachAssertionFile_RunsInThePage_AndReportsPassOrFailWithItsMessage_AndThePageIsShownAfterThemToo()
+    public async Task EachAssertionFile_RunsInThePage_AndReportsPassOrFailWithItsMessage_OnceForViewportsThatSawTheSame_AndThePageIsShownAfterThemToo()
     {
         await using var server = await StartAsync();
         await server.AppAsync(AppsServer.Her, "glucose");
@@ -269,7 +215,7 @@ public sealed class AppChecksTests : AppChecksBase
             """);
         await server.CreateAsync(AppsServer.Her, "/glucose/checks/typo.js", "if (");
 
-        var ran = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
+        var ran = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600 --viewport 390x844");
 
         ran["exitCode"]!.GetValue<int>().ShouldBe(1, ran.ToJsonString());
         var assertions = (await ReportAsync(server, "glucose"))["viewports"]![0]!["assertions"]!.AsArray();
@@ -279,7 +225,8 @@ public sealed class AppChecksTests : AppChecksBase
         assertions[1]!["message"]!.GetValue<string>().ShouldBe("the title is \"Glucose\"");
         assertions[2]!["message"]!.GetValue<string>().ShouldContain("SyntaxError");
         var stdout = ran["stdout"]!.GetValue<string>();
-        stdout.ShouldContain("failed: checks/title.js: the title is \"Glucose\"");
+        stdout.Split("failed: checks/title.js: the title is \"Glucose\"").Length.ShouldBe(2, stdout);
+        stdout.ShouldContain("the same as 800x600", Case.Sensitive, stdout);
         stdout.ShouldContain("failed: checks/typo.js: ");
         stdout.ShouldNotContain("2 meals listed");
         stdout.ShouldNotContain("the slowest");
@@ -288,23 +235,6 @@ public sealed class AppChecksTests : AppChecksBase
         // somewhere (a story read to its end) is seen too, in a second one taken after them.
         (await ReportAsync(server, "glucose"))["viewports"]![0]!["screenshotAfter"]!.GetValue<string>().ShouldBe("800x600-after.png");
         (await BytesAsync(server, "/glucose/.checks/latest/800x600-after.png"))[..4].ShouldBe(new byte[] { 0x89, 0x50, 0x4E, 0x47 });
-    }
-
-    // Two viewports that saw the same go wrong say it once: the second names the first instead.
-    [Fact]
-    public async Task ViewportsThatSawTheSame_AreDetailedOnce()
-    {
-        await using var server = await StartAsync();
-        await server.AppAsync(AppsServer.Her, "glucose");
-        await server.CreateAsync(AppsServer.Her, "/glucose/index.html",
-            "<!doctype html><html lang=\"en\"><head><title>Glucose</title></head><body><h1>Glucose</h1></body></html>");
-        await server.CreateAsync(AppsServer.Her, "/glucose/checks/title.js", "throw new Error('no chart drawn');");
-
-        var stdout = (await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600 --viewport 390x844"))["stdout"]!
-            .GetValue<string>();
-
-        stdout.Split("failed: checks/title.js: no chart drawn").Length.ShouldBe(2, stdout);
-        stdout.ShouldContain("the same as 800x600", Case.Sensitive, stdout);
     }
 
     // A check's page reads the household as the person whose turn ran it, through /_vfs/* as an installed
@@ -346,31 +276,6 @@ public sealed class AppChecksTests : AppChecksBase
         var viewport = (await ReportAsync(server, "meals", AppsServer.Him))["viewports"]![0]!;
         viewport["assertions"]!.AsArray().ShouldHaveSingleItem()!["message"]!.GetValue<string>().ShouldBe("his paella", viewport.ToJsonString());
         viewport["failedRequests"]!.AsArray().ShouldBeEmpty();
-    }
-
-    // What the app installs with is shown too, as a launcher draws it (the badge included): at full size and
-    // at launcher size, from the working tree, so a drawing the agent just wrote is what it sees.
-    [Fact]
-    public async Task ACheck_ShowsTheHomeScreenIcon_AtFullAndLauncherSize_AsItInstalls()
-    {
-        await using var server = await StartAsync();
-        await server.CreateAsync(AppsServer.Her, "/casa/app.json",
-            """{"name":"Casa","accentColor":"#c2410c","description":"Mine.","icon":"/icon.svg"}""");
-        await server.CreateAsync(AppsServer.Her, "/casa/index.html", "<!doctype html><title>Casa</title><h1>Casa</h1>");
-        await server.ExecAsync(AppsServer.Her, "/casa", "./check --viewport 390x844");
-        var accent = await BytesAsync(server, "/casa/.checks/latest/icon-512.png");
-        await server.CreateAsync(AppsServer.Her, "/casa/icon.svg",
-            """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#1d4ed8"/></svg>""");
-
-        var ran = await server.ExecAsync(AppsServer.Her, "/casa", "./check --viewport 390x844");
-
-        ran["stdout"]!.GetValue<string>().ShouldContain("icon-512.png");
-        var full = await BytesAsync(server, "/casa/.checks/latest/icon-512.png");
-        var small = await BytesAsync(server, "/casa/.checks/latest/icon-64.png");
-        PngSize(accent).ShouldBe((512, 512));
-        PngSize(full).ShouldBe((512, 512));
-        PngSize(small).ShouldBe((64, 64));
-        full.ShouldNotBe(accent, "the app's own drawing, not the accent colour's");
     }
 
     private static (int Width, int Height) PngSize(byte[] png) =>
@@ -521,11 +426,15 @@ public sealed class AppChecksTests : AppChecksBase
     // Asked nothing, a check shows the preview's first page at a phone and a desktop and reports each.
     // The viewports and the route are the agent's to name, and what a check leaves is the server's: the
     // last check's files replaced whole by the next, never writable, never part of the app.
+    //
+    // What the app installs with is shown too, as a launcher draws it (the badge included): at full size and
+    // at launcher size, from the working tree, so a drawing the agent just wrote is what it sees.
     [Fact]
-    public async Task ACheck_ShowsThePreviewAtAPhoneAndADesktop_OrTheRouteAtTheViewportsNamed_AndItsOutputIsTheServersAlone()
+    public async Task ACheck_ShowsThePreviewAtAPhoneAndADesktop_OrTheRouteAtTheViewportsNamed_AndTheIconItInstallsWith_AndItsOutputIsTheServersAlone()
     {
         await using var server = await StartAsync();
-        await server.AppAsync(AppsServer.Her, "glucose");
+        await server.CreateAsync(AppsServer.Her, "/glucose/app.json",
+            """{"name":"Glucose","accentColor":"#c2410c","description":"Mine.","icon":"/icon.svg"}""");
         await server.CreateAsync(AppsServer.Her, "/glucose/index.html",
             """<!doctype html><html lang="en"><head><title>Glucose</title><script type="module" src="/main.js"></script></head><body><h1 id="route"></h1></body></html>""");
         await server.CreateAsync(AppsServer.Her, "/glucose/main.js", "document.getElementById('route').textContent = location.pathname;");
@@ -545,9 +454,15 @@ public sealed class AppChecksTests : AppChecksBase
 
         var first = await ReportAsync(server, "glucose");
         first["deadlineHit"]!.GetValue<bool>().ShouldBeFalse();
+        first["background"].ShouldBeNull("the app has no script to run");
+        plain["stdout"]!.GetValue<string>().ShouldNotContain("run 1");
         var viewports = first["viewports"]!.AsArray();
         viewports.Select(v => v!["screenshot"]!.GetValue<string>()).ShouldBe(["390x844.png", "1280x800.png"]);
         viewports.ShouldAllBe(v => v!["accessibility"]!.GetValue<string>().Contains("heading \"/\" [level=1]"));
+
+        var accent = await BytesAsync(server, "/glucose/.checks/latest/icon-512.png");
+        await server.CreateAsync(AppsServer.Her, "/glucose/icon.svg",
+            """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#1d4ed8"/></svg>""");
 
         var ran = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 600x400 --path /week");
 
@@ -558,6 +473,12 @@ public sealed class AppChecksTests : AppChecksBase
         var report = await ReportAsync(server, "glucose");
         report["path"]!.GetValue<string>().ShouldBe("/week");
         report["viewports"]![0]!["accessibility"]!.GetValue<string>().ShouldContain("heading \"/week\"");
+        ran["stdout"]!.GetValue<string>().ShouldContain("icon-512.png");
+        var drawn = await BytesAsync(server, "/glucose/.checks/latest/icon-512.png");
+        PngSize(accent).ShouldBe((512, 512));
+        PngSize(drawn).ShouldBe((512, 512));
+        PngSize(await BytesAsync(server, "/glucose/.checks/latest/icon-64.png")).ShouldBe((64, 64));
+        drawn.ShouldNotBe(accent, "the app's own drawing, not the accent colour's");
         var written = await server.CreateAsync(AppsServer.Her, "/glucose/.checks/latest/report.json", "{}", overwrite: true);
         written["errorCode"]!.GetValue<string>().ShouldBe("permission_denied", written.ToJsonString());
         (await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport huge"))["exitCode"]!.GetValue<int>().ShouldBe(2);

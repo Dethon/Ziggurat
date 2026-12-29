@@ -78,6 +78,9 @@ public static class TestPort
     // already in use" is called again, and draws fresh ports.
     public static async Task<T> StartAsync<T>(Func<Func<int>, Task<T>> start, Func<int>? next = null)
     {
+        // Once, as two suites started together, five ports in a row were taken by something that claims none (a guess:
+        // Windows, still letting go of the run before), and five tries were all there were.
+        const int tries = 50;
         next ??= Unprobed;
         for (var attempt = 1; ; attempt++)
         {
@@ -85,7 +88,7 @@ public static class TestPort
             {
                 return await start(next);
             }
-            catch (Exception e) when (attempt < 5 && IsAddressInUse(e))
+            catch (Exception e) when (attempt < tries && IsAddressInUse(e))
             {
             }
         }

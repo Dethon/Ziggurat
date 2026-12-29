@@ -80,6 +80,9 @@ public sealed record SnapshotNode(int Depth, string Role, string? Name = null)
 
     public IReadOnlyList<string> State { get; init; } = [];
 
+    // Whether it is a frame whose document gave no answer in time, so what is in it is not known rather than nothing.
+    public bool Unread { get; init; }
+
     // Whether the keyboard is in it.
     public bool Focused { get; init; }
 

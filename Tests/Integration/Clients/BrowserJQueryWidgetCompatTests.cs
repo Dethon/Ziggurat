@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Domain.Contracts;
-using Domain.Judgments;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using Xunit.Abstractions;
@@ -20,14 +19,11 @@ namespace Tests.Integration.Clients;
 // input from plain Playwright actions. With that compensation gone, these tests pass only because
 // Camoufox does it natively — so if a future Camoufox regresses, they fail and tell us the
 // workaround needs to come back.
-[Collection(PlaywrightCollections.SharedBrowser)]
+[Collection(PlaywrightCollections.IsolatedSessionsA)]
 public class BrowserJQueryWidgetCompatTests(
-    PlaywrightWebBrowserFixture fixture,
-    ITestOutputHelper output) : IAsyncLifetime
+    IsolatedSessionBrowserFixture fixture,
+    ITestOutputHelper output)
 {
-    public async Task InitializeAsync() => await fixture.ClearContextStateAsync();
-    public Task DisposeAsync() => Task.CompletedTask;
-
     // A readonly input whose dropdown opens ONLY via a real jQuery focus handler — the
     // bootstrap-datepicker pattern. Real jQuery binds focus through addEventListener, so a genuine
     // click-driven focus must reach it.
@@ -78,8 +74,7 @@ public class BrowserJQueryWidgetCompatTests(
     public async Task ClickOption_ClosesRealJQueryDropdown()
     {
         Skip.IfNot(fixture.IsAvailable, $"Playwright not available: {fixture.InitializationError}");
-        var sessionId = $"jq-close-{Guid.NewGuid():N}";
-        try
+        await HermeticPage.WithMarkupAsync(fixture, "", async (sessionId, _) =>
         {
             await PrepareWidgetAsync(sessionId, FocusWidgetJs);
             var inputRef = await FindRefAsync(sessionId, l => l.Contains("textbox"));
@@ -99,11 +94,7 @@ public class BrowserJQueryWidgetCompatTests(
             var diff = select.Snapshot!.Split('\n');
             diff.ShouldContain(l => l.StartsWith("- ") && l.Contains("option"),
                 "Selecting an option should close the dropdown (removed option lines in the diff).");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
+        });
     }
 
     [Trait("Category", "External")]
@@ -111,8 +102,7 @@ public class BrowserJQueryWidgetCompatTests(
     public async Task Type_DrivesRealJQueryAutocomplete_AndSelectionSetsHiddenInput()
     {
         Skip.IfNot(fixture.IsAvailable, $"Playwright not available: {fixture.InitializationError}");
-        var sessionId = $"jq-ac-{Guid.NewGuid():N}";
-        try
+        await HermeticPage.WithMarkupAsync(fixture, "", async (sessionId, _) =>
         {
             await PrepareWidgetAsync(sessionId, AutocompleteJs);
             var inputRef = await FindRefAsync(sessionId, l => l.Contains("textbox"));
@@ -136,25 +126,16 @@ public class BrowserJQueryWidgetCompatTests(
             await fixture.Browser.EvaluateOnSessionAsync(sessionId, """
                 () => { if (document.getElementById('code').value !== 'ODW') throw new Error('hidden code not set'); }
                 """);
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
+        });
     }
 
-    // Navigates to the blank anchor this process answers itself (HermeticPage), injects the real jQuery
-    // library, then builds the widget: NavigateAsync only accepts http/https, so an anchor page is the
-    // canvas. It was example.com, the last of these tests on a live third party, with a navigation that
+    // Puts the real jQuery library on the blank anchor this process answers itself (HermeticPage), then
+    // builds the widget. It was example.com, the last of these tests on a live third party, with a navigation that
     // came back Partial let through for it: once beside a second suite the textbox just read off the
     // page was gone at the click. Why was never shown (a document held back past the budget comes back
     // Error, not Partial), so the canvas is one that is whole before anything is built on it.
     private async Task PrepareWidgetAsync(string sessionId, string widgetJs)
     {
-        await HermeticPage.EnsureRouteAsync(fixture.Browser);
-        var nav = await fixture.Browser.NavigateAsync(new BrowseRequest(sessionId, HermeticPage.AnchorUrl) { Caller = JudgmentCaller.None });
-        nav.Status.ShouldBe(BrowseStatus.Success);
-
         var jquery = await File.ReadAllTextAsync(JQueryAssetPath());
         var jqueryLiteral = JsonSerializer.Serialize(jquery);
         await fixture.Browser.EvaluateOnSessionAsync(sessionId,

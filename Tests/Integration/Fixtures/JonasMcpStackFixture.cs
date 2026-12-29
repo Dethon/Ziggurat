@@ -129,6 +129,7 @@ public class JonasMcpStackFixture : IAsyncLifetime
         ];
 
         SignalRChannelMcpEndpoint = $"http://{_mcpChannelSignalR.Hostname}:{_mcpChannelSignalR.GetMappedPublicPort(8080)}/mcp";
+        await Task.WhenAll(Endpoints.Append(SignalRChannelMcpEndpoint).Select(at => McpTestSecret.HasTheKeysAsync(at, ct)));
         SignalRHubUrl = $"http://{_mcpChannelSignalR.Hostname}:{_mcpChannelSignalR.GetMappedPublicPort(8080)}/hubs/chat";
     }
 

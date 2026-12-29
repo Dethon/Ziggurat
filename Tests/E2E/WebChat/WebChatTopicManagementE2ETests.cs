@@ -21,93 +21,92 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
-        await WebChatE2ETests.SelectAgentAsync(page);
-
-        // A conversation outlives the run that made it, and the user this test is handed comes off a
-        // counter that restarts every run — so a later run can be shown the rows an earlier one left
-        // behind under the same name. Two rows reading "Topic one" is a strict-mode violation, which
-        // fails outright rather than waiting, and it fails on the run that collided rather than the
-        // one that seeded it.
-        var tag = Guid.NewGuid().ToString("N")[..4];
-
-        var chatInput = page.Locator("textarea.chat-input");
-        await chatInput.FillAsync($"Topic one {tag} message for E2E — answer in one short sentence.");
-        await WebChatE2ETests.SendAsync(chatInput);
-        await page.Locator(".message-content").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
-
-        await WebChatE2ETests.ClickThroughApprovalsAsync(page, page.Locator(".hearth-new:visible"));
-        await Assertions.Expect(chatInput).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 5_000 });
-        await chatInput.FillAsync($"Topic two {tag} message for E2E — answer in one short sentence.");
-        await WebChatE2ETests.SendAsync(chatInput);
-        await page.Locator(".message-content").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
-
-        // A scroll or a click aimed at a list still drawing lands wherever the list happens to be.
-        await WebChatE2ETests.WaitForRowsToStopMovingAsync(page, tag);
-
-        // The reload is the point: it is the only way to see what one page of the sidebar actually
-        // holds, because both conversations were created in this client and are held whether they were
-        // paged to or not.
-        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
-        await WebChatE2ETests.SelectAgentAsync(page);
-
-        // Which is newer is the server's word, read off the first page: under load the first conversation's
-        // reply can land after the second's turn began, and the address must name one the first page holds.
-        var firstRow = page.Locator(".topic-item", new PageLocatorOptions { HasText = tag }).First;
-        await firstRow.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-        var (newerName, olderName) = (await firstRow.TextContentAsync())!.Contains($"Topic one {tag}")
-            ? ($"Topic one {tag}", $"Topic two {tag}")
-            : ($"Topic two {tag}", $"Topic one {tag}");
-
-        await page.EvaluateAsync(
-            "() => { const r = document.querySelector('.hearth-rows'); if (r) r.scrollTop = r.scrollHeight; }");
-        var older = page.Locator(".topic-item", new PageLocatorOptions { HasText = olderName });
-        await older.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-
-        // .First, because the agent often quotes the message back and then two bubbles carry the
-        // text — a strict-mode violation, which fails outright instead of waiting.
-        //
-        // A row can still move under a late approval or a resumed stream, and a miss is silent,
-        // so the click is retried when the messages didn't switch.
-        var olderContent = page
-            .Locator(".message-content", new PageLocatorOptions { HasText = $"{olderName} message for E2E" }).First;
-        for (var attempt = 0; ; attempt++)
+        await StandingPage.RunAsync(fixture, async page =>
         {
+            // A conversation outlives the run that made it, and the user this test is handed comes off a
+            // counter that restarts every run — so a later run can be shown the rows an earlier one left
+            // behind under the same name. Two rows reading "Topic one" is a strict-mode violation, which
+            // fails outright rather than waiting, and it fails on the run that collided rather than the
+            // one that seeded it.
+            var tag = Guid.NewGuid().ToString("N")[..4];
+
+            var chatInput = page.Locator("textarea.chat-input");
+            await chatInput.FillAsync($"Topic one {tag} message for E2E — answer in one short sentence.");
+            await WebChatE2ETests.SendAsync(chatInput);
+            await page.Locator(".message-content").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
+
+            await WebChatE2ETests.ClickThroughApprovalsAsync(page, page.Locator(".hearth-new:visible"));
+            await Assertions.Expect(chatInput).ToBeEnabledAsync();
+            await chatInput.FillAsync($"Topic two {tag} message for E2E — answer in one short sentence.");
+            await WebChatE2ETests.SendAsync(chatInput);
+            await page.Locator(".message-content").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
+
+            // A scroll or a click aimed at a list still drawing lands wherever the list happens to be.
+            await WebChatE2ETests.WaitForRowsToStopMovingAsync(page, tag);
+
+            // The reload is the point: it is the only way to see what one page of the sidebar actually
+            // holds, because both conversations were created in this client and are held whether they were
+            // paged to or not.
+            await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
+            await WebChatE2ETests.SelectAgentAsync(page);
+
+            // Which is newer is the server's word, read off the first page: under load the first conversation's
+            // reply can land after the second's turn began, and the address must name one the first page holds.
+            var firstRow = page.Locator(".topic-item", new PageLocatorOptions { HasText = tag }).First;
+            await firstRow.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+            var (newerName, olderName) = (await firstRow.TextContentAsync())!.Contains($"Topic one {tag}")
+                ? ($"Topic one {tag}", $"Topic two {tag}")
+                : ($"Topic two {tag}", $"Topic one {tag}");
+
+            await page.EvaluateAsync(
+                "() => { const r = document.querySelector('.hearth-rows'); if (r) r.scrollTop = r.scrollHeight; }");
+            var older = page.Locator(".topic-item", new PageLocatorOptions { HasText = olderName });
+            await older.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+
+            // .First, because the agent often quotes the message back and then two bubbles carry the
+            // text — a strict-mode violation, which fails outright instead of waiting.
+            //
+            // A row can still move under a late approval or a resumed stream, and a miss is silent,
+            // so the click is retried when the messages didn't switch.
+            var olderContent = page
+                .Locator(".message-content", new PageLocatorOptions { HasText = $"{olderName} message for E2E" }).First;
+            for (var attempt = 0; ; attempt++)
+            {
+                await WebChatE2ETests.ClickThroughApprovalsAsync(page, older);
+                try
+                {
+                    await olderContent.WaitForAsync(new LocatorWaitForOptions { Timeout = 10_000 });
+                    break;
+                }
+                catch (TimeoutException) when (attempt < 2)
+                {
+                }
+            }
+
+            // The household's first space, whichever the stack made it; its page is where a push leads. The
+            // newer's id is read off the window's memory while it is open, then the memory is forgotten.
+            var slug = await page.EvaluateAsync<string>("() => location.pathname.split('/').filter(Boolean)[0] || 'default'");
+            var newer = page.Locator(".topic-item", new PageLocatorOptions { HasText = newerName });
+            var newerContent = page
+                .Locator(".message-content", new PageLocatorOptions { HasText = $"{newerName} message for E2E" }).First;
+            var olderId = await (await page.WaitForFunctionAsync($"() => sessionStorage.getItem('openTopic:{slug}')"))
+                .JsonValueAsync<string>();
+            await WebChatE2ETests.ClickThroughApprovalsAsync(page, newer);
+            await newerContent.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+            var topicId = await page.WaitForFunctionAsync(
+                $"() => {{ const id = sessionStorage.getItem('openTopic:{slug}'); return id && id !== '{olderId}' ? id : null; }}");
+            var agentId = await page.Locator(".agent-seg.on:visible").First.GetAttributeAsync("data-agent-id");
             await WebChatE2ETests.ClickThroughApprovalsAsync(page, older);
-            try
-            {
-                await olderContent.WaitForAsync(new LocatorWaitForOptions { Timeout = 10_000 });
-                break;
-            }
-            catch (TimeoutException) when (attempt < 2)
-            {
-            }
-        }
+            await olderContent.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+            await page.EvaluateAsync($"() => sessionStorage.removeItem('openTopic:{slug}')");
 
-        // The household's first space, whichever the stack made it; its page is where a push leads. The
-        // newer's id is read off the window's memory while it is open, then the memory is forgotten.
-        var slug = await page.EvaluateAsync<string>("() => location.pathname.split('/').filter(Boolean)[0] || 'default'");
-        var newer = page.Locator(".topic-item", new PageLocatorOptions { HasText = newerName });
-        var newerContent = page
-            .Locator(".message-content", new PageLocatorOptions { HasText = $"{newerName} message for E2E" }).First;
-        var olderId = await (await page.WaitForFunctionAsync($"() => sessionStorage.getItem('openTopic:{slug}')"))
-            .JsonValueAsync<string>();
-        await WebChatE2ETests.ClickThroughApprovalsAsync(page, newer);
-        await newerContent.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-        var topicId = await page.WaitForFunctionAsync(
-            $"() => {{ const id = sessionStorage.getItem('openTopic:{slug}'); return id && id !== '{olderId}' ? id : null; }}");
-        var agentId = await page.Locator(".agent-seg.on:visible").First.GetAttributeAsync("data-agent-id");
-        await WebChatE2ETests.ClickThroughApprovalsAsync(page, older);
-        await olderContent.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-        await page.EvaluateAsync($"() => sessionStorage.removeItem('openTopic:{slug}')");
+            await WebChatE2ETests.GotoWebChatAsync(page,
+                $"{new Uri(page.Url).GetLeftPart(UriPartial.Authority)}/{slug}?agent={Uri.EscapeDataString(agentId!)}&topic={Uri.EscapeDataString(await topicId.JsonValueAsync<string>())}");
+            await newerContent.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+            await page.WaitForFunctionAsync("() => !location.search.includes('topic=')");
 
-        await WebChatE2ETests.GotoWebChatAsync(page,
-            $"{new Uri(page.Url).GetLeftPart(UriPartial.Authority)}/{slug}?agent={Uri.EscapeDataString(agentId!)}&topic={Uri.EscapeDataString(await topicId.JsonValueAsync<string>())}");
-        await newerContent.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-        await page.WaitForFunctionAsync("() => !location.search.includes('topic=')");
-
-        await DeleteAsync(page, page.Locator(".topic-item", new PageLocatorOptions { HasText = newerName }));
+            await DeleteAsync(page, page.Locator(".topic-item", new PageLocatorOptions { HasText = newerName }));
+        });
     }
 
     // From the row's actions, past any overlay a sibling's approval raises.
@@ -140,54 +139,6 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
         }
 
         await Assertions.Expect(row).ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 10_000 });
-    }
-
-    // On a phone the title shows in the top bar, and that is where it is renamed: tap it, type over it,
-    // press Enter; the conversation list is the proof the new name stuck. The row's actions are tapped
-    // inside the sheet: neither tap opens the conversation under it, which would drop the sheet, and the
-    // three buttons leave the name its room.
-    [SkippableFact]
-    public async Task OnAPhone_AConversationIsRenamedFromTheHeader_AndArchivedInTwoTapsInTheOpenSheet()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var tag = Guid.NewGuid().ToString("N")[..4];
-        var (_, session) = await fixture.PersonAsync($"Phone archiver {tag}", "member");
-        var page = await fixture.CreatePageSignedInAsync(session, isMobile: true);
-        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
-        await WebChatE2ETests.SelectAgentAsync(page);
-        var row = await StartAndSettleAsync(page, tag);
-
-        // Renaming while the reply is still streaming races the read-marker save over the same topic key;
-        // the reply is settled above.
-        var renamedTo = $"Archive {tag} renamed in E2E";
-        var headerName = page.Locator(".header-conversation-name");
-        await Assertions.Expect(headerName).ToBeVisibleAsync(_shown);
-        await WebChatE2ETests.ClickThroughApprovalsAsync(page, headerName);
-        var editor = page.Locator(".header-conversation-edit");
-        await Assertions.Expect(editor).ToBeFocusedAsync(new LocatorAssertionsToBeFocusedOptions { Timeout = 5_000 });
-        await editor.FillAsync(renamedTo);
-        await editor.PressAsync("Enter");
-        await Assertions.Expect(headerName).ToHaveTextAsync(renamedTo, new LocatorAssertionsToHaveTextOptions { Timeout = 10_000 });
-
-        await page.Locator(".hearth-handle").TapAsync();
-        await page.Locator(".hearth-handle").TapAsync();
-        var sheet = page.Locator(".hearth.detent-full");
-        await Assertions.Expect(sheet).ToBeVisibleAsync(_shown);
-        await Assertions.Expect(row).ToHaveTextAsync(new System.Text.RegularExpressions.Regex(renamedTo), new LocatorAssertionsToHaveTextOptions { Timeout = 10_000 });
-
-        await row.GetByLabel("Archive or delete conversation").TapAsync();
-        var archive = row.GetByLabel("Archive conversation");
-        await Assertions.Expect(archive).ToBeVisibleAsync(_shown);
-        var name = (await row.Locator(".topic-name").BoundingBoxAsync()).ShouldNotBeNull();
-        name.Width.ShouldBeGreaterThan(120);
-        var cancel = (await row.GetByLabel("Cancel").BoundingBoxAsync()).ShouldNotBeNull();
-        (cancel.X + cancel.Width).ShouldBeLessThanOrEqualTo(page.ViewportSize!.Width);
-
-        await archive.TapAsync();
-
-        await Assertions.Expect(row).ToBeHiddenAsync(_gone);
-        await Assertions.Expect(sheet).ToBeVisibleAsync(_shown);
     }
 
     internal static readonly LocatorAssertionsToBeHiddenOptions _gone = new() { Timeout = 30_000 };

@@ -47,7 +47,7 @@ public sealed class HouseholdSettingsStore : IDisposable
 
     private static HouseholdSettingsState Reduce(HouseholdSettingsState state, IAction action) => action switch
     {
-        LoadHouseholdSettings => state with { Notice = null },
+        LoadHouseholdSettings => state with { Settings = null, Notice = null },
         HouseholdSettingsLoaded a => state with { Settings = a.Settings },
         SaveHouseholdSettings => state with { Saving = true, Notice = null },
         HouseholdSettingsSaved a => state with

@@ -10,6 +10,8 @@ public partial class PlaywrightWebBrowser
     // For the answers a gesture's own requests are waiting on, past the watch on what is around it.
     private static readonly TimeSpan _gestureRequestGrace = TimeSpan.FromSeconds(5);
 
+    private static readonly TimeSpan _blankWindowGrace = TimeSpan.FromMilliseconds(1500);
+
     // What a gesture is aimed at, by what only that knows. Frame is the document it is done in, whose words the
     // answer compares; DoAsync does it, or refuses.
     private sealed record Aim(BoundedFrame Frame, Func<Task<WebActionResult?>> DoAsync)
@@ -149,7 +151,7 @@ public partial class PlaywrightWebBrowser
         // whose request the browser has not told of yet: a site's first came over a second late.
         if (IsStillThere(arrival) && aroundBefore is not null && await aim.AroundAsync!() == aroundBefore)
         {
-            await ctx.WaitForPopupAsync(_popupGrace, asked ? null : watch.Asked);
+            await ctx.WaitForPopupAsync(_gestureGrace, asked ? watch.WindowAsked : Task.WhenAny(watch.Asked, watch.WindowAsked));
             if (!asked)
             {
                 await FollowWhatItAskedAsync(ctx, arrival, watch, ct);
@@ -200,7 +202,7 @@ public partial class PlaywrightWebBrowser
         }
 
         // A window whose address was refused is offered blank, just after.
-        await ctx.WaitForPopupAsync(_popupGrace);
+        await ctx.WaitForPopupAsync(_blankWindowGrace);
         return false;
     }
 

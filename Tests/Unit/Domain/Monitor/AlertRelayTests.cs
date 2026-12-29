@@ -71,7 +71,8 @@ public class AlertRelayTests
         timers.Raise(new AlertSignal.Ring(pasta));
         await Eventually.Until(() => webchat.Offered.Count == 1 && homeOwn.Offered.Count == 1, "the offers to go out");
         homeOwn.Dismiss();
-        await Eventually.Until(() => timers.Settled.Count == 1, "the dismissal settles it at its origin");
+        await Eventually.Until(
+            () => timers.Settled.Count == 1 && webchat.Settled.Count > 0, "the dismissal settles it at its origin, and is told");
 
         casaOwn.Offered.ShouldBeEmpty();
         casaOwn.Settled.ShouldBeEmpty();
@@ -300,8 +301,9 @@ public class AlertRelayTests
         webchat.Offered.Select(offer => offer.Owner).ShouldBe([_fran, _laura], ignoreOrder: true);
         telegram.Dismiss();
 
-        await Eventually.Until(() => sugary.Settled.Count == 1, "its origin to be told");
         // The one it was dismissed on as well, which shows it to the other.
+        await Eventually.Until(
+            () => sugary.Settled.Count == 1 && webchat.Settled.Count > 0 && telegram.Settled.Count > 0, "every channel to be told");
         webchat.Settled.ShouldHaveSingleItem().ShouldBe((low.AlertId, true));
         telegram.Settled.ShouldHaveSingleItem().ShouldBe((low.AlertId, true));
         await stop.CancelAsync();

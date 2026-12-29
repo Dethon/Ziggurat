@@ -51,6 +51,46 @@ public sealed class DiskPlaceTests : IDisposable
         (await File.ReadAllTextAsync(In("place/file.txt"))).ShouldBe("the second");
     }
 
+    // Several servers may keep their files in one place, and each looks through it as it starts and by the hour: what one
+    // of them is at just then is none of the others' to undo.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFilePutInItsPlace_WhileOthersLookForWhatIsHalfWritten_IsPut(bool there)
+    {
+        using var over = new CancellationTokenSource();
+        var kept = Path.GetDirectoryName(Kept("file"))!;
+        var looking = Task.Factory.StartNew(() =>
+        {
+            while (!over.IsCancellationRequested)
+            {
+                WholeFile.UndoHalves(Directory.GetFiles(kept));
+            }
+        }, TaskCreationOptions.LongRunning);
+
+        try
+        {
+            foreach (var name in Enumerable.Range(0, 2000).Select(n => $"{n}"))
+            {
+                await File.WriteAllTextAsync(Kept(name), name);
+                if (there)
+                {
+                    await File.WriteAllTextAsync(In("place/file.txt"), Old);
+                }
+
+                WholeFile.Put(Kept(name), In(there ? "place/file.txt" : $"place/{name}"), overwrite: true);
+
+                (await File.ReadAllTextAsync(In(there ? "place/file.txt" : $"place/{name}"))).ShouldBe(name);
+                File.Delete(Kept(name));
+            }
+        }
+        finally
+        {
+            await over.CancelAsync();
+            await looking;
+        }
+    }
+
     // Its reader takes whatever opens it and closes it for all there is to come.
     [SkippableTheory]
     [InlineData("one two")]

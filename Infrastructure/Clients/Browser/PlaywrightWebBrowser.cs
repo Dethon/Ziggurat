@@ -36,6 +36,10 @@ public partial class PlaywrightWebBrowser(
     TimeSpan? connectDeadline = null,
     TimeSpan? navigationDeadline = null,
     TimeSpan? gestureNavigationDeadline = null,
+    TimeSpan? gestureDeadline = null,
+    TimeSpan? gestureGrace = null,
+    TimeSpan? frameDeadline = null,
+    TimeSpan? wallPatience = null,
     TimeProvider? clock = null,
     string? timeZone = null,
     WebFileAreas? files = null,
@@ -58,11 +62,12 @@ public partial class PlaywrightWebBrowser(
         pruneInterval: TimeSpan.FromMinutes(5),
         tabCap: tabCap,
         workDeadline: workDeadline,
+        wallPatience: wallPatience,
         files: files,
         downloadLimit: downloadLimit);
     private readonly ModalDismisser _modalDismisser = modalDismisser ?? new ModalDismisser();
     private readonly IMetricsPublisher _metricsPublisher = metricsPublisher ?? NoOpMetricsPublisher.Instance;
-    private readonly AccessibilitySnapshotService _snapshotService = new();
+    private readonly AccessibilitySnapshotService _snapshotService = new(frameDeadline);
     private bool _initialized;
     // Bumped under _initLock, so a reconnect replaces only the connection that failed, never one another
     // caller already re-established.
@@ -93,8 +98,9 @@ public partial class PlaywrightWebBrowser(
     // behind, and neither has a bound of its own.
     private readonly TimeSpan _connectDeadline = connectDeadline ?? TimeSpan.FromSeconds(60);
 
-    // A click that changed nothing waits this for a popup it may have opened: past a second on a cold page.
-    private static readonly TimeSpan _popupGrace = TimeSpan.FromMilliseconds(1500);
+    // A click that changed nothing waits this for what it may have asked for, a popup or a request: past a second on
+    // a cold page.
+    private readonly TimeSpan _gestureGrace = gestureGrace ?? TimeSpan.FromMilliseconds(1500);
 
     private PlaywrightHandoffTabs? _handoffTabs;
 

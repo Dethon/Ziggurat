@@ -55,10 +55,10 @@ public class PageDownloadTests(IsolatedSessionBrowserFixture fixture) : IAsyncLi
 
     [Trait("Category", "External")]
     [SkippableFact]
-    public async Task AFileThePageHandsOver_IsKeptInTheConversationsFiles_AndToldByItsPathThere()
+    public async Task AFileThePageHandsOver_IsKeptInTheConversationsFiles_AndToldByItsPathThere_UntilOneDoesNotFit()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-        var (browser, area, snapshot) = await OpenAsync(maxAreaBytes: 1024 * 1024);
+        var (browser, area, snapshot) = await OpenAsync(maxAreaBytes: 3 * Export.Length + 5);
 
         var exported = await browser.ActionAsync(new WebActionRequest(_sessionId, RefOf(snapshot, "Export orders")));
 
@@ -72,46 +72,31 @@ public class PageDownloadTests(IsolatedSessionBrowserFixture fixture) : IAsyncLi
         // A second one of the name is kept beside the first, never over it.
         var again = await browser.ActionAsync(new WebActionRequest(_sessionId, RefOf(snapshot, "Export orders")));
         again.Downloads.ShouldHaveSingleItem().Path.ShouldBe("/web/orders-2.csv");
-    }
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task AFileThatWouldNotFit_IsNotKept_AndTheAnswerSaysWhy()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-        var (browser, area, snapshot) = await OpenAsync(maxAreaBytes: 5);
-
-        var exported = await browser.ActionAsync(new WebActionRequest(_sessionId, RefOf(snapshot, "Export orders")));
-
-        exported.Status.ShouldBe(WebActionStatus.Success, exported.ErrorMessage);
-        var file = exported.Downloads.ShouldHaveSingleItem();
-        file.Filename.ShouldBe("orders.csv");
-        file.Path.ShouldBeNull();
-        file.NotKept.ShouldNotBeNull().ShouldContain("fit");
-        Directory.EnumerateFileSystemEntries(area.Directory).ShouldBeEmpty();
-    }
-
-    // An address that is a file was a dead end for a browse: the file is kept, and the answer says where.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task ABrowseOfAnAddressThatIsAFile_KeepsTheFile()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-        var (browser, area, _) = await OpenAsync(maxAreaBytes: 1024 * 1024);
-
+        // An address that is a file was a dead end for a browse: the file is kept, and the answer says where.
         var browsed = await browser.NavigateAsync(
             new BrowseRequest(_sessionId, $"{Site}/export") { Caller = JudgmentCaller.None });
-
         browsed.Status.ShouldBe(BrowseStatus.Error);
         browsed.Failure.ShouldBe(BrowseFailure.NotAPage);
-        browsed.Downloads.ShouldHaveSingleItem().Path.ShouldBe("/web/orders.csv");
-        (await File.ReadAllTextAsync(area.Resolve("/web/orders.csv").ShouldNotBeNull())).ShouldBe(Export);
+        browsed.Downloads.ShouldHaveSingleItem().Path.ShouldBe("/web/orders-3.csv");
+        (await File.ReadAllTextAsync(area.Resolve("/web/orders-3.csv").ShouldNotBeNull())).ShouldBe(Export);
+
+        // One there is no room for is told, with why, and nothing of it is left.
+        var full = await browser.ActionAsync(new WebActionRequest(_sessionId, RefOf(snapshot, "Export orders")));
+        full.Status.ShouldBe(WebActionStatus.Success, full.ErrorMessage);
+        var refused = full.Downloads.ShouldHaveSingleItem();
+        refused.Filename.ShouldBe("orders.csv");
+        refused.Path.ShouldBeNull();
+        refused.NotKept.ShouldNotBeNull().ShouldContain("fit");
+        Directory.EnumerateFileSystemEntries(area.Directory).Select(Path.GetFileName)
+            .ShouldBe(["orders.csv", "orders-2.csv", "orders-3.csv"], ignoreOrder: true);
     }
 
     private async Task<(PlaywrightWebBrowser Browser, WebFileArea Area, string Snapshot)> OpenAsync(long maxAreaBytes)
     {
         var areas = new WebFileAreas(_root, maxAreaBytes);
-        _browser = new PlaywrightWebBrowser(browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint!), files: areas);
+        _browser = new PlaywrightWebBrowser(
+            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint!), files: areas, gestureDeadline: CamoufoxBackend.Patience);
         await _browser.RouteOnContextAsync($"{Site}/**", ServeAsync);
         var nav = await _browser.NavigateAsync(new BrowseRequest(_sessionId, $"{Site}/") { Caller = JudgmentCaller.None });
         nav.Status.ShouldBe(BrowseStatus.Success, nav.ErrorMessage);

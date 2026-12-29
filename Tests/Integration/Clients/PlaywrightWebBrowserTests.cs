@@ -9,15 +9,10 @@ namespace Tests.Integration.Clients;
 // A browse session over its life, and sessions browsing at once, on routed pages (HermeticPage): these
 // browsed example.com, Wikipedia and Reddit, which made a bare run lean on third parties for blank
 // pages and read a slow one as the browser failing.
-[Collection(PlaywrightCollections.SharedBrowser)]
-public class PlaywrightWebBrowserTests(PlaywrightWebBrowserFixture fixture) : IAsyncLifetime
+[Collection(PlaywrightCollections.IsolatedSessionsE)]
+public class PlaywrightWebBrowserTests(IsolatedSessionBrowserFixture fixture) : IAsyncLifetime
 {
-    public async Task InitializeAsync()
-    {
-        // Clear cookies between tests to ensure isolation
-        await fixture.ClearContextStateAsync();
-        await HermeticPage.EnsureRouteAsync(fixture.Browser);
-    }
+    public Task InitializeAsync() => HermeticPage.EnsureRouteAsync(fixture.Browser);
 
     public Task DisposeAsync() => Task.CompletedTask;
 
@@ -31,15 +26,9 @@ public class PlaywrightWebBrowserTests(PlaywrightWebBrowserFixture fixture) : IA
     // that is not on the page is stale, so the wait cannot succeed no matter how long it runs; the
     // agent needs to be told to re-snapshot, quickly, rather than after a 15-second silence.
     [SkippableFact]
-    public async Task ActionAsync_WithStaleRef_FailsFastWithRefreshHint()
-    {
-        Skip.IfNot(fixture.IsAvailable, $"Playwright not available: {fixture.InitializationError}");
-
-        var sessionId = NewSessionId();
-        try
+    public Task ActionAsync_WithStaleRef_FailsFastWithRefreshHint() =>
+        HermeticPage.WithMarkupAsync(fixture, "", async (sessionId, _) =>
         {
-            (await BrowseAsync(sessionId, HermeticPage.AnchorUrl)).Status.ShouldBe(BrowseStatus.Success);
-
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var result = await fixture.Browser.ActionAsync(new WebActionRequest(
                 SessionId: sessionId, Ref: "e9999", Action: WebActionType.Click));
@@ -51,12 +40,7 @@ public class PlaywrightWebBrowserTests(PlaywrightWebBrowserFixture fixture) : IA
             // is two seconds, and beside a second suite the call around it took 6.2: a bound of six
             // measured the machine.
             sw.ElapsedMilliseconds.ShouldBeLessThan(PlaywrightWebBrowser.DefaultOperationTimeoutMs);
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
+        });
 
     // A session keeps what it browsed across calls, says where it is, moves on to another site, and
     // once closed is gone.

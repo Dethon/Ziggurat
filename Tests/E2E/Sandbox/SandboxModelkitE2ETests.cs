@@ -258,6 +258,7 @@ public class SandboxModelkitE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
     }
 
     // Makes the .blend, then runs the commands over it, and answers what they printed.
+    // The software driver that draws here is told to compile its shaders quickly, not well (SandboxToolingE2ETests).
     private async Task<string> RunAsync(string blenderScript, string commands)
     {
         Skip.IfNot(fixture.Available, "Docker is not available");
@@ -269,6 +270,7 @@ public class SandboxModelkitE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
             ["path"] = "",
             ["command"] = $"""
                 mkdir -p {InTheContainer} && cd {InTheContainer} || exit 9
+                export GALLIVM_PERF=nopt LP_NUM_THREADS=2
                 cat > make.py <<'MAKE'
                 {blenderScript}
                 MAKE

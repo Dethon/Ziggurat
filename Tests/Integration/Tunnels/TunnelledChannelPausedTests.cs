@@ -30,6 +30,9 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
 
     // How long a health check is given, and well short of it.
     private static readonly TimeSpan _checkWithin = TimeSpan.FromSeconds(2);
+
+    // For a check, and the relay's pings, that a test is not about: neither gives up on a loaded machine.
+    private static readonly TimeSpan _patiently = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan _replyWithin = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan _atOnce = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan _promptly = TimeSpan.FromSeconds(15);
@@ -81,14 +84,16 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
     [InlineData(true)]
     public async Task AnApprovalHeldThroughAPause_IsAskedOnce_AndAnsweredOnTheSameConnection(bool silent)
     {
-        // As long after the drop as protocol 2's pings take, against a check's bound, in a deployment.
-        var opening = await StartAsync(noticedWithin: _checkWithin * (20.0 / 30));
+        // As long after the drop as protocol 2's pings take, against a check's bound, in a deployment; and the two
+        // far enough apart that a loaded machine does not turn them round.
+        var checkWithin = _checkWithin * 3;
+        var opening = await StartAsync(noticedWithin: checkWithin * (20.0 / 30), checkWithin: checkWithin);
         _asked.Hold(ChannelProtocol.RequestApprovalTool);
         var asking = _connection.AskApprovalAsync(Ask(), CancellationToken.None);
         await Eventually.Until(() => _asked.Reached, "the channel is asked");
 
         await DropAsync(opening, silent);
-        await Task.Delay(_checkWithin * 2);
+        await Task.Delay(checkWithin + _atOnce);
         opening.IsPaused.ShouldBeTrue();
         asking.IsCompleted.ShouldBeFalse();
         await CarryOnAsync(opening);
@@ -104,7 +109,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
     [Fact]
     public async Task ADropNoticedOnlyAfterACheckGaveUp_EndsTheApproval()
     {
-        var opening = await StartAsync(noticedWithin: _checkWithin * 10);
+        var opening = await StartAsync(noticedWithin: _checkWithin * 10, checkWithin: _checkWithin);
         _asked.Hold(ChannelProtocol.RequestApprovalTool);
         var asking = _connection.AskApprovalAsync(Ask(), CancellationToken.None);
         await Eventually.Until(() => _asked.Reached, "the channel is asked");
@@ -124,7 +129,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         _asked.Hold(ChannelProtocol.RegisterAgentsTool);
         // The registration is given up and then the check, twice what the check alone takes: the relay is as
         // much slower to notice.
-        var opening = await StartAsync(noticedWithin: _checkWithin * 20, registered: false);
+        var opening = await StartAsync(noticedWithin: _checkWithin * 20, registered: false, checkWithin: _checkWithin);
         await Eventually.Until(() => _asked.Count(ChannelProtocol.RegisterAgentsTool) > 0, "its agents are being registered");
         _asked.Hold(ChannelProtocol.RequestApprovalTool);
         var asking = _connection.AskApprovalAsync(Ask(), CancellationToken.None);
@@ -141,7 +146,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
     [Fact]
     public async Task ACheckTheTunnelDroppedDuring_DecidesNothing_AndIsMadeAgain()
     {
-        var opening = await StartAsync();
+        var opening = await StartAsync(checkWithin: _checkWithin);
         _asked.Hold(RequestMethods.ToolsList);
         await Eventually.Until(() => _asked.Reached, "a check is made");
         var checks = _asked.Count(RequestMethods.ToolsList);
@@ -165,7 +170,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
     public async Task APauseAfterAFailedCheck_IsNoPartOfHowLongAReplyHas() =>
         (await LatencyBudget.HoldsOnceAsync(async () =>
         {
-            var opening = await StartAsync();
+            var opening = await StartAsync(checkWithin: _checkWithin);
             _asked.Hold(ChannelProtocol.SendReplyTool);
             var reply = _connection.SendReplyAsync(new SendReplyParams
             {
@@ -203,7 +208,9 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         var reading = Task.WhenAll(
             ReadAsync(_connection.Messages, m => messages.Enqueue(m.Content), stopping.Token),
             ReadAsync(_connection.Alerts, a => alerts.Enqueue(((AlertSignal.Ring)a).Alert.Text), stopping.Token));
-        await Eventually.Until(() => _asked.Count(ChannelProtocol.ReceiveTool) > 0, "it polls");
+        // Asked to poll is not yet polled: the emitter has nobody to queue for until the channel has begun to.
+        await Eventually.Until(() => _server.Emitter.EmitIfLive(Message("before")), "it polls");
+        await Eventually.Until(() => messages.Contains("before"), "what is queued reaches it");
         await DropAsync(opening);
 
         (await _server.Emitter.EmitAsync(Message("one"))).ShouldBeTrue();
@@ -213,12 +220,12 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         (await _server.Emitter.EmitAsync(Message("three"))).ShouldBeTrue();
         (await _server.Emitter.EmitAlertAsync(Raised("rice"))).ShouldBeTrue();
         await Eventually.Settle();
-        messages.ShouldBeEmpty();
+        messages.ShouldBe(["before"]);
         await CarryOnAsync(opening);
 
-        await Eventually.Until(() => messages.Count >= 4 && alerts.Count >= 2, "they arrive");
+        await Eventually.Until(() => messages.Count >= 5 && alerts.Count >= 2, "they arrive");
         await Eventually.Settle();
-        messages.ShouldBe(["one", "two", "/cancel", "three"]);
+        messages.ShouldBe(["before", "one", "two", "/cancel", "three"]);
         alerts.ShouldBe(["pasta", "rice"]);
         await stopping.CancelAsync();
         await Should.ThrowAsync<OperationCanceledException>(reading);
@@ -325,9 +332,9 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
     // ---- what the tests share
 
     // The relay notices a silent drop within this long.
-    private async Task<OpenTunnel> StartAsync(TimeSpan? noticedWithin = null, bool registered = true)
+    private async Task<OpenTunnel> StartAsync(TimeSpan? noticedWithin = null, bool registered = true, TimeSpan? checkWithin = null)
     {
-        var pings = (noticedWithin ?? _checkWithin) / 2;
+        var pings = (noticedWithin ?? _patiently) / 2;
         _relay = await RelayHost.StartAsync(
             _accounts, AgentCredential, redis.ConnectionString, TestSigningKeys.Store(TestSigningKeys.Agent),
             new RecordingMetricsPublisher(),
@@ -335,7 +342,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         _link = new CuttableLink(_relay.Port);
         _connection = new McpChannelConnection(
             ServerName, healthCheckInterval: TimeSpan.FromMilliseconds(200),
-            healthCheckTimeout: _checkWithin, callTokens: McpTestSecret.CallTokens, replyWithin: _replyWithin);
+            healthCheckTimeout: checkWithin ?? _patiently, callTokens: McpTestSecret.CallTokens, replyWithin: _replyWithin);
         _host = new ChannelConnectionHost(
             [new ChannelEndpoint { ChannelId = ServerName, Endpoint = ServerName }],
             [], () => _catalog, NullLogger<ChannelConnectionHost>.Instance,

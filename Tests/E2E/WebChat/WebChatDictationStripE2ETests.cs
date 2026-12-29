@@ -205,6 +205,7 @@ public sealed class WebChatDictationStripE2ETests(WebChatE2EFixture fixture) : D
                             window.__reachedTheOutput || target instanceof AudioDestinationNode;
                         return connect.call(this, target, ...rest);
                     };
+                    window.__unpatch = () => { AudioNode.prototype.connect = connect; };
                 }
                 """);
 
@@ -275,6 +276,7 @@ public sealed class WebChatDictationStripE2ETests(WebChatE2EFixture fixture) : D
             // transcriber needs is ours, downstream, and the same on every device.
             opened.GetProperty("contextRate").GetDouble()
                 .ShouldBe(opened.GetProperty("deviceRate").GetDouble());
-        }, (1280, 900), spoilsIt: true);
+            await page.EvaluateAsync("() => window.__unpatch()");
+        }, (1280, 900));
     }
 }

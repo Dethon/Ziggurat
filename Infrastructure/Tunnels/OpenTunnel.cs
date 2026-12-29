@@ -120,6 +120,9 @@ public sealed class OpenTunnel : ITunnelOpening, IAsyncDisposable
 
     internal int Outstanding => _mux.Outstanding;
 
+    // Whether what the other end may not have had, sent or not, says this.
+    internal bool Holds(string words) => _mux.Holds(System.Text.Encoding.UTF8.GetBytes(words));
+
     internal long Held => _mux.Held;
 
     // The home household's server of that name: what a request naming no household is for

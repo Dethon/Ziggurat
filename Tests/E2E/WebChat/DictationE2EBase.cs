@@ -64,14 +64,39 @@ public abstract class DictationE2EBase
         }
     }
 
-    // spoilsIt: for a case that leaves the page's microphone unavailable, or patches more than
-    // getUserMedia and the wake lock, which StandingPage puts back.
+    // spoilsIt: for a case that leaves the page's microphone unavailable. One that patches more than
+    // getUserMedia and the wake lock, which StandingPage puts back, puts the rest back itself.
     protected Task OnATouchScreenAsync(Func<IPage, Task> test, (int Width, int Height)? size = null, bool spoilsIt = false) =>
         StandingPage.RunAsync(Fixture, async page =>
         {
             await MicrophoneListeningAsync(page);
             await test(page);
+            if (!spoilsIt && !page.IsClosed)
+            {
+                await SayNothingOfItAsync(page);
+            }
         }, size, hasTouch: true, spoilsIt: spoilsIt);
+
+    // What the composer says of a dictation that came to nothing stands until another begins, and StandingPage
+    // hands on no page that still says it: one is begun, on the browser's own microphone, and thrown away.
+    private static async Task SayNothingOfItAsync(IPage page)
+    {
+        var said = page.Locator(".composer-refusal, .composer-hint");
+        if (await said.CountAsync() == 0)
+        {
+            return;
+        }
+
+        await page.EvaluateAsync("() => { delete navigator.mediaDevices.getUserMedia; }");
+        await PressableMicAsync(page);
+        await page.Locator("[data-testid=dictation-mic]").PressAsync("Enter");
+        await WithTraceAsync(page, () => Assertions.Expect(page.Locator("[data-testid=dictation-stop]"))
+            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 }));
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator("[data-testid=dictation-strip]"))
+            .ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 15_000 });
+        await Assertions.Expect(said).ToHaveCountAsync(0);
+    }
 
     private static async Task MicrophoneListeningAsync(IPage page)
     {

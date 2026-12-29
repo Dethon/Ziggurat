@@ -6,6 +6,7 @@ using McpChannelVoice.Services.Tse;
 using McpChannelVoice.Services.Tts;
 using McpChannelVoice.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using Xunit.Abstractions;
@@ -41,7 +42,9 @@ public class LemonadeQualitySignalsTests(LemonadeFixture fixture, ITestOutputHel
         var tts = new OpenAiTextToSpeech(
             factory,
             new OpenAiTtsConfig { BaseUrl = fixture.BaseUrl },
-            TimeProvider.System,
+            // Stands still: its first word waits for the model to be read off the disk, which is not the silence of
+            // a server that is up.
+            new FakeTimeProvider(),
             NullLogger<OpenAiTextToSpeech>.Instance);
         var chunks = new List<AudioChunk>();
         await foreach (var chunk in tts.SynthesizeAsync("hola, ¿qué hora es?", new SynthesisOptions(), cts.Token))

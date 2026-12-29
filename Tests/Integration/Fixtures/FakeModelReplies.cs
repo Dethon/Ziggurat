@@ -26,8 +26,9 @@ public static partial class FakeModelReplies
     public static readonly string LongReasoning =
         string.Join(" ", Enumerable.Range(1, 40).Select(step => $"Step {step}: weighing what was asked against what is known so far."));
 
-    // Long enough that a test has the time to stop it, short enough that one nothing stops ends.
-    public const int StoryChunks = 300;
+    // Whoever asks for it stops it, and it has to be still going by then: it is written by the clock, and beside a second
+    // suite a page opened again on it took longer to start than the thirty seconds it once was. One nothing stops ends.
+    public const int StoryChunks = 3000;
     public static readonly TimeSpan StoryChunkDelay = TimeSpan.FromMilliseconds(100);
 
     // What a provider says mid-answer, under a 200, when it cannot finish it.

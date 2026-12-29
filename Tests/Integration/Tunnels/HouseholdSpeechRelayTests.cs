@@ -141,7 +141,7 @@ public class HouseholdSpeechRelayTests(RedisFixture redis) : IClassFixture<Redis
         await using var hub = Channel(Hub, HubCredential, VoiceChannels.Web);
 
         (await hub.GetRequiredService<IHouseholdSpeech>().IsAvailableAsync(_household, CancellationToken.None))
-            .ShouldBeFalse();
+            .ShouldBe(false);
         await Should.ThrowAsync<HouseholdSpeechUnavailableException>(() =>
             hub.GetRequiredService<IAudioTranscriber>().TranscribeAsync(Recording(_household), CancellationToken.None));
         await Should.ThrowAsync<HouseholdSpeechUnavailableException>(async () =>
@@ -161,7 +161,7 @@ public class HouseholdSpeechRelayTests(RedisFixture redis) : IClassFixture<Redis
         await using var hub = Channel(Hub, HubCredential, VoiceChannels.Web);
 
         (await hub.GetRequiredService<IHouseholdSpeech>().IsAvailableAsync(_household, CancellationToken.None))
-            .ShouldBeTrue();
+            .ShouldBe(true);
     }
 
     // Somebody acting for no household (a page whose session named none, a Telegram chat nobody
@@ -173,7 +173,7 @@ public class HouseholdSpeechRelayTests(RedisFixture redis) : IClassFixture<Redis
         await using var hub = Channel(Hub, HubCredential, VoiceChannels.Web);
 
         (await hub.GetRequiredService<IHouseholdSpeech>().IsAvailableAsync(null, CancellationToken.None))
-            .ShouldBeFalse();
+            .ShouldBe(false);
         await Should.ThrowAsync<HouseholdSpeechUnavailableException>(() =>
             hub.GetRequiredService<IAudioTranscriber>().TranscribeAsync(Recording(null), CancellationToken.None));
         _whisper.Requests.ShouldBeEmpty();

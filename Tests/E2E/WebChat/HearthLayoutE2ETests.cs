@@ -1,5 +1,5 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
+using Domain.DTOs.Admin;
 using Microsoft.Playwright;
 using Shouldly;
 using Tests.E2E.Fixtures;
@@ -10,9 +10,9 @@ namespace Tests.E2E.WebChat;
 // search row at its fullest inside the rail, and a tooltip inside the phone's screen. The rail's owner is the stack's second household's
 // (PersonElsewhereAsync), since the fullest row needs a sees-all grant, which renews every open page of
 // the household; the tooltip's reader changes nobody and is one of the home's.
-[Collection(WebChatE2ECollections.Page)]
+[Collection(WebChatE2ECollections.HearthTap)]
 [Trait("Category", "E2E")]
-public sealed partial class HearthLayoutE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
+public sealed class HearthLayoutE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
 {
     // The search row holds the search, the household filter of someone who sees every topic and the
     // archive toggle, and keeps them inside the 320 px rail. The model chip shared it once, and an
@@ -25,16 +25,10 @@ public sealed partial class HearthLayoutE2ETests(WebChatE2EFixture fixture) : He
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var name = $"Owner {tag}";
-        var page = await fixture.CreatePageSignedInAsync((await fixture.PersonElsewhereAsync(name, "owner")).Session);
+        var (ownerId, session) = await fixture.PersonElsewhereAsync($"Owner {tag}", "owner");
+        await fixture.EditElsewhereAsync(session, ownerId, new MemberEdit(SeesAll: true));
+        var page = await fixture.CreatePageSignedInAsync(session);
         await page.SetViewportSizeAsync(1280, 800);
-
-        await page.GotoAsync(fixture.DefaultSpaceUrl + "admin/members");
-        await Assertions.Expect(page).ToHaveURLAsync(MembersPage(), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
-        var row = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = name });
-        await row.GetByLabel("Sees all conversations").SetCheckedAsync(true, new LocatorSetCheckedOptions { Timeout = 60_000 });
-        await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save" }).ClickAsync();
-        await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
 
         await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
         await WebChatE2ETests.SelectAgentAsync(page);
@@ -97,66 +91,69 @@ public sealed partial class HearthLayoutE2ETests(WebChatE2EFixture fixture) : He
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), hasTouch: true, isMobile: true);
-        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
-        await WebChatE2ETests.SelectAgentAsync(page);
-        await TapHearthHandleAsync(page);
-        await TapHearthHandleAsync(page);
-        await Assertions.Expect(page.Locator(".hearth.detent-full"))
-            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-        await Assertions.Expect(page.Locator(".hearth-archive-toggle")).ToBeVisibleAsync();
+        await StandingPage.RunAsync(fixture, async page =>
+        {
+            await TapHearthHandleAsync(page);
+            await TapHearthHandleAsync(page);
+            await Assertions.Expect(page.Locator(".hearth.detent-full"))
+                .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+            await Assertions.Expect(page.Locator(".hearth-archive-toggle")).ToBeVisibleAsync();
 
-        await page.EvaluateAsync(
-            """
-            () => {
-                const tip = document.getElementById('tooltip');
-                window.__tooltipShown = null;
-                window.__entered = [];
-                document.addEventListener('mouseenter', e => window.__entered.push(e.target.className ?? e.target.nodeName), true);
-                new MutationObserver(() => {
-                    if (tip.classList.contains('visible')) {
-                        const r = tip.getBoundingClientRect();
-                        window.__tooltipShown = { left: r.left, right: r.right, top: r.top, bottom: r.bottom,
-                                                  width: window.innerWidth, height: window.innerHeight };
-                    }
-                }).observe(tip, { attributes: true, attributeFilter: ['class'] });
+            // The toggle's own: the sheet slides under the pointer the last tap left, and what comes to lie there may
+            // be named by a tooltip too.
+            await page.EvaluateAsync(
+                """
+                () => {
+                    const tip = document.getElementById('tooltip');
+                    const named = document.querySelector('.hearth-archive-toggle').dataset.tooltip;
+                    window.__tooltipShown = null;
+                    window.__entered = [];
+                    document.addEventListener('mouseenter', e => window.__entered.push(e.target.className ?? e.target.nodeName), true);
+                    new MutationObserver(() => {
+                        if (tip.classList.contains('visible') && tip.textContent === named) {
+                            const r = tip.getBoundingClientRect();
+                            window.__tooltipShown = { left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+                                                      width: window.innerWidth, height: window.innerHeight };
+                        }
+                    }).observe(tip, { attributes: true, attributeFilter: ['class'] });
+                }
+                """);
+            // The detent's class lands as the sheet starts sliding, so the toggle is measured once it holds still.
+            var box = (await page.EvaluateAsync<JsonElement>(
+                """
+                () => new Promise(done => {
+                    let last = null, still = 0;
+                    const look = () => {
+                        const r = document.querySelector('.hearth-archive-toggle').getBoundingClientRect();
+                        still = last && last.x === r.x && last.y === r.y ? still + 1 : 0;
+                        last = r;
+                        if (still >= 5) done({ x: r.x, y: r.y, width: r.width, height: r.height });
+                        else requestAnimationFrame(look);
+                    };
+                    requestAnimationFrame(look);
+                })
+                """));
+            var (x, y) = ((float)(box.GetProperty("x").GetDouble() + box.GetProperty("width").GetDouble() - 2),
+                (float)(box.GetProperty("y").GetDouble() + box.GetProperty("height").GetDouble() / 2));
+            var toggleTop = box.GetProperty("y").GetDouble();
+            await page.Mouse.MoveAsync(x, y);
+            try
+            {
+                await page.WaitForFunctionAsync("() => window.__tooltipShown !== null");
             }
-            """);
-        // The detent's class lands as the sheet starts sliding, so the toggle is measured once it holds still.
-        var box = (await page.EvaluateAsync<JsonElement>(
-            """
-            () => new Promise(done => {
-                let last = null, still = 0;
-                const look = () => {
-                    const r = document.querySelector('.hearth-archive-toggle').getBoundingClientRect();
-                    still = last && last.x === r.x && last.y === r.y ? still + 1 : 0;
-                    last = r;
-                    if (still >= 5) done({ x: r.x, y: r.y, width: r.width, height: r.height });
-                    else requestAnimationFrame(look);
-                };
-                requestAnimationFrame(look);
-            })
-            """));
-        var (x, y) = ((float)(box.GetProperty("x").GetDouble() + box.GetProperty("width").GetDouble() - 2),
-            (float)(box.GetProperty("y").GetDouble() + box.GetProperty("height").GetDouble() / 2));
-        var toggleTop = box.GetProperty("y").GetDouble();
-        await page.Mouse.MoveAsync(x, y);
-        try
-        {
-            await page.WaitForFunctionAsync("() => window.__tooltipShown !== null");
-        }
-        catch (TimeoutException)
-        {
-            var seen = await page.EvaluateAsync<string>(
-                $"() => JSON.stringify({{ entered: window.__entered, under: document.elementFromPoint({x.ToString(System.Globalization.CultureInfo.InvariantCulture)}, {y.ToString(System.Globalization.CultureInfo.InvariantCulture)})?.className, tip: document.getElementById('tooltip')?.className }})");
-            throw new TimeoutException($"No tooltip was shown over the archive toggle; the page saw {seen}");
-        }
+            catch (TimeoutException)
+            {
+                var seen = await page.EvaluateAsync<string>(
+                    $"() => JSON.stringify({{ entered: window.__entered, under: document.elementFromPoint({x.ToString(System.Globalization.CultureInfo.InvariantCulture)}, {y.ToString(System.Globalization.CultureInfo.InvariantCulture)})?.className, tip: document.getElementById('tooltip')?.className }})");
+                throw new TimeoutException($"No tooltip was shown over the archive toggle; the page saw {seen}");
+            }
 
-        var shown = await page.EvaluateAsync<JsonElement>("() => window.__tooltipShown");
-        double of(string side) => shown.GetProperty(side).GetDouble();
-        of("left").ShouldBeGreaterThanOrEqualTo(0, $"the tooltip starts at {of("left")}");
-        of("right").ShouldBeLessThanOrEqualTo(of("width"), $"the tooltip ends at {of("right")} on a screen {of("width")} wide");
-        of("bottom").ShouldBeLessThanOrEqualTo(toggleTop, $"the tooltip ends at {of("bottom")}, below the top of the toggle it names at {toggleTop}");
+            var shown = await page.EvaluateAsync<JsonElement>("() => window.__tooltipShown");
+            double of(string side) => shown.GetProperty(side).GetDouble();
+            of("left").ShouldBeGreaterThanOrEqualTo(0, $"the tooltip starts at {of("left")}");
+            of("right").ShouldBeLessThanOrEqualTo(of("width"), $"the tooltip ends at {of("right")} on a screen {of("width")} wide");
+            of("bottom").ShouldBeLessThanOrEqualTo(toggleTop, $"the tooltip ends at {of("bottom")}, below the top of the toggle it names at {toggleTop}");
+        }, isMobile: true);
     }
 
     private static async Task<(double Left, double Right)> BoxOfAsync(IPage page, string selector)
@@ -164,7 +161,4 @@ public sealed partial class HearthLayoutE2ETests(WebChatE2EFixture fixture) : He
         var box = (await page.Locator(selector).First.BoundingBoxAsync())!;
         return (box.X, box.X + box.Width);
     }
-
-    [GeneratedRegex("/admin/members$")]
-    private static partial Regex MembersPage();
 }

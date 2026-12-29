@@ -44,7 +44,8 @@ internal static class SteppedSite
         var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var visits = new ConcurrentDictionary<string, int>();
         await using var browser = new PlaywrightWebBrowser(
-            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint!), gestureNavigationDeadline: patience);
+            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint!), gestureNavigationDeadline: patience,
+            gestureDeadline: CamoufoxBackend.Patience, gestureGrace: CamoufoxBackend.Patience);
         await browser.RouteOnContextAsync($"{site}/**", async route =>
         {
             var path = new Uri(route.Request.Url).AbsolutePath;

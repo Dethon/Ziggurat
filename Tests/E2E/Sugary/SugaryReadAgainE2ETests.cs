@@ -11,18 +11,27 @@ using Tests.E2E.Fixtures;
 namespace Tests.E2E.Sugary;
 
 // What a phone shows of her log is read again when it may be old, or was never read. No model is asked.
-[Collection(WebChatE2ECollections.Sugary)]
+[Collection(WebChatE2ECollections.Dictation)]
 [Trait("Category", "E2E")]
 public class SugaryReadAgainE2ETests(WebChatE2EFixture fixture)
 {
-    // Left open overnight, the Log showed yesterday's: a meal deleted on the other phone, none of those noted there.
     [SkippableFact]
-    public async Task ALogLeftOpen_IsReadAgain_WhenThePhoneComesBackToIt()
+    public async Task WhatIsOldOrWasNeverRead_IsReadAgain()
     {
         Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
 
+        await SideBySide.RunAsync(
+            ALogLeftOpen_IsReadAgain_WhenThePhoneComesBackToIt,
+            AnAppThatOpenedWithNoAnswer_AsksAgain_AndIsThenAsItWouldHaveOpened,
+            ATabTheProfileTakesAwayOnceItIsRead_GivesWayToTheFirstOne,
+            APeriodThatCouldNotBeRead_ShowsNoOtherPeriodsFigures);
+    }
+
+    // Left open overnight, the Log showed yesterday's: a meal deleted on the other phone, none of those noted there.
+    private async Task ALogLeftOpen_IsReadAgain_WhenThePhoneComesBackToIt()
+    {
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var eva = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var eva = fixture.AccountFor(fixture.NextUserIndex());
         using var api = ApiOf(eva);
         var deleted = await MealAsync(api, $"soup {tag}");
         await using var phone = await PhoneAsync(eva);
@@ -40,13 +49,10 @@ public class SugaryReadAgainE2ETests(WebChatE2EFixture fixture)
 
     // Without a signal for the second the app opened in, there were no estimates until it was opened again, what she had
     // begun of a meal was not there, and her profile read as never filled in.
-    [SkippableFact]
-    public async Task AnAppThatOpenedWithNoAnswer_AsksAgain_AndIsThenAsItWouldHaveOpened()
+    private async Task AnAppThatOpenedWithNoAnswer_AsksAgain_AndIsThenAsItWouldHaveOpened()
     {
-        Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
-
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var eva = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var eva = fixture.AccountFor(fixture.NextUserIndex());
         await using var phone = await PhoneAsync(eva);
         var page = await phone.NewPageAsync();
         await page.GotoAsync(fixture.SugaryUrl);
@@ -71,12 +77,9 @@ public class SugaryReadAgainE2ETests(WebChatE2EFixture fixture)
     }
 
     // The tab she was on is one the profile, once read, does not show: a man's has no Cycle, and the page was left blank.
-    [SkippableFact]
-    public async Task ATabTheProfileTakesAwayOnceItIsRead_GivesWayToTheFirstOne()
+    private async Task ATabTheProfileTakesAwayOnceItIsRead_GivesWayToTheFirstOne()
     {
-        Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
-
-        var dani = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var dani = fixture.AccountFor(fixture.NextUserIndex());
         await using var phone = await PhoneAsync(dani);
         var page = await phone.NewPageAsync();
         var away = true;
@@ -93,12 +96,9 @@ public class SugaryReadAgainE2ETests(WebChatE2EFixture fixture)
     }
 
     // A period that could not be read left the last one's curve and figures under its name.
-    [SkippableFact]
-    public async Task APeriodThatCouldNotBeRead_ShowsNoOtherPeriodsFigures()
+    private async Task APeriodThatCouldNotBeRead_ShowsNoOtherPeriodsFigures()
     {
-        Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
-
-        var eva = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var eva = fixture.AccountFor(fixture.NextUserIndex());
         await using var phone = await PhoneAsync(eva);
         var page = await phone.NewPageAsync();
         await page.RouteAsync("**/api/glucose/**", route => route.Request.Url switch
@@ -166,7 +166,7 @@ public class SugaryReadAgainE2ETests(WebChatE2EFixture fixture)
     }
 
     private async Task<IBrowserContext> PhoneAsync(Account person) =>
-        await (await fixture.CreatePageAsync()).Context.Browser!.NewContextAsync(new BrowserNewContextOptions
+        await fixture.Browser.NewContextAsync(new BrowserNewContextOptions
         {
             ViewportSize = new ViewportSize { Width = 390, Height = 844 },
             ServiceWorkers = ServiceWorkerPolicy.Block,

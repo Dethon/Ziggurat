@@ -11,7 +11,7 @@ namespace Tests.E2E.WebChat;
 // Its people are the stack's second household's (PersonElsewhereAsync): a grant has every open page of
 // the household renew its connection, which in the home caught other collections mid-way. That
 // household runs the home's agents on a key of its own; its owner goes to the members page directly.
-[Collection(WebChatE2ECollections.Sharing)]
+[Collection(WebChatE2ECollections.Flick)]
 [Trait("Category", "E2E")]
 public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
 {

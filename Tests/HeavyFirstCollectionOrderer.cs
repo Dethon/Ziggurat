@@ -17,8 +17,7 @@ namespace Tests;
 public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
 {
     // Longest first. Everything else keeps discovery order, which is what xUnit would have done with all of
-    // them, but for the unit tests, which come last: nine thousand quick cases fill whatever threads the long
-    // classes let go, and an integration class of five seconds offered its thread behind them ended the run.
+    // them, with the unit classes among the integration ones (OrderTestCollections).
     private static readonly string[] _bootsSomething =
     [
         // The canary waits on a real provider: its time costs the machine nothing, so it is offered
@@ -48,11 +47,23 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         // What boots nothing, eight to fourteen seconds a class: everything above waits ten seconds for its
         // containers and holds its thread meanwhile, so with chains alone in front two thirds of the machine
         // stood idle until they were up.
+        // The first of them mostly wait, ten to twenty seconds each, for calls to be given up and dials to run
+        // out: offered a thread at seventy seconds they only made the run's end longer.
+        "TunnelWithdrawnTests",
+        "McpChannelConnectionRunTests",
+        "ThreadSessionDialPolicyTests",
+        "BashRunnerTests",
+        "McpClientManagerDialTests",
+        "ChannelReceiveContractTests",
         "MultiAgentFactoryHouseholdTests",
         "ChatHubQueueTests",
         "PasskeyCeremoniesTests",
         "SugaryGlucosePollerTests",
         "ChatGptPlanTests",
+        // Two unit classes that wait out real time, ten seconds each: behind the integration classes they
+        // began at ninety-three seconds and the run ended on them.
+        "ChatGptPlanBillingTests",
+        "InsistentAnnouncementControllerTests",
         "KeysAdminTests",
         "McpSugaryServerTests",
         "SugaryGlucoseWatchEngineTests",
@@ -72,17 +83,15 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "EvalAppsTests",
         // The shorter half of the WebChat lanes, which end half a minute before the run however late they begin
         // here: in front they only waited for the stack beside the longer ones.
+        "WebChatE2E.Flick",
+        "WebChatE2E.Rewrites",
         "WebChatE2E.Sharing",
-        "WebChatE2E.AdminPages",
-        "WebChatE2E.HearthTap",
         "WebChatE2E.SignIn",
         "WebChatE2E.DictationComposer",
         "WebChatE2E.People",
         "WebChatE2E.Members",
         "WebChatE2E.Queue",
         "WebChatE2E.Chat",
-        "WebChatE2E.Rewrites",
-        "WebChatE2E.Flick",
         "WebChatE2E.AppSpaces",
         // Small image builds, one after another.
         "Images.CheckoutImagesTests",
@@ -123,8 +132,6 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         // of some forty seconds under the full run.
         "TunnelPausedTests",
         "TunnelPausedStepsTests",
-        // Calls given up while a tunnel is down, each with a server, a machine or a sandbox's port of its own.
-        "TunnelWithdrawnTests",
         "Lemonade",
         // An ffmpeg run a case and stills besides: fifteen seconds under the full run, and left unnamed it
         // began at eighty-five and ended two seconds after everything else had.
@@ -135,28 +142,37 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "HouseholdConfigurationTests",
         "HouseholdSpacesAdminTests",
         "AppWritesApiTests",
-        "McpChannelConnectionRunTests",
-        "ThreadSessionDialPolicyTests",
         "ReadAheadTests",
         "SugaryEstimateApiTests",
         "HouseholdMembersAdminTests",
         "SugaryAppAccessTests",
         "HouseholdAgentsAdminTests",
         "AppsViewerSettingsCheckTests",
-        "ChannelReceiveContractTests",
         "TunnelResumeTests",
         "SugaryDoseApiTests",
         "WebLoginHandoffTests",
-        "BashRunnerTests",
         "HandoffViewTests",
-        // Each waits on Docker, for a container of the pool's or of its own, or waits a dial out.
+        // Each waits on Docker, for a container of the pool's or of its own.
         "RedisSharingTests",
         "HostMountDirectoryAsRootTests",
-        "McpClientManagerDialTests",
         "TunnelCredentialsTests",
         "AppReadsApiTests",
         "AppsServingTests",
         "TunnelFlowTests",
+        // Three to nine seconds each.
+        "AccountsAwayTests",
+        "ChatGptPlanSocketTests",
+        "ReplyThroughAReconnectTests",
+        "ServiceWorkerInstallTests",
+        "McpWebSearchHouseholdKeyTests",
+        "AppPageCallsTests",
+        "SugaryWidgetApiTests",
+        "CallHouseholdTests",
+        "McpAppsServerTests",
+        "SugaryProfileApiTests",
+        "AppsPublishingTests",
+        "FfmpegAudioReaderTests",
+        "HouseholdSpeechRelayTests",
         // The last class in discovery order, three seconds behind a container of its own: unnamed it
         // began once everything else had ended, and the run waited for it alone.
         "McpLibraryServerTests",
@@ -167,7 +183,11 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
     [
         "ChatHubSignedInTests",
         "WakeArbiterTests",
-        "InsistentAnnouncementControllerTests",
+        "OpenRouterChatClientSilentHostTests",
+        "AlertRelayTests",
+        "LemonadeAnswerWaitTests",
+        "OpenRouterChatClientCompactionTests",
+        "TurnSenderTests",
         "RequestApprovalToolTests",
         "FollowedReplyTests",
         "SatelliteConnectionTests",
@@ -187,8 +207,28 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "ReturnedMessagesTests",
     ];
 
-    public IEnumerable<ITestCollection> OrderTestCollections(IEnumerable<ITestCollection> testCollections) =>
-        testCollections.OrderBy(c => Rank(c.DisplayName));
+    // The unit classes mostly wait on each other: all 48 threads of them use two fifths of the machine, and
+    // offered theirs last they left the run's end half idle. They are dealt out evenly among the integration
+    // classes the list above does not name.
+    public IEnumerable<ITestCollection> OrderTestCollections(IEnumerable<ITestCollection> testCollections)
+    {
+        var byRank = testCollections.ToLookup(c => Rank(c.DisplayName));
+        var named = Enumerable.Range(0, _bootsSomething.Length).SelectMany(rank => byRank[rank]);
+        var others = byRank[Others].ToList();
+        var units = byRank[Units].ToList();
+        return
+        [
+            .. named, .. byRank[Waits],
+            .. Spread(others).Concat(Spread(units)).OrderBy(placed => placed.At).Select(placed => placed.Collection)
+        ];
+    }
+
+    private static IEnumerable<(ITestCollection Collection, double At)> Spread(List<ITestCollection> collections) =>
+        collections.Select((collection, i) => (collection, (i + 0.5) / collections.Count));
+
+    private static int Others => _bootsSomething.Length;
+    private static int Waits => _bootsSomething.Length + 1;
+    private static int Units => _bootsSomething.Length + 2;
 
     private static int Rank(string displayName)
     {
@@ -196,8 +236,8 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         var name = _bootsSomething.Where(part => displayName.Contains(part, StringComparison.Ordinal)).MaxBy(part => part.Length);
         var index = Array.IndexOf(_bootsSomething, name);
         return index >= 0 ? index
-            : !displayName.Contains("Tests.Unit.", StringComparison.Ordinal) ? _bootsSomething.Length
-            : _waits.Any(wait => displayName.EndsWith(wait, StringComparison.Ordinal)) ? _bootsSomething.Length + 1
-            : _bootsSomething.Length + 2;
+            : !displayName.Contains("Tests.Unit.", StringComparison.Ordinal) ? Others
+            : _waits.Any(wait => displayName.EndsWith(wait, StringComparison.Ordinal)) ? Waits
+            : Units;
     }
 }

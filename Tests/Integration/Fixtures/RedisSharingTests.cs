@@ -55,7 +55,7 @@ public class RedisSharingTests
         await fixture.Connection.GetDatabase().StringSetAsync(key, "value");
         await fixture.DisposeAsync();
 
-        await using var probe = await ConnectionMultiplexer.ConnectAsync($"{connectionString},abortConnect=false");
+        await using var probe = await ConnectionMultiplexer.ConnectAsync(connectionString);
         (await probe.GetDatabase().StringGetAsync(key)).HasValue.ShouldBeFalse();
     }
 
@@ -124,7 +124,7 @@ public class RedisSharingTests
             var clock = Stopwatch.StartNew();
 
             await using var connection = await ConnectionMultiplexer.ConnectAsync(
-                $"{fixture.ConnectionString.Replace(fixture.Endpoint, link.Endpoint)},abortConnect=false");
+                fixture.ConnectionString.Replace(fixture.Endpoint, link.Endpoint));
             await connection.GetDatabase().PingAsync();
 
             clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(15));

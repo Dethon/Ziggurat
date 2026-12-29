@@ -28,6 +28,10 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
 
     private static readonly IReadOnlyList<Call> _calls = Calls(new AppsSettings { AppsDomain = AppsServer.AppsDomain });
 
+    // Every call asks the accounts service who the viewer is. Less than nothing: this machine's clock steps back by a
+    // second or two now and then, and an assertion kept for no time at all was young again.
+    private static readonly TimeSpan _notKept = -TimeSpan.FromHours(1);
+
     // Those a page may make only so often: the rest are not counted.
     private static readonly IReadOnlyList<string> _counted =
     [
@@ -167,7 +171,7 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
     [Fact]
     public async Task WhileWhoIsAskingCannotBeChecked_ACallIsToldSo_WhetherOrNotTheAppIsThere()
     {
-        await using var server = await ServerAsync(s => s with { Sessions = s.Sessions with { AssertionKept = TimeSpan.Zero } });
+        await using var server = await ServerAsync(s => s with { Sessions = s.Sessions with { AssertionKept = _notKept } });
         var host = server.Published("freezer", await FreezerAsync(server));
         SignIns.Down = true;
 
@@ -208,7 +212,7 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
     [Fact]
     public async Task ACallsAnswer_IsKeptByNobody_AndIsNoPage()
     {
-        await using var server = await ServerAsync(s => s with { Sessions = s.Sessions with { AssertionKept = TimeSpan.Zero } });
+        await using var server = await ServerAsync(s => s with { Sessions = s.Sessions with { AssertionKept = _notKept } });
         var id = await FreezerAsync(server);
         var (host, preview) = (server.Published("freezer", id), server.Preview("freezer", id));
         async Task guardedAsync(Call call, Task<HttpResponseMessage> sent, string because)

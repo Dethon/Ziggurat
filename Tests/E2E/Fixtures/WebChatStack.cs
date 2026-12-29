@@ -64,16 +64,16 @@ internal sealed partial class WebChatStack
         Slug = "kilo", Name = "Kilo Kitchen", AccentColor = "#2a9d8f", DefaultAgent = "vision-agent", Order = 99
     };
 
-    // A block is sized past the number of tests in its collection so no user is handed out twice: a
-    // page opening as a user with topics can be handed a pending approval's full-viewport modal. Raise
-    // these when a collection grows past its block rather than letting the counter wrap.
+    // A block is sized past the number of tests in its collection, since no user is handed out twice: a
+    // page opening as a user with topics can be handed a pending approval's full-viewport modal. A
+    // collection that asks for more fails, and says to raise this.
     public const int UsersPerCollection = 24;
     public const int CollectionSlices = 25;
 
     public string WebChatUrl { get; private set; } = "";
 
     // Straight from the Sugary server, not through Caddy, so a test sends the session check's headers
-    // for the account it acts as (AccountForAsync) as the proxy would.
+    // for the account it acts as (AccountFor) as the proxy would.
     public string SugaryUrl { get; private set; } = "";
 
     public string SugaryMcpEndpoint { get; private set; } = "";
@@ -108,7 +108,7 @@ internal sealed partial class WebChatStack
     private readonly ConcurrentDictionary<(bool Elsewhere, Role Role), ConcurrentQueue<Seeded>> _pool = new();
     private Seeded? _probe;
 
-    private readonly ConcurrentDictionary<int, Lazy<Task<Seeded>>> _sessions = new();
+    private readonly List<Seeded> _users = [];
 
     // One command at a time, as they write one SQLite file.
     private readonly SemaphoreSlim _seeding = new(1, 1);

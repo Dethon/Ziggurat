@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Shouldly;
@@ -9,8 +10,8 @@ using static Tests.E2E.WebChat.WebChatE2ETests;
 namespace Tests.E2E.WebChat;
 
 // What a reply did before its answer is one foldable group above the answer, never bubbles: each tool
-// call with its arguments and its answer. Read back after a reload, from the kept turn, the group is
-// what streamed.
+// call with its arguments and its answer. Read again from the kept turn, by the person's other device,
+// the group is what streamed.
 [Collection(WebChatE2ECollections.Approvals)]
 [Trait("Category", "E2E")]
 public class TurnActivityE2ETests(WebChatE2EFixture fixture)
@@ -18,7 +19,7 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
     // A group is as wide as the screen says, never as its words: what it previews changes with every
     // chunk, and the group neither follows it nor jumps when the reply ends or the group is opened.
     [SkippableFact]
-    public async Task AToolTurn_IsOneGroupAboveItsAnswer_AsWideAsTheScreenSays_AndAReloadDrawsTheSameGroup()
+    public async Task AToolTurn_IsOneGroupAboveItsAnswer_AsWideAsTheScreenSays_AndReadAgainIsTheSameGroup()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
@@ -50,12 +51,8 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(row.Locator(".topic-preview"))
                 .ToHaveTextAsync(new Regex("Done"), new LocatorAssertionsToHaveTextOptions { Timeout = 60_000 });
 
-            await WebChatE2ETests.ReloadWebChatAsync(page);
-            await DismissApprovalOverlayAsync(page);
-            await OpenTopicPastTheOverlayAsync(page, topic);
-            await UserMessage(page, topic).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-
-            (await OpenedGroupAsync(page)).ShouldBe(streamed);
+            var other = await StandingPage.OnTheirOtherDeviceAsync(fixture, page, topic);
+            (await OpenedGroupAsync(other)).ShouldBe(streamed);
 
             await page.SetViewportSizeAsync(800, 900);
             var tablet = await ShareOfColumnAsync(page);
@@ -94,10 +91,10 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
     }
 
     // An error the reply goes on past ends nothing: it is a step of the reply's one group, where a bubble of
-    // its own broke the group in two, and a page loaded again draws it where it was, while the reply is at
-    // work and once it is kept.
+    // its own broke the group in two, and it is drawn where it was by a page loaded again while the reply is at
+    // work, and by one that reads the kept reply.
     [SkippableFact]
-    public async Task AnErrorTheReplyGoesOnPast_IsAStepOfItsGroup_AlsoAfterAReload()
+    public async Task AnErrorTheReplyGoesOnPast_IsAStepOfItsGroup_AlsoAfterAReload_AndReadAgain()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var topic = $"Overloaded {Guid.NewGuid().ToString("N")[..4]}";
@@ -106,26 +103,22 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
         {
             await HoldOnAnApprovalAsync(page, $"{topic}: {ToolDemand}. Your answer fails after the call.");
             await RunningAsync(page);
-            await StepsAreAsync(page, topic, "running", reload: false);
-            await StepsAreAsync(page, topic, "running", reload: true);
+            await StepsAreAsync(page, "running");
+            await WebChatE2ETests.ReloadWebChatAsync(page);
+            await OpenTopicPastTheOverlayAsync(page, topic);
+            await StepsAreAsync(page, "running");
 
             await page.Locator(".btn-approve").ClickAsync();
             await IdleAsync(page);
-            await StepsAreAsync(page, topic, "done", reload: false);
+            await StepsAreAsync(page, "done");
             (await Conversation(page)).Last().ShouldStartWith("assistant: Done");
-            await StepsAreAsync(page, topic, "done", reload: true);
+            await StepsAreAsync(await StandingPage.OnTheirOtherDeviceAsync(fixture, page, topic), "done");
         });
     }
 
     // The conversation's one group holds the call and, after it, the error; nothing else tells of it.
-    private static async Task StepsAreAsync(IPage page, string topic, string call, bool reload)
+    private static async Task StepsAreAsync(IPage page, string call)
     {
-        if (reload)
-        {
-            await WebChatE2ETests.ReloadWebChatAsync(page);
-            await OpenTopicPastTheOverlayAsync(page, topic);
-        }
-
         var group = page.Locator("#app .turn-activity");
         await Assertions.Expect(group).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
         if (await group.GetAttributeAsync("class") is { } drawn && !drawn.Split(' ').Contains("open"))
@@ -141,9 +134,9 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
     }
 
     // A call that runs a worker is out for as long as the worker works: what the worker does is drawn
-    // inside that call as it does it, and a reload, which reads the worker's kept run, draws the same.
+    // inside that call as it does it, and a page that reads the worker's kept run draws the same.
     [SkippableFact]
-    public async Task ACallThatRunsAWorker_ShowsWhatTheWorkerDoes_AsItDoesIt_AndAReloadDrawsTheSame()
+    public async Task ACallThatRunsAWorker_ShowsWhatTheWorkerDoes_AsItDoesIt_AndTheSameReadAgain()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
@@ -171,12 +164,8 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
             streamed.ShouldContain(step => step.StartsWith("tool done") && step.Contains("glob"));
             streamed.Count(step => step.StartsWith("reasoning")).ShouldBeGreaterThan(0);
 
-            await WebChatE2ETests.ReloadWebChatAsync(page);
-            await DismissApprovalOverlayAsync(page);
-            await OpenTopicPastTheOverlayAsync(page, topic);
-            await UserMessage(page, topic).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-
-            (await WorkerStepsAsync(await OpenedWorkerCallAsync(page.Locator(".turn-activity").Last))).ShouldBe(streamed);
+            var other = await StandingPage.OnTheirOtherDeviceAsync(fixture, page, topic);
+            (await WorkerStepsAsync(await OpenedWorkerCallAsync(other.Locator(".turn-activity").Last))).ShouldBe(streamed);
         }, (1280, 900));
     }
 
@@ -270,14 +259,14 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
         }
     }
 
-    private async Task<(IPage Page, List<IWebSocketRoute> HubSockets)> PageWithCuttableHubAsync()
+    private async Task<(IPage Page, ConcurrentQueue<IWebSocketRoute> HubSockets)> PageWithCuttableHubAsync()
     {
         var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        var hubSockets = new List<IWebSocketRoute>();
+        var hubSockets = new ConcurrentQueue<IWebSocketRoute>();
         await page.RouteWebSocketAsync(new Regex("/hubs/chat"), socket =>
         {
             socket.ConnectToServer();
-            hubSockets.Add(socket);
+            hubSockets.Enqueue(socket);
         });
         await GotoWebChatAsync(page, fixture.WebChatUrl);
         await SelectAgentAsync(page);
@@ -286,7 +275,7 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
 
     // Watches what the page draws from before the cut, cuts the hub's socket, and waits for the page to be
     // live on one of its own making.
-    private static async Task CutAndComeBackAsync(IPage page, List<IWebSocketRoute> hubSockets)
+    private static async Task CutAndComeBackAsync(IPage page, ConcurrentQueue<IWebSocketRoute> hubSockets)
     {
         await page.EvaluateAsync(
             """
@@ -309,7 +298,7 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
             """);
 
         var open = hubSockets.Count;
-        await hubSockets[^1].CloseAsync(new WebSocketRouteCloseOptions { Code = 1011, Reason = "cut" });
+        await CutAsync(hubSockets);
         await Eventually.Until(() => hubSockets.Count > open, "the page opens a connection in place of the cut one");
         await Assertions.Expect(page.Locator(".header .connection-status[data-connection=connected]"))
             .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });

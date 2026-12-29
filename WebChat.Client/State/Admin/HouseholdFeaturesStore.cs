@@ -47,7 +47,7 @@ public sealed class HouseholdFeaturesStore : IDisposable
 
     private static HouseholdFeaturesState Reduce(HouseholdFeaturesState state, IAction action) => action switch
     {
-        LoadHouseholdFeatures => state with { Notice = null },
+        LoadHouseholdFeatures => state with { Features = null, Notice = null },
         HouseholdFeaturesLoaded a => state with { Features = a.Features },
         SaveHouseholdFeatures => state with { Saving = true, Notice = null },
         HouseholdFeaturesSaved a => state with

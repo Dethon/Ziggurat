@@ -103,7 +103,7 @@ public class PageAsShownTests(IsolatedSessionBrowserFixture fixture)
     [SkippableFact]
     public async Task APage_IsReadAsItIsShown_AndWhatItHidesIsMarked_AndNothingIsWrittenOnIt()
     {
-        await WithPageAsync("https://as-shown.test", Page(), async (sessionId, read) =>
+        await WithPageAsync("https://as-shown.test/", Page(), async (sessionId, read) =>
         {
             read.Content.ShouldNotBeNull().Split("\n\n---\n\n").ShouldBe(_shown.Select(shown => shown.Read));
 
@@ -112,10 +112,13 @@ public class PageAsShownTests(IsolatedSessionBrowserFixture fixture)
         });
     }
 
+    private const string ComponentUrl = "https://as-shown-component.test/#shelf";
+
     private const string Component =
         """
         <!doctype html><html><body>
         <t-shelf><a href="/more">All of them</a></t-shelf>
+        <t-post><h2>Jacket</h2><p data-ziggurat-named>A warm one</p></t-post><select><option data-ziggurat-named>Small</option></select>
         <iframe title="Out of sight" src="https://widget.test/" width="300" height="200" style="display:none"></iframe>
         <script>
           customElements.define('t-shelf', class extends HTMLElement {
@@ -129,6 +132,11 @@ public class PageAsShownTests(IsolatedSessionBrowserFixture fixture)
               root.querySelector('img').src = canvas.toDataURL();
             }
           });
+          customElements.define('t-post', class extends HTMLElement {
+            connectedCallback() {
+              this.attachShadow({ mode: 'open' }).innerHTML = '<article><slot></slot><b>New in</b></article>';
+            }
+          });
           // As a script builds it: written out and parsed again, the paragraph ends where the block begins.
           const paragraph = document.createElement('p');
           paragraph.hidden = true;
@@ -138,12 +146,25 @@ public class PageAsShownTests(IsolatedSessionBrowserFixture fixture)
         </body></html>
         """;
 
-    // A component's pictures and frames are the page's as its words are, and a selector finds what is in one.
+    // A selector is written from the page, where a component's children are its own, wherever it draws them; one that
+    // names them where they are drawn is true of what is read alone.
+    private static readonly IReadOnlyList<(string Selector, string Read)> _selected =
+    [
+        (".shelf", "- Coat"),
+        ("t-post > h2", "## Jacket"),
+        ("t-post > h2, article > b", "## Jacket\n\n---\n\n**New in**"),
+        ("t-post > h2, option", "## Jacket\n\n---\n\nSmall"),
+        ("article h2", "## Jacket")
+    ];
+
+    // A component's pictures and frames are the page's as its words are, and a selector finds what is in one. Browsed
+    // at a place in the page, so that each selector's browse is a move within it. Last, what a script adds: it nests
+    // its elements as deep as it likes, past where the browser's own parser stops.
     [Trait("Category", "External")]
     [SkippableFact]
-    public async Task WhatAComponentDraws_IsListedAndFound_AsWhatIsWrittenOnThePageItselfIs()
+    public async Task WhatAComponentDraws_IsListedAndFound_AsWhatIsWrittenOnThePageItselfIs_HoweverDeepAScriptNestsIt()
     {
-        await WithPageAsync("https://as-shown-component.test", Component, async (sessionId, read) =>
+        await WithPageAsync(ComponentUrl, Component, async (sessionId, read) =>
         {
             var text = read.Content.ShouldNotBeNull();
             text.ShouldContain("- Coat");
@@ -155,59 +176,23 @@ public class PageAsShownTests(IsolatedSessionBrowserFixture fixture)
             var picture = Regex.Match(text, @"\[image (i-\d+): A coat\]").Groups[1].Value;
             var seen = await fixture.Browser.FetchImagesAsync(new ImageFetchRequest(sessionId, [picture]));
             seen.Images.ShouldHaveSingleItem().Status.ShouldBe(ImageFetchStatus.Success);
-        });
-        await WithPageAsync("https://as-shown-component.test", Component, (_, read) =>
-        {
-            read.Content.ShouldBe("- Coat");
-            return Task.CompletedTask;
-        }, selector: ".shelf");
-    }
 
-    // A selector is written from the page, where a component's children are its own, wherever it draws them; one that
-    // names them where they are drawn is true of what is read alone.
-    [Trait("Category", "External")]
-    [SkippableTheory]
-    [InlineData("t-post > h2", "## Coat")]
-    [InlineData("t-post > h2, article > b", "## Coat\n\n---\n\n**New in**")]
-    [InlineData("t-post > h2, option", "## Coat\n\n---\n\nSmall")]
-    [InlineData("article h2", "## Coat")]
-    public async Task ASelector_NamesWhatItDoesOnThePage_OrWhereAComponentDrawsIt(string selector, string read)
-    {
-        const string post =
-            """
-            <!doctype html><html><body><t-post><h2>Coat</h2><p data-ziggurat-named>A warm one</p></t-post><select><option data-ziggurat-named>Small</option></select><script>
-              customElements.define('t-post', class extends HTMLElement {
-                connectedCallback() {
-                  this.attachShadow({ mode: 'open' }).innerHTML = '<article><slot></slot><b>New in</b></article>';
+            foreach (var (selector, selected) in _selected)
+            {
+                (await BrowseAsync(sessionId, ComponentUrl, selector)).Content.ShouldBe(selected, selector);
+            }
+
+            await fixture.Browser.EvaluateOnSessionAsync(sessionId,
+                """
+                () => {
+                  document.body.insertAdjacentHTML('beforeend', '<p>Before</p>');
+                  let deepest = document.body;
+                  for (let i = 0; i < 6000; i++) deepest = deepest.appendChild(document.createElement('div'));
+                  deepest.append('At the bottom');
+                  document.body.append('After');
                 }
-              });
-            </script></body></html>
-            """;
-        await WithPageAsync("https://as-shown-post.test", post, (_, browsed) =>
-        {
-            browsed.Content.ShouldBe(read);
-            return Task.CompletedTask;
-        }, selector);
-    }
-
-    // A script nests its elements as deep as it likes, past where the browser's own parser stops.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task APageNestedDeeperThanAScriptMayCallItself_IsReadToItsEnd()
-    {
-        const string nested =
-            """
-            <!doctype html><html><body><p>Before</p><script>
-              let deepest = document.body;
-              for (let i = 0; i < 6000; i++) deepest = deepest.appendChild(document.createElement('div'));
-              deepest.append('At the bottom');
-              document.body.append('After');
-            </script></body></html>
-            """;
-        await WithPageAsync("https://as-shown-nested.test", nested, (_, read) =>
-        {
-            read.Content.ShouldBe("Before\n\nAt the bottom\n\nAfter");
-            return Task.CompletedTask;
+                """);
+            (await BrowseAsync(sessionId, ComponentUrl)).Content.ShouldNotBeNull().ShouldEndWith("\n\nBefore\n\nAt the bottom\n\nAfter");
         });
     }
 
@@ -234,22 +219,27 @@ public class PageAsShownTests(IsolatedSessionBrowserFixture fixture)
         });
     }
 
-    private async Task WithPageAsync(string site, string page, Func<string, BrowseResult, Task> test, string? selector = null)
+    private async Task WithPageAsync(string url, string page, Func<string, BrowseResult, Task> test)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-        await fixture.Browser.RouteOnContextAsync($"{site}/**", route => route.FulfillAsync(
+        await fixture.Browser.RouteOnContextAsync($"{new Uri(url).GetLeftPart(UriPartial.Authority)}/**", route => route.FulfillAsync(
             new RouteFulfillOptions { ContentType = "text/html; charset=utf-8", Body = page }));
         var sessionId = $"test-{Guid.NewGuid():N}";
         try
         {
-            var read = await fixture.Browser.NavigateAsync(
-                new BrowseRequest(sessionId, $"{site}/", selector, MaxLength: 100_000) { Caller = JudgmentCaller.None });
-            read.Status.ShouldBe(BrowseStatus.Success, read.ErrorMessage);
-            await test(sessionId, read);
+            await test(sessionId, await BrowseAsync(sessionId, url));
         }
         finally
         {
             await fixture.Browser.CloseSessionAsync(sessionId);
         }
+    }
+
+    private async Task<BrowseResult> BrowseAsync(string sessionId, string url, string? selector = null)
+    {
+        var read = await fixture.Browser.NavigateAsync(
+            new BrowseRequest(sessionId, url, selector, MaxLength: 100_000) { Caller = JudgmentCaller.None });
+        read.Status.ShouldBe(BrowseStatus.Success, read.ErrorMessage);
+        return read;
     }
 }

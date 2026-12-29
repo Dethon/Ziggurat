@@ -14,15 +14,14 @@ public class PersonContextBrowseTests(IsolatedSessionBrowserFixture fixture)
 {
     private const string Site = "https://person-site.test";
 
-    // /login sets a cookie from script; /whoami prints what the page's cookies are; /launch opens
-    // /whoami in a new window from a button.
+    // /login sets a cookie from script and opens /whoami in a new window from a button; /whoami prints what the
+    // page's cookies are.
     private static Task ServeAsync(IRoute route)
     {
         var path = new Uri(route.Request.Url).AbsolutePath;
         var body = path switch
         {
-            "/login" => "<script>document.cookie='session=signed-in; path=/'</script><p>logged in</p>",
-            "/launch" => "<button onclick=\"window.open('/whoami')\">Open account</button>",
+            "/login" => "<script>document.cookie='session=signed-in; path=/'</script><button onclick=\"window.open('/whoami')\">Open account</button>",
             _ => "<p id='c'>none</p><script>document.getElementById('c').textContent='cookies:'+(document.cookie||'none')</script>"
         };
         return route.FulfillAsync(new RouteFulfillOptions
@@ -41,9 +40,11 @@ public class PersonContextBrowseTests(IsolatedSessionBrowserFixture fixture)
         return result;
     }
 
+    // Refs need no flag: a ref stamped in a person's tab routes back to it, and the popup its
+    // button opens is the person's too — it reads their cookies, which nobody else's tab does.
     [Trait("Category", "External")]
     [SkippableFact]
-    public async Task ACookieSetInAPersonsContext_IsAbsentFromTheAnonymousContextAndAnotherPersons()
+    public async Task ACookieSetInAPersonsContext_IsTheirsAlone_AndARefInTheirTabRoutesBackToIt_ItsPopupInTheirContext()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -53,37 +54,12 @@ public class PersonContextBrowseTests(IsolatedSessionBrowserFixture fixture)
         try
         {
             await BrowseAsync(sessionId, "/login", fran);
-
-            (await BrowseAsync(sessionId, "/whoami", fran)).Content.ShouldNotBeNull().ShouldContain("session=signed-in");
-            (await BrowseAsync(sessionId, "/whoami?anon", null)).Content.ShouldNotBeNull().ShouldNotContain("session=signed-in");
-            (await BrowseAsync(sessionId, "/whoami?ana", ana)).Content.ShouldNotBeNull().ShouldNotContain("session=signed-in");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
-
-    // Refs need no flag: a ref stamped in a person's tab routes back to it, and the popup its
-    // button opens is the person's too — it reads their cookies.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task ARefInAPersonsTab_RoutesBackToIt_AndItsPopupStaysInTheirContext()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        var fran = $"fran-{Guid.NewGuid():N}";
-        try
-        {
-            await BrowseAsync(sessionId, "/login", fran);
-            await BrowseAsync(sessionId, "/launch", fran);
-            // An anonymous tab browsed after it becomes current, so the click below is routed by
-            // its ref alone.
-            await BrowseAsync(sessionId, "/whoami?anon", null);
+            (await BrowseAsync(sessionId, "/whoami?anon", null)).Content.ShouldNotBeNull().ShouldContain("cookies:none");
+            // The last tab browsed is the current one, so the click below is routed by its ref alone.
+            (await BrowseAsync(sessionId, "/whoami?ana", ana)).Content.ShouldNotBeNull().ShouldContain("cookies:none");
 
             var snapshot = await fixture.Browser.SnapshotAsync(
-                new SnapshotRequest(sessionId, ForUrl: $"{Site}/launch", Person: fran));
+                new SnapshotRequest(sessionId, ForUrl: $"{Site}/login", Person: fran));
             snapshot.ErrorMessage.ShouldBeNull();
             var buttonRef = snapshot.Snapshot!.Split('\n')
                 .First(l => l.Contains("Open account"))

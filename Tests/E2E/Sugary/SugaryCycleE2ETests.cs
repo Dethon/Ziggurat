@@ -18,8 +18,8 @@ public class SugaryCycleE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
 
-        var person = await fixture.AccountForAsync(fixture.NextUserIndex());
-        var browser = (await fixture.CreatePageAsync()).Context.Browser!;
+        var person = fixture.AccountFor(fixture.NextUserIndex());
+        var browser = fixture.Browser;
         await using var phone = await browser.NewContextAsync(new BrowserNewContextOptions
         {
             ViewportSize = new ViewportSize { Width = 390, Height = 844 },
@@ -62,8 +62,8 @@ public class SugaryCycleE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
 
-        var person = await fixture.AccountForAsync(fixture.NextUserIndex());
-        var browser = (await fixture.CreatePageAsync()).Context.Browser!;
+        var person = fixture.AccountFor(fixture.NextUserIndex());
+        var browser = fixture.Browser;
         await using var phone = await browser.NewContextAsync(new BrowserNewContextOptions
         {
             ViewportSize = new ViewportSize { Width = 390, Height = 844 },

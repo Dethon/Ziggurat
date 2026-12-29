@@ -29,7 +29,14 @@ public sealed class WebChatDictationLongE2ETests(WebChatE2EFixture fixture)
             // The stack's cap is two minutes, which is the number every other case here needs to be
             // out of its way. The limits response lands whenever the connection produces it, so the
             // configuration is pinned first: nothing may put the stack's number back over this case's.
-            await page.EvaluateAsync("() => { window.dictation.configure = () => {}; }");
+            await page.EvaluateAsync(
+                """
+                () => {
+                    const { configure, _limits } = window.dictation;
+                    window.dictation.configure = () => {};
+                    window.__unpatch = () => Object.assign(window.dictation, { configure, _limits });
+                }
+                """);
 
             var cdp = await page.Context.NewCDPSessionAsync(page);
             var mic = await PressableMicAsync(page);
@@ -55,7 +62,8 @@ public sealed class WebChatDictationLongE2ETests(WebChatE2EFixture fixture)
                     new LocatorAssertionsToHaveValueOptions { Timeout = CapMs + 30_000 });
 
             await TouchAsync(cdp, "touchEnd");
-        }, spoilsIt: true);
+            await page.EvaluateAsync("() => window.__unpatch()");
+        });
     }
 
     // A phone dims and locks a screen nothing has touched for a while, and someone holding the

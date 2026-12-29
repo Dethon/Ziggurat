@@ -11,7 +11,7 @@ namespace Tests.E2E.WebChat;
 // under its last word: whoever had read to the other end scrolled all the way back to fold it. Each
 // folds from both ends now, and a fold pressed from the far end leaves what is under it where it was, so the press does not
 // throw the reader somewhere else in the conversation.
-[Collection(WebChatE2ECollections.Approvals)]
+[Collection(WebChatE2ECollections.Rewrites)]
 [Trait("Category", "E2E")]
 public class ActivityFoldE2ETests(WebChatE2EFixture fixture)
 {

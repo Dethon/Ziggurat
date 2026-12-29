@@ -84,11 +84,8 @@ public class PageImageMeasurementTests(IsolatedSessionBrowserFixture fixture)
         var markup = string.Join("\n", Enumerable.Range(1, 60).Select(i =>
             $"""<img id="i{i}" src="data:image/png;base64,{OnePixelPngBase64}" style="width:200px;height:200px" alt="Picture {i}">"""));
 
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
+        await HermeticPage.WithMarkupAsync(fixture, markup, async (sessionId, _) =>
         {
-            await PrepareAsync(sessionId, markup);
-
             var before = DateTimeOffset.UtcNow;
             await fixture.Browser.AnnotateImagesOnSessionAsync(sessionId);
             var elapsed = DateTimeOffset.UtcNow - before;
@@ -100,11 +97,7 @@ public class PageImageMeasurementTests(IsolatedSessionBrowserFixture fixture)
             // One pass over the page, not sixty round trips: a per-image crossing would put this
             // in the seconds even on a local container.
             elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(5));
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
+        });
     }
 
     [SkippableFact]
@@ -115,17 +108,16 @@ public class PageImageMeasurementTests(IsolatedSessionBrowserFixture fixture)
         // The fetch reads the page's facts and the one ladder names the picture, so the words
         // the model chose it by are the words a later note names it with -- by construction now,
         // not by a mirrored script.
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
+        // Bytes that really arrive, so the assertion is about the label the fetch carries back
+        // rather than about a failure path.
+        await HermeticPage.WithMarkupAsync(
+            fixture,
+            $"""
+             <img id="named" src="data:image/png;base64,{OnePixelPngBase64}"
+                  style="width:300px;height:300px">
+             """,
+            async (sessionId, _) =>
         {
-            // Bytes that really arrive, so the assertion is about the label the fetch carries back
-            // rather than about a failure path.
-            await PrepareAsync(
-                sessionId,
-                $"""
-                 <img id="named" src="data:image/png;base64,{OnePixelPngBase64}"
-                      style="width:300px;height:300px">
-                 """);
             await fixture.Browser.AnnotateImagesOnSessionAsync(sessionId);
             // A data URI carries no filename, so give the element a title the ladder can reach --
             // proving the fetch-side facts builder feeds the rungs below the description.
@@ -135,16 +127,12 @@ public class PageImageMeasurementTests(IsolatedSessionBrowserFixture fixture)
                 () => document.getElementById('named').setAttribute('title', 'harbour-at-dusk.png')
                 """);
 
-            var fetched = await fixture.Browser.FetchImagesAsync(new ImageFetchRequest(sessionId, ["i-1"]));
+            var fetched = await fixture.Browser.FetchImagesAsync(new ImageFetchRequest(sessionId, [await RefOfAsync(sessionId, "named")]));
 
             var image = fetched.Images.ShouldHaveSingleItem();
             image.Status.ShouldBe(ImageFetchStatus.Success);
             image.Label.ShouldBe("harbour-at-dusk.png");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
+        });
     }
 
     [SkippableFact]
@@ -155,28 +143,23 @@ public class PageImageMeasurementTests(IsolatedSessionBrowserFixture fixture)
         // The entry ends an over-cap label with an ellipsis so the cut announces itself; the
         // fetch used to slice the same length bare, and a live test read the mid-word stop as
         // the tool breaking. One ladder, one cut -- this pins the integration end of it.
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
+        var longAlt = new string('x', 700);
+        await HermeticPage.WithMarkupAsync(
+            fixture,
+            $"""
+             <img id="wordy" src="data:image/png;base64,{OnePixelPngBase64}" alt="{longAlt}"
+                  style="width:300px;height:300px">
+             """,
+            async (sessionId, _) =>
         {
-            var longAlt = new string('x', 700);
-            await PrepareAsync(
-                sessionId,
-                $"""
-                 <img src="data:image/png;base64,{OnePixelPngBase64}" alt="{longAlt}"
-                      style="width:300px;height:300px">
-                 """);
             await fixture.Browser.AnnotateImagesOnSessionAsync(sessionId);
 
-            var fetched = await fixture.Browser.FetchImagesAsync(new ImageFetchRequest(sessionId, ["i-1"]));
+            var fetched = await fixture.Browser.FetchImagesAsync(new ImageFetchRequest(sessionId, [await RefOfAsync(sessionId, "wordy")]));
 
             var image = fetched.Images.ShouldHaveSingleItem();
             image.Status.ShouldBe(ImageFetchStatus.Success);
             image.Label.ShouldBe(new string('x', 500) + "…");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
+        });
     }
 
     [SkippableFact]
@@ -187,16 +170,14 @@ public class PageImageMeasurementTests(IsolatedSessionBrowserFixture fixture)
         // The common CDN case, live on Wikimedia: the host sends ACAO, so an anonymous fetch
         // keeps the bytes exactly as served. The canvas used to answer first and re-encoded
         // every cross-origin jpeg as a fatter PNG — the moon left at 1.3MB.
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
+        await HermeticPage.WithMarkupAsync(
+            fixture,
+            """
+            <img id="shared" src="https://acao-cdn.test/pic.jpg" alt="A full moon"
+                 style="width:300px;height:300px">
+            """,
+            async (sessionId, _) =>
         {
-            await PrepareAsync(
-                sessionId,
-                """
-                <img id="shared" src="https://acao-cdn.test/pic.jpg" alt="A full moon"
-                     style="width:300px;height:300px">
-                """);
-
             await fixture.Browser.RouteOnSessionAsync(sessionId, "https://acao-cdn.test/pic.jpg", route =>
                 route.FulfillAsync(new()
                 {
@@ -215,17 +196,13 @@ public class PageImageMeasurementTests(IsolatedSessionBrowserFixture fixture)
                 """);
             await fixture.Browser.AnnotateImagesOnSessionAsync(sessionId);
 
-            var fetched = await fixture.Browser.FetchImagesAsync(new ImageFetchRequest(sessionId, ["i-1"]));
+            var fetched = await fixture.Browser.FetchImagesAsync(new ImageFetchRequest(sessionId, [await RefOfAsync(sessionId, "shared")]));
 
             var image = fetched.Images.ShouldHaveSingleItem();
             image.Status.ShouldBe(ImageFetchStatus.Success);
             image.MediaType.ShouldBe("image/jpeg");
             image.Bytes.ShouldBe(Convert.FromBase64String(OnePixelJpegBase64));
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
+        });
     }
 
     [SkippableFact]
@@ -237,16 +214,14 @@ public class PageImageMeasurementTests(IsolatedSessionBrowserFixture fixture)
         // the rendered element taints the canvas, and a picture the page plainly displays came
         // back as the site refusing. The pixels are already painted — an element screenshot reads
         // them without CORS having a say.
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
+        await HermeticPage.WithMarkupAsync(
+            fixture,
+            """
+            <img id="guarded" src="https://no-acao-cdn.test/pic.png" alt="A rover on Mars"
+                 style="width:300px;height:300px">
+            """,
+            async (sessionId, _) =>
         {
-            await PrepareAsync(
-                sessionId,
-                """
-                <img id="guarded" src="https://no-acao-cdn.test/pic.png" alt="A rover on Mars"
-                     style="width:300px;height:300px">
-                """);
-
             // Fulfilled from the test with no Access-Control-Allow-Origin: the element loads
             // (a plain <img> needs no CORS) but every script-side read of its pixels is refused.
             await fixture.Browser.RouteOnSessionAsync(sessionId, "https://no-acao-cdn.test/pic.png", route =>
@@ -266,18 +241,14 @@ public class PageImageMeasurementTests(IsolatedSessionBrowserFixture fixture)
                 """);
             await fixture.Browser.AnnotateImagesOnSessionAsync(sessionId);
 
-            var fetched = await fixture.Browser.FetchImagesAsync(new ImageFetchRequest(sessionId, ["i-1"]));
+            var fetched = await fixture.Browser.FetchImagesAsync(new ImageFetchRequest(sessionId, [await RefOfAsync(sessionId, "guarded")]));
 
             var image = fetched.Images.ShouldHaveSingleItem();
             image.Status.ShouldBe(ImageFetchStatus.Success);
             image.MediaType.ShouldBe("image/png");
             image.Bytes!.Length.ShouldBeGreaterThan(0);
             image.Label.ShouldBe("A rover on Mars");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
+        });
     }
 
     [SkippableFact]
@@ -289,30 +260,28 @@ public class PageImageMeasurementTests(IsolatedSessionBrowserFixture fixture)
         // lays the box out, the bytes never arrive. Smithsonian's rotted 2012 blog images are the
         // live case — the old "site refused, trying again may work" answer sent the model round
         // two pointless retries.
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
+        // display:block, and the 404 awaited before the measurement rather than raced.
+        //
+        // A broken image keeps the box its markup asked for only until the failure lands. After
+        // that Firefox lays it out as the alt text instead — measured live at 85x19, whatever
+        // width and height say — because an inline replaced element with nothing to replace it
+        // sizes to its content. The annotator reads getBoundingClientRect, so the picture this
+        // case sizes at 300px filtered out as furniture, nothing was stamped, and the ref the
+        // fetch asked for named nothing: NotAnImageRef, which is not a claim this case makes.
+        // Whether the annotate beat the 404 was the machine's to decide and a loaded one
+        // decided against, which is why it only ever failed in a busy run.
+        //
+        // As a block the CSS dimensions are authoritative whether or not the bytes arrive, so
+        // the box stays the size the case asked for and the collapse stops being a race. What
+        // is under test is unchanged: an image the page lays out and has no bytes for.
+        await HermeticPage.WithMarkupAsync(
+            fixture,
+            """
+            <img id="gone" src="/no-such-picture.jpg" alt="A rotted link"
+                 style="display:block;width:300px;height:300px">
+            """,
+            async (sessionId, _) =>
         {
-            // display:block, and the 404 awaited before the measurement rather than raced.
-            //
-            // A broken image keeps the box its markup asked for only until the failure lands. After
-            // that Firefox lays it out as the alt text instead — measured live at 85x19, whatever
-            // width and height say — because an inline replaced element with nothing to replace it
-            // sizes to its content. The annotator reads getBoundingClientRect, so the picture this
-            // case sizes at 300px filtered out as furniture, nothing was stamped, and the ref the
-            // fetch asked for named nothing: NotAnImageRef, which is not a claim this case makes.
-            // Whether the annotate beat the 404 was the machine's to decide and a loaded one
-            // decided against, which is why it only ever failed in a busy run.
-            //
-            // As a block the CSS dimensions are authoritative whether or not the bytes arrive, so
-            // the box stays the size the case asked for and the collapse stops being a race. What
-            // is under test is unchanged: an image the page lays out and has no bytes for.
-            await PrepareAsync(
-                sessionId,
-                """
-                <img id="gone" src="/no-such-picture.jpg" alt="A rotted link"
-                     style="display:block;width:300px;height:300px">
-                """);
-
             // The request is over and the bytes never arrived: complete with no intrinsic size is
             // exactly the state this case is about, so it is waited for rather than assumed.
             await fixture.Browser.EvaluateOnSessionAsync<int>(
@@ -330,14 +299,10 @@ public class PageImageMeasurementTests(IsolatedSessionBrowserFixture fixture)
                 """);
             await fixture.Browser.AnnotateImagesOnSessionAsync(sessionId);
 
-            var fetched = await fixture.Browser.FetchImagesAsync(new ImageFetchRequest(sessionId, ["i-1"]));
+            var fetched = await fixture.Browser.FetchImagesAsync(new ImageFetchRequest(sessionId, [await RefOfAsync(sessionId, "gone")]));
 
             fetched.Images.ShouldHaveSingleItem().Status.ShouldBe(ImageFetchStatus.NeverLoaded);
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
+        });
     }
 
     [SkippableFact]
@@ -388,8 +353,8 @@ public class PageImageMeasurementTests(IsolatedSessionBrowserFixture fixture)
     // at its styled size whether or not its bytes ever arrive, and the filter must read the box
     // rather than the payload.
 
-    private Task PrepareAsync(string sessionId, string markup) =>
-        HermeticPage.PrepareAsync(fixture.Browser, sessionId, markup);
+    private Task<string> RefOfAsync(string sessionId, string id) => fixture.Browser.EvaluateOnSessionAsync<string>(
+        sessionId, $"() => document.getElementById('{id}').getAttribute('{PageImageEntry.RefAttribute}') ?? ''");
 
     private const string OnePixelPngBase64 =
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";

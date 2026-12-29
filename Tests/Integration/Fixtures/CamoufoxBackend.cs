@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using Docker.DotNet;
 using Docker.DotNet.Models;
 using Domain.Contracts;
@@ -18,27 +19,32 @@ namespace Tests.Integration.Fixtures;
 // backend — a browser server per collection would cost more in start-up than the serialisation ever
 // cost in waiting.
 //
-// There are three of them rather than one. Two classes here time production code paths and assert
-// on the milliseconds: the modal dismisser must clear a page with no modals in under 800ms, and the
-// stability wait must return in under 550ms. A browser server handing out pages to three other
-// collections at the same time does not answer in those budgets, and the run where it was asked to
-// failed all three of those assertions — so the timing classes take a server nothing else is
-// driving. The rest are split again by whether they clear the shared context's cookies: the ones
-// that do stay on one server serialised together, and the ones that only drive their own GUID
-// sessions take the third, because serialising them behind that chain was the suite's last twenty
-// seconds. Which class belongs to which is held by PlaywrightCollectionLayoutTests.
+// Some classes here time production code paths and assert on the milliseconds: the modal dismisser
+// must clear a page with no modals in under 800ms, and the stability wait must return in under 550ms.
+// A browser server handing out pages to three other collections at the same time does not answer in
+// those budgets, and the run where it was asked to failed all three of those assertions — so the
+// timing classes take a server nothing else is driving. Which class belongs to which is held by
+// PlaywrightCollectionLayoutTests.
 internal sealed class CamoufoxBackend
 {
-    internal const string SharedPool = "shared";
     internal const string QuietPool = "quiet";
     internal const string IsolatedPool = "isolated";
 
     private const string CamoufoxImageName = "camoufox:latest";
 
-    // The launcher asks the browser what it draws with before it serves, and exits when the answer takes over
-    // 30 s: as the suite started all its containers at once it did in all four browsers, and every test of
-    // theirs failed. Compose starts one again; here it is waited for, within the time a start has.
-    internal static readonly (string Name, string Seconds) _gpuProbePatience = ("CAMOUCAT_GPU_PROBE_TIMEOUT_S", "100");
+    // The saved device the image's own build is checked against, for every browser here. Left to draw one, each
+    // container was another machine every run, and one drawn as Linux had the launcher start the browser twice:
+    // once only to ask it what it draws with. CamoufoxFingerprintPinTests is where a device is drawn.
+    private static readonly Lazy<byte[]> _device = new(() =>
+    {
+        using var saved = new GZipStream(
+            File.OpenRead(Path.Combine(
+                E2E.Fixtures.TestHelpers.FindSolutionRoot(), "DockerCompose", "camoufox", "fingerprint-fixture.json.gz")),
+            CompressionMode.Decompress);
+        using var device = new MemoryStream();
+        saved.CopyTo(device);
+        return device.ToArray();
+    });
 
     private static readonly Lock _gate = new();
     private static readonly Dictionary<string, (Task<CamoufoxBackend> Started, int Refs)> _pools = [];
@@ -46,7 +52,18 @@ internal sealed class CamoufoxBackend
     private IContainer? _container;
     private string? _initializationError;
 
+    // For a gesture that is expected to land, and a frame that is expected to answer. The five seconds a person is made
+    // to wait, and the three a frame is given, ran out on ones that did, with two suites at once and every file read off
+    // the disk again.
+    public static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
+
     public PlaywrightWebBrowser Browser { get; private set; } = null!;
+
+    // The same server, for a gesture that never lands and is waited out. Connected at its first use.
+    public PlaywrightWebBrowser Impatient => _impatient ??= new PlaywrightWebBrowser(
+        browserFactory: TestPlaywright.Camoufox(WsEndpoint!), gestureDeadline: TimeSpan.FromSeconds(1));
+
+    private PlaywrightWebBrowser? _impatient;
 
     public string? WsEndpoint { get; private set; }
 
@@ -101,7 +118,7 @@ internal sealed class CamoufoxBackend
 
         // Try local wsEndpoint first (faster if Camoufox is already running) — but never for the
         // quiet pool, whose whole point is a server nothing else is driving. A developer's local
-        // Camoufox is exactly the server the shared pool would also be handed, and the timing
+        // Camoufox is exactly the server the other pools would also be handed, and the timing
         // classes would then be measuring it under the other collections' load.
         var local = pool != QuietPool && await backend.TryInitializeLocalAsync();
         if (local || await backend.TryInitializeContainerAsync(ownDriver: pool == QuietPool))
@@ -123,7 +140,8 @@ internal sealed class CamoufoxBackend
 
         try
         {
-            Browser = new PlaywrightWebBrowser(browserFactory: TestPlaywright.Camoufox(localWsEndpoint));
+            Browser = new PlaywrightWebBrowser(
+                browserFactory: TestPlaywright.Camoufox(localWsEndpoint), gestureDeadline: Patience, frameDeadline: Patience);
             // Warmed on a routed page: a third party's answering is no part of the browser being ready.
             await HermeticPage.EnsureRouteAsync(Browser);
             WsEndpoint = localWsEndpoint;
@@ -206,7 +224,7 @@ internal sealed class CamoufoxBackend
 
             _container = containerBuilder
                 .WithPortBinding(9377, true)
-                .WithEnvironment(_gpuProbePatience.Name, _gpuProbePatience.Seconds)
+                .WithResourceMapping(_device.Value, FilePath.Of("/data/fingerprint.json"))
                 // Docker's default /dev/shm is 64MB, which is where a browser puts its shared
                 // graphics and IPC buffers — the documented cause of a browser dying under load in
                 // a container, and this suite drives parallel sessions through one. Every browser
@@ -233,7 +251,7 @@ internal sealed class CamoufoxBackend
             WsEndpoint = $"ws://{host}:{port}/browser";
             Browser = ownDriver
                 ? new PlaywrightWebBrowser(wsEndpoint: WsEndpoint)
-                : new PlaywrightWebBrowser(browserFactory: TestPlaywright.Camoufox(WsEndpoint));
+                : new PlaywrightWebBrowser(browserFactory: TestPlaywright.Camoufox(WsEndpoint), gestureDeadline: Patience, frameDeadline: Patience);
             // Warmed on a routed page: a third party's answering is no part of the browser being ready.
             await HermeticPage.EnsureRouteAsync(Browser);
 
@@ -263,6 +281,11 @@ internal sealed class CamoufoxBackend
 
     private async Task StopAsync()
     {
+        if (_impatient is not null)
+        {
+            await _impatient.DisposeAsync();
+        }
+
         await Browser.DisposeAsync();
         if (_container != null)
         {

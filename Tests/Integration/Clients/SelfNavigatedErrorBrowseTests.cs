@@ -15,6 +15,12 @@ namespace Tests.Integration.Clients;
 [Collection(PlaywrightCollections.IsolatedSessionsC)]
 public class SelfNavigatedErrorBrowseTests(IsolatedSessionBrowserFixture fixture)
 {
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public Task APageThatSendsItselfOntoAnError_IsAskedForOnceMore() => SideBySide.RunAsync(
+        APageThatSendsItselfOntoAnErrorOnce_IsBrowsedAgainAndReadsWhatTheSecondVisitServes,
+        APageThatAlwaysSendsItselfOntoAnError_IsAskedForTwiceAndReportsTheError);
+
     // The script sends the page on, and the blocker after it holds the parse until the page's follow-up
     // has been asked for (Challenge): when the browser issues a script's navigation is its own
     // business, and a busy one issued it after the page looked settled and had been read. Held, the
@@ -31,8 +37,7 @@ public class SelfNavigatedErrorBrowseTests(IsolatedSessionBrowserFixture fixture
     private const string BlockPage =
         "<!DOCTYPE html><html><head><title></title></head><body><p>You have been blocked.</p></body></html>";
 
-    [SkippableFact]
-    public async Task APageThatSendsItselfOntoAnErrorOnce_IsBrowsedAgainAndReadsWhatTheSecondVisitServes()
+    private async Task APageThatSendsItselfOntoAnErrorOnce_IsBrowsedAgainAndReadsWhatTheSecondVisitServes()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -66,8 +71,7 @@ public class SelfNavigatedErrorBrowseTests(IsolatedSessionBrowserFixture fixture
     // The bound: a page whose script lands on an error every time is asked for twice and no more,
     // and the error it settled on is the status the browse reports, not the 200 the first document
     // committed with.
-    [SkippableFact]
-    public async Task APageThatAlwaysSendsItselfOntoAnError_IsAskedForTwiceAndReportsTheError()
+    private async Task APageThatAlwaysSendsItselfOntoAnError_IsAskedForTwiceAndReportsTheError()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 

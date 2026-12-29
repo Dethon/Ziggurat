@@ -9,11 +9,9 @@ namespace Infrastructure.Clients.Browser;
 // so whatever is not there is no file of the session's.
 internal static class PageUploads
 {
-    private const int ChooserTimeoutMs = 5000;
-
     // Null once given; otherwise why the element was given none.
     public static async Task<WebActionResult?> GiveAsync(
-        WebActionRequest request, BoundedPage page, AccessibilitySnapshotService.RefTarget target, WebFileArea? area)
+        WebActionRequest request, BoundedPage page, AccessibilitySnapshotService.RefTarget target, WebFileArea? area, float withinMs)
     {
         if (area is null)
         {
@@ -46,15 +44,15 @@ internal static class PageUploads
                 return takesOne();
             }
 
-            await target.Locator.SetInputFilesAsync(files, new() { Timeout = PlaywrightWebBrowser.GestureTimeoutMs });
+            await target.Locator.SetInputFilesAsync(files, new() { Timeout = withinMs });
             return null;
         }
 
         // Most sites hide the field and show a button of their own: the chooser its click opens takes the files.
-        var asked = page.Playwright.WaitForFileChooserAsync(new() { Timeout = ChooserTimeoutMs });
+        var asked = page.Playwright.WaitForFileChooserAsync(new() { Timeout = withinMs });
         try
         {
-            await target.Locator.ClickAsync(new() { Force = request.Force, Timeout = PlaywrightWebBrowser.GestureTimeoutMs });
+            await target.Locator.ClickAsync(new() { Force = request.Force, Timeout = withinMs });
         }
         catch
         {

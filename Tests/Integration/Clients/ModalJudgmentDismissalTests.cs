@@ -16,7 +16,7 @@ namespace Tests.Integration.Clients;
 // selector and no word list closes is closed by what its buttons say, by index into the list the
 // names were read from, and the browse envelope names the click as `judgment(<index>)`. The
 // browser is the test's own so it can carry the judge and the recording publisher.
-[Collection(PlaywrightCollections.IsolatedSessionsG)]
+[Collection(PlaywrightCollections.IsolatedSessionsH)]
 public class ModalJudgmentDismissalTests(IsolatedSessionBrowserFixture fixture) : IAsyncLifetime
 {
     private readonly RecordingMetricsPublisher _published = new();
@@ -42,35 +42,22 @@ public class ModalJudgmentDismissalTests(IsolatedSessionBrowserFixture fixture) 
         "<button class='cmp-primary' onclick=\"document.getElementById('cmp').style.display='none'\">Rechazar todo</button>" +
         "</div><p>Main content</p>";
 
-    // The pick still sliding into place when the judgment comes back: a click waits for its control to
-    // stop moving, and a busy host took that wait past the second it was given, leaving the wall up.
+    // The pick is still sliding into place when the judgment comes back: a click waits for its control to stop
+    // moving, and a busy host took that wait past the second it was given, leaving the wall up. And the container
+    // selectors overlap: a `modal cookie-banner` is a cookie wall and a newsletter to the scan. One wall is one
+    // judgment and one event — the kind that closed it — never a second judgment clicking by index into a list the
+    // first click has already shifted.
     [Trait("Category", "External")]
     [SkippableFact]
-    public async Task Navigate_APickStillMovingWhenJudged_IsClickedOnceItSettles()
+    public async Task Navigate_AWallOnlyAJudgmentCloses_ClicksThePickByIndexOnceItSettles_AndCountsItOnce()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WsEndpoint), "Camoufox WebSocket endpoint unknown.");
         var judge = Choices((ModalJudge.RejectQuestionId, "1", 0.9), (ModalJudge.AcceptQuestionId, ModalJudge.NoneChoice, 0.8));
         var browser = await BrowserAsync(judge);
         var url = await ServeAsync(browser,
             "<style>@keyframes slide { from { transform: translateX(0) } to { transform: translateX(240px) } }</style>" +
-            CookieWall.Replace("class='cmp-primary'", "class='cmp-primary' style='animation: slide 3s linear'"));
-        var sessionId = Guid.NewGuid().ToString();
-
-        var result = await browser.NavigateAsync(new BrowseRequest(sessionId, url) { Caller = JudgmentCaller.None });
-
-        result.DismissedModals.ShouldNotBeNull().ShouldHaveSingleItem().Selector.ShouldBe("judgment(1)");
-        (await browser.EvaluateOnSessionAsync<bool>(sessionId,
-            "() => document.getElementById('cmp').style.display === 'none'")).ShouldBeTrue();
-    }
-
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task Navigate_AWallOnlyAJudgmentCloses_ClicksThePickByIndex()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WsEndpoint), "Camoufox WebSocket endpoint unknown.");
-        var judge = Choices((ModalJudge.RejectQuestionId, "1", 0.9), (ModalJudge.AcceptQuestionId, ModalJudge.NoneChoice, 0.8));
-        var browser = await BrowserAsync(judge);
-        var url = await ServeAsync(browser, CookieWall);
+            CookieWall.Replace("class='cmp-primary'", "class='cmp-primary' style='animation: slide 3s linear'")
+                .Replace("class='cookie-consent'", "class='modal cookie-consent'"));
         var sessionId = Guid.NewGuid().ToString();
 
         var result = await browser.NavigateAsync(new BrowseRequest(sessionId, url) { Caller = JudgmentCaller.None });
@@ -82,45 +69,27 @@ public class ModalJudgmentDismissalTests(IsolatedSessionBrowserFixture fixture) 
         (await browser.EvaluateOnSessionAsync<bool>(sessionId,
             "() => document.getElementById('cmp').style.display === 'none' && document.title !== 'SETTINGS'")).ShouldBeTrue();
 
+        judge.Requests.ShouldHaveSingleItem();
         var evt = _published.Published.OfType<ModalDismissalEvent>().ShouldHaveSingleItem();
+        evt.Kind.ShouldBe(ModalKinds.Cookie);
         evt.Outcome.ShouldBe(ModalDismissalOutcomes.Judgment);
         evt.Selector.ShouldBe("judgment(1)");
         evt.Confidence.ShouldBe(0.9);
         evt.DurationMs.ShouldNotBeNull();
     }
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task Navigate_TheJudgeSaysNone_LeavesTheWallAndCountsTheMiss()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WsEndpoint), "Camoufox WebSocket endpoint unknown.");
-        var judge = Choices((ModalJudge.RejectQuestionId, ModalJudge.NoneChoice, 0.95), (ModalJudge.AcceptQuestionId, ModalJudge.NoneChoice, 0.95));
-        var browser = await BrowserAsync(judge);
-        var url = await ServeAsync(browser, CookieWall);
-        var sessionId = Guid.NewGuid().ToString();
-
-        var result = await browser.NavigateAsync(new BrowseRequest(sessionId, url) { Caller = JudgmentCaller.None });
-
-        result.DismissedModals.ShouldBeEmpty();
-        (await browser.EvaluateOnSessionAsync<bool>(sessionId,
-            "() => document.getElementById('cmp').style.display !== 'none' && document.title !== 'SETTINGS'")).ShouldBeTrue();
-        var evt = _published.Published.OfType<ModalDismissalEvent>().ShouldHaveSingleItem();
-        evt.Outcome.ShouldBe(ModalDismissalOutcomes.LeftStanding);
-        evt.Confidence.ShouldBe(0.95);
-    }
-
     // What the judge is shown: the wall's own controls by name and role, in document order, and
     // never a link that would carry the browser off the page — nor the page's url or its words.
     [Trait("Category", "External")]
     [SkippableFact]
-    public async Task Navigate_TheJudgeIsShownTheWallsControls_AndNothingOfThePage()
+    public async Task Navigate_TheJudgeIsShownTheWallsControlsAlone_AndItsNoneLeavesTheWallAndCountsTheMiss()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WsEndpoint), "Camoufox WebSocket endpoint unknown.");
-        var judge = Choices((ModalJudge.RejectQuestionId, ModalJudge.NoneChoice, 0.9), (ModalJudge.AcceptQuestionId, ModalJudge.NoneChoice, 0.9));
+        var judge = Choices((ModalJudge.RejectQuestionId, ModalJudge.NoneChoice, 0.95), (ModalJudge.AcceptQuestionId, ModalJudge.NoneChoice, 0.95));
         var browser = await BrowserAsync(judge);
         var url = await ServeAsync(browser,
             "<button id='page-own'>Iniciar sesión</button>" +
-            "<div id='cmp' class='cookie-consent' " +
+            "<div id='cmp' class='cookie-consent' onclick=\"document.title='PRESSED'\" " +
             "style='position:fixed;top:0;left:0;right:0;height:200px;background:#ddd;z-index:9999'>" +
             "Usamos cookies para personalizar tu experiencia. " +
             "<a href='https://elsewhere.test/privacy'>Más información</a>" +
@@ -128,8 +97,9 @@ public class ModalJudgmentDismissalTests(IsolatedSessionBrowserFixture fixture) 
             "<button aria-label='Rechazar todo'><svg></svg></button>" +
             "<button style='display:none'>Oculto</button>" +
             "</div><p>Main content</p>");
+        var sessionId = Guid.NewGuid().ToString();
 
-        await browser.NavigateAsync(new BrowseRequest(Guid.NewGuid().ToString(), url) { Caller = JudgmentCaller.None });
+        var result = await browser.NavigateAsync(new BrowseRequest(sessionId, url) { Caller = JudgmentCaller.None });
 
         var request = judge.Requests.ShouldHaveSingleItem();
         request.State.Select(p => p.Key).ShouldBe(["overlay_kind", "controls"]);
@@ -139,6 +109,13 @@ public class ModalJudgmentDismissalTests(IsolatedSessionBrowserFixture fixture) 
             .ShouldBe([("link", "Configurar"), ("button", "Rechazar todo")]);
         request.State.ToJsonString().ShouldNotContain(url);
         request.State.ToJsonString().ShouldNotContain("personalizar");
+
+        result.DismissedModals.ShouldBeEmpty();
+        (await browser.EvaluateOnSessionAsync<bool>(sessionId,
+            "() => document.getElementById('cmp').checkVisibility() && document.title === 'wall'")).ShouldBeTrue();
+        var evt = _published.Published.OfType<ModalDismissalEvent>().ShouldHaveSingleItem();
+        evt.Outcome.ShouldBe(ModalDismissalOutcomes.LeftStanding);
+        evt.Confidence.ShouldBe(0.95);
     }
 
     // The same wall against live Jev: with judgments off (no key) it is left standing, with them
@@ -162,27 +139,6 @@ public class ModalJudgmentDismissalTests(IsolatedSessionBrowserFixture fixture) 
         var closed = dismissed.DismissedModals.ShouldNotBeNull().ShouldHaveSingleItem();
         closed.Selector.ShouldBe("judgment(1)");
         closed.ButtonText.ShouldBe("Rechazar todo");
-    }
-
-    // The container selectors overlap: a `modal cookie-banner` is a cookie wall and a newsletter to
-    // the scan. One wall is one judgment and one event — the kind that closed it — never a second
-    // judgment clicking by index into a list the first click has already shifted.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task Navigate_AWallTwoPatternsDetect_IsJudgedOnceAndCountedOnce()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WsEndpoint), "Camoufox WebSocket endpoint unknown.");
-        var judge = Choices((ModalJudge.RejectQuestionId, "1", 0.9), (ModalJudge.AcceptQuestionId, ModalJudge.NoneChoice, 0.8));
-        var browser = await BrowserAsync(judge);
-        var url = await ServeAsync(browser, CookieWall.Replace("class='cookie-consent'", "class='modal cookie-consent'"));
-
-        var result = await browser.NavigateAsync(new BrowseRequest(Guid.NewGuid().ToString(), url) { Caller = JudgmentCaller.None });
-
-        result.DismissedModals.ShouldNotBeNull().ShouldHaveSingleItem().Selector.ShouldBe("judgment(1)");
-        judge.Requests.ShouldHaveSingleItem();
-        var evt = _published.Published.OfType<ModalDismissalEvent>().ShouldHaveSingleItem();
-        evt.Kind.ShouldBe(ModalKinds.Cookie);
-        evt.Outcome.ShouldBe(ModalDismissalOutcomes.Judgment);
     }
 
     private async Task<PlaywrightWebBrowser> BrowserAsync(IJudge judge) =>

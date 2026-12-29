@@ -224,6 +224,10 @@ public sealed class WebChatDictationMicrophoneE2ETests(WebChatE2EFixture fixture
                     // The worklet, and only the worklet: the microphone is granted exactly as it would
                     // be on the phone, and the graph falls over one step later.
                     AudioWorklet.prototype.addModule = () => Promise.reject(new Error('no worklet today'));
+                    window.__unpatch = () => {
+                        window.AudioContext = Ctx;
+                        delete AudioWorklet.prototype.addModule;
+                    };
                 }
                 """);
 
@@ -254,6 +258,7 @@ public sealed class WebChatDictationMicrophoneE2ETests(WebChatE2EFixture fixture
             var contexts = await page.EvaluateAsync<string[]>("() => window.__contexts.map(c => c.state)");
             contexts.ShouldNotBeEmpty("no context was built, so the leak is not what was tested");
             contexts.ShouldAllBe(state => state == "closed");
-        }, spoilsIt: true);
+            await page.EvaluateAsync("() => window.__unpatch()");
+        });
     }
 }

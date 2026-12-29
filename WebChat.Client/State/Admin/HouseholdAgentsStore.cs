@@ -76,7 +76,7 @@ public sealed class HouseholdAgentsStore : IDisposable
 
     private static HouseholdAgentsState Reduce(HouseholdAgentsState state, IAction action) => action switch
     {
-        LoadHouseholdAgents => state with { Notice = null },
+        LoadHouseholdAgents => state with { Agents = null, Notice = null },
         HouseholdAgentsLoaded a => state with { Agents = a.Agents },
         SaveHouseholdAgent or AddHouseholdAgent or RemoveHouseholdAgent or RestoreHouseholdAgentVersion or SetHouseholdVoiceAgent =>
             state with { Saving = true, Notice = null },

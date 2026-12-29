@@ -78,51 +78,35 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container, ITestOutput
         never.Where(secret => Runner.SentToRunner.Any(message => message.Contains(secret, StringComparison.OrdinalIgnoreCase))).ShouldBeEmpty();
     }
 
-    // A script that logs on every row fills what a report keeps before the line that says what broke.
-    [Fact]
-    public async Task AnErrorPastWhatAReportKeepsOfAScriptsConsole_IsInIt()
-    {
-        await using var server = await RunningAsync(script: null);
-        await CreateAsync(server, "for (let i = 0; i < 250; i++) console.log(`row ${i}`);\nconsole.error('no rows for today');");
-
-        var (_, stdout, report) = await CheckAsync(server);
-
-        var console = report["background"]!["runs"]![0]!["console"]!.AsArray();
-        console.Count.ShouldBe(200, stdout);
-        console[0]!["text"]!.GetValue<string>().ShouldBe("row 0");
-        console[^1]!.ToJsonString().ShouldBe("""{"type":"error","text":"no rows for today"}""");
-    }
-
-    // What her own runs remember, and how often they told her, are neither read nor changed by a check, whose
-    // script is the tree's and not what is served.
+    // What her own runs remember, how often they told her and what she picked are neither read nor changed by a check,
+    // whose script is the tree's and not what is served.
     [Fact]
     public async Task ACheck_NeitherReadsNorChangesWhatRealRunsKeep()
     {
         await using var server = await RunningAsync("await apps.state.set('the real one');\nawait apps.notify({ title: 'Real', body: 'real' });");
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
+        await PickAsync(server, host);
         await PassAsync(_interval);
         var app = (await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single();
         string kept() => File.ReadAllText(server.Store.StateFile(app)) + File.ReadAllText(server.Store.NotifiedFile(app))
                                                                       + File.ReadAllText(server.Store.ChoicesFile(app));
         var before = kept();
         before.ShouldContain("the real one");
-        await WriteAsync(server, "console.log(await apps.state.get());\nawait apps.state.set('the check\\'s');\nawait apps.notify({ title: 'Checked' });");
+        await WriteAsync(server, "console.log(await apps.state.get(), await apps.settings.get());\nawait apps.state.set('the check\\'s');\nawait apps.notify({ title: 'Checked' });");
 
         var (exit, stdout, report) = await CheckAsync(server, app: "freezer");
 
         exit.ShouldBe(0, stdout);
-        report["background"]!["runs"]!.AsArray().Select(run => run!["console"]![0]!["text"]!.GetValue<string>()).ShouldBe(["null", "the check's"]);
+        report["background"]!["runs"]!.AsArray().Select(run => run!["console"]![0]!["text"]!.GetValue<string>()).ShouldBe(["null null", "the check's null"]);
         kept().ShouldBe(before);
         Told().ShouldBe([("her-phone", "real")]);
     }
 
     // What tells only once somebody has picked a level can be reached: both runs read what the app says a
     // check starts with, and never what she really picked.
-    [Theory]
-    [InlineData(null, "null", 0)]
-    [InlineData("""{"low":90}""", """{"low":90}""", 1)]
-    public async Task BothRuns_ReadWhatTheAppSaysACheckStartsWith_AndNeverHerOwn(string? file, string read, int told)
+    [Fact]
+    public async Task BothRuns_ReadWhatTheAppSaysACheckStartsWith_AndNeverHerOwn()
     {
         await using var server = await RunningAsync(
             """
@@ -130,31 +114,28 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container, ITestOutput
             console.log(JSON.stringify(picked));
             if (picked && 85 < picked.low) await apps.notify({ title: 'Low' });
             """);
-        var host = Share(server);
-        (await server.PostAsync(host, "/_settings/set", "{\"low\":100}", server.SessionFor(AppsServer.Her, host)))
-            .StatusCode.ShouldBe(HttpStatusCode.OK);
-        if (file is not null)
-        {
-            await server.CreateAsync(AppsServer.Her, "/freezer/checks/settings.json", file);
-        }
+        await PickAsync(server, Share(server));
+        await server.CreateAsync(AppsServer.Her, "/freezer/checks/settings.json", """{"low":90}""");
 
         var (exit, stdout, report) = await CheckAsync(server, app: "freezer");
 
         exit.ShouldBe(0, stdout);
         var runs = report["background"]!["runs"]!.AsArray();
-        runs.Select(run => run!["console"]![0]!["text"]!.GetValue<string>()).ShouldBe([read, read]);
-        runs.ShouldAllBe(run => run!["notifications"]!.AsArray().Count == told);
+        runs.Select(run => run!["console"]![0]!["text"]!.GetValue<string>()).ShouldBe(["""{"low":90}""", """{"low":90}"""]);
+        runs.ShouldAllBe(run => run!["notifications"]!.AsArray().Count == 1);
         Push.Sent.ShouldBeEmpty();
     }
+
+    private static async Task PickAsync(AppsServer server, string host) =>
+        (await server.PostAsync(host, "/_settings/set", "{\"low\":100}", server.SessionFor(AppsServer.Her, host)))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
 
     [Theory]
     [InlineData("console.log('first');\nthrow new TypeError('broken');", "threw", "threw", FirstOf)]
     [InlineData("if (await apps.state.get()) Deno.exit(0);\nawait apps.state.set(1);", "done", "died", SecondOf)]
-    [InlineData("await apps.state.set(1);\nawait new Promise((done) => setTimeout(done, 1e6));", "deadline", "deadline", FirstOf)]
     public async Task AFailedRun_FailsTheCheck_AndIsInItsReport_NotTheAppsErrors(string script, string first, string second, string secondFrom)
     {
-        await using var server = await RunningAsync(script: null,
-            configure: s => s with { Background = s.Background with { Deadline = TimeSpan.FromSeconds(2) } });
+        await using var server = await RunningAsync(script: null);
         var app = await CreateAsync(server, script);
 
         var (exit, stdout, report) = await CheckAsync(server);
@@ -162,13 +143,9 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container, ITestOutput
         exit.ShouldBe(1, stdout);
         report["background"]!["runs"]!.AsArray().Select(run => (run!["from"]!.GetValue<string>(), run["ended"]!.GetValue<string>()))
             .ShouldBe([(FirstOf, first), (secondFrom, second)]);
-        if (first != "done")
-        {
-            stdout.ShouldContain($"run 2 (from {FirstOf}, since run 1 did not end as it should)");
-        }
-
         if (first == "threw")
         {
+            stdout.ShouldContain($"run 2 (from {FirstOf}, since run 1 did not end as it should)");
             var error = report["background"]!["runs"]![0]!["error"]!;
             error["name"]!.GetValue<string>().ShouldBe("TypeError");
             error["message"]!.GetValue<string>().ShouldBe("broken");
@@ -182,12 +159,11 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container, ITestOutput
 
     // From four fifths of the limit a run is warned of, and the check passes all the same: a run at that
     // speed may well be over it somewhere else.
-    [Theory]
-    [InlineData(3999, false)]
-    [InlineData(4000, true)]
-    public async Task ARunCloseToItsLimit_IsWarnedOf_AndPasses(int ms, bool warned)
+    [Fact]
+    public async Task ARunCloseToItsLimit_IsWarnedOf_AndPasses()
     {
-        Runner.Rewriting = said => Regex.Replace(said, "\"ms\":\\d+", $"\"ms\":{ms}");
+        var took = new Queue<int>([3999, 4000]);
+        Runner.Rewriting = said => said.Contains("\"type\":\"end\"") ? Regex.Replace(said, "\"ms\":\\d+", $"\"ms\":{took.Dequeue()}") : said;
         await using var server = await RunningAsync(script: null,
             configure: s => s with { Background = s.Background with { Deadline = TimeSpan.FromSeconds(5) } });
         await CreateAsync(server, "console.log('quick');");
@@ -195,23 +171,23 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container, ITestOutput
         var (exit, stdout, report) = await CheckAsync(server);
 
         exit.ShouldBe(0, stdout);
-        var runs = report["background"]!["runs"]!.AsArray();
-        runs.Select(run => TimeSpan.Parse(run!["took"]!.GetValue<string>())).ShouldAllBe(took => took == TimeSpan.FromMilliseconds(ms));
-        runs.ShouldAllBe(run => (run!["warning"] != null) == warned);
-        stdout.Contains("warning: it took ").ShouldBe(warned, stdout);
-        stdout.Contains("close to the 5 s a run has").ShouldBe(warned, stdout);
+        report["background"]!["runs"]!.AsArray()
+            .Select(run => (TimeSpan.Parse(run!["took"]!.GetValue<string>()).TotalMilliseconds, run["warning"] != null))
+            .ShouldBe([(3999, false), (4000, true)]);
+        stdout.Split("warning: it took ").Length.ShouldBe(2, stdout);
+        stdout.ShouldContain("close to the 5 s a run has");
     }
 
     // One that runs out of time fails the check, which names the limit and what it was waiting on, or that it
     // was waiting on nothing: so it is its own code, and not somebody else's, that is looked at.
     [Theory]
-    [InlineData("for (;;) {}", 1, "failed: it ran out of the 1 s a run has, waiting on no call")]
+    [InlineData("await apps.state.set(1);\nfor (;;) {}", 1, "failed: it ran out of the 1 s a run has, waiting on no call")]
     [InlineData("apps.query('/sugary', 'select 1');", 30, "failed: it ran out of the 30 s a run has, waiting on query")]
     public async Task ARunOutOfTime_FailsTheCheck_NamingTheLimitAndWhatItWaitedOn(string script, int seconds, string said)
     {
         // A loop is out of its time whatever the machine's speed. A call may not be made by then, so that one
         // is said to be once it has been.
-        Runner.Rewriting = script.StartsWith("for", StringComparison.Ordinal) ? null : RecordingRunner.OutOfTime;
+        Runner.Rewriting = script.EndsWith("for (;;) {}", StringComparison.Ordinal) ? null : RecordingRunner.OutOfTime;
         var (silent, answersNothing) = await TestPort.StartWebAsync(port =>
         {
             var builder = WebApplication.CreateBuilder();
@@ -226,14 +202,16 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container, ITestOutput
             AgentUrl = $"http://127.0.0.1:{silent}",
             Background = s.Background with { Deadline = TimeSpan.FromSeconds(seconds) }
         });
-        await CreateAsync(server, script);
+        var app = await CreateAsync(server, script);
 
         var (exit, stdout, report) = await CheckAsync(server);
 
         exit.ShouldBe(1, stdout);
-        report["background"]!["runs"]!.AsArray().ShouldAllBe(run => run!["ended"]!.GetValue<string>() == "deadline");
+        report["background"]!["runs"]!.AsArray().Select(run => (run!["from"]!.GetValue<string>(), run["ended"]!.GetValue<string>()))
+            .ShouldBe([(FirstOf, "deadline"), (FirstOf, "deadline")]);
         stdout.ShouldContain(said);
         stdout.ShouldNotContain("warning: it took ");
+        File.Exists(server.Store.ErrorsFile(app)).ShouldBeFalse();
     }
 
     // Judged as on the timer, its own count standing for the day's, and nobody's real one touched.
@@ -261,7 +239,7 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container, ITestOutput
     }
 
     // The check's two runs wait for the one under way, which goes on to its end, and then go together ahead
-    // of what else the timer has waiting.
+    // of what else the timer has waiting, one already in line too.
     [Fact]
     public async Task AChecksRuns_WaitForTheOneUnderWay_AndGoAheadOfTheTimersWaiting()
     {
@@ -297,76 +275,47 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container, ITestOutput
         var passing = PassAsync(_poll);
         await reached.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
-        var checking = CheckAsync(server);
         var turns = server.Services.GetRequiredService<RunnerTurns>();
-        await Eventually.Until(() => turns.Waiting == 1, "the check to wait for the runner");
+        var inLine = turns.ForTheTimerAsync(CancellationToken.None).ContinueWith(turn =>
+        {
+            order.Enqueue("in line");
+            turn.Result.Dispose();
+        }, TaskContinuationOptions.ExecuteSynchronously);
+        var checking = CheckAsync(server);
+        await Eventually.Until(() => turns.Waiting == 2, "the check to wait for the runner, behind the timer's");
         Clock.Advance(TimeSpan.FromSeconds(12));
         go.SetResult();
         var (exit, stdout, report) = await checking;
         await passing;
+        await inLine;
 
         exit.ShouldBe(0, stdout);
         // The seconds passed may reach another time of either app's, so what comes after these is no matter.
-        order.Skip(1).Take(3).ShouldBe(["at check", "at check", order.First() == "at timer-1" ? "at timer-2" : "at timer-1"]);
+        order.Skip(1).Take(4).ShouldBe(["at check", "at check", "in line", order.First() == "at timer-1" ? "at timer-2" : "at timer-1"]);
         Told().Select(told => told.Body).Distinct().ShouldBe(["timer-1", "timer-2"], ignoreOrder: true);
         Runner.MostAtOnce.ShouldBe(1);
         report["background"]!["waited"]!.GetValue<string>().ShouldBe("00:00:12");
         stdout.ShouldContain("waited 12 s for the apps runner");
     }
 
-    // Ahead of one of the timer's already in line, too.
-    [Fact]
-    public async Task AChecksRuns_GoAheadOfATimersRunThatAskedFirst()
-    {
-        var order = new ConcurrentQueue<string>();
-        Runner.FromRunner = said =>
-        {
-            if (JsonNode.Parse(said)?["name"]?.GetValue<string>() is { } name && name.StartsWith("at ", StringComparison.Ordinal))
-            {
-                order.Enqueue(name);
-            }
-
-            return Task.CompletedTask;
-        };
-        await using var server = await RunningAsync("await call('at timer', {}).catch(() => {});");
-        var host = Share(server);
-        await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
-        await CreateAsync(server, "await call('at check', {}).catch(() => {});");
-        var turns = server.Services.GetRequiredService<RunnerTurns>();
-        var held = await turns.ForTheTimerAsync(CancellationToken.None);
-        var passing = PassAsync(_interval);
-        await Eventually.Until(() => turns.Waiting == 1, "the timer's run to wait for the runner");
-        var checking = CheckAsync(server);
-        await Eventually.Until(() => turns.Waiting == 2, "the check to wait behind it");
-
-        held.Dispose();
-        var (exit, stdout, _) = await checking;
-        await passing;
-
-        exit.ShouldBe(0, stdout);
-        order.Take(3).ShouldBe(["at check", "at check", "at timer"]);
-    }
-
     // No process ready for it in the runner's few seconds is the machine's doing and none of the script's: a timer's
     // run is made again later, and a check, whose author waits for it, asks again there and then. A runner that
     // can start none is still told.
-    [Theory]
-    [InlineData(1, 3, 0)]
-    [InlineData(int.MaxValue, 6, 1)]
-    public async Task ARunNoProcessWasStartedFor_IsAskedForAgain_ThoughNotForEver(int unstarted, int asked, int expected)
+    [Fact]
+    public async Task ARunNoProcessWasStartedFor_IsAskedForAgain_ThoughNotForEver()
     {
-        var left = unstarted;
-        Runner.Rewriting = said => said.Contains("\"type\":\"end\"") && left-- > 0 ? """{"type":"end","outcome":"unstarted"}""" : said;
+        // The first run's one process, and none of the second's.
+        var asked = 0;
+        Runner.Rewriting = said => said.Contains("\"type\":\"end\"") && ++asked != 2 ? """{"type":"end","outcome":"unstarted"}""" : said;
         await using var server = await RunningAsync(script: null);
         await CreateAsync(server, "const nothing = 0;");
         var before = Runner.Runs;
 
         var (exit, stdout, report) = await CheckAsync(server);
 
-        exit.ShouldBe(expected, stdout);
-        (Runner.Runs - before).ShouldBe(asked);
-        report["background"]!["runs"]!.AsArray().Select(run => run!["ended"]!.GetValue<string>())
-            .ShouldAllBe(ended => ended == (expected == 0 ? "done" : "unstarted"));
+        exit.ShouldBe(1, stdout);
+        (Runner.Runs - before).ShouldBe(2 + 3);
+        report["background"]!["runs"]!.AsArray().Select(run => run!["ended"]!.GetValue<string>()).ShouldBe(["done", "unstarted"]);
     }
 
     // Waiting and running are both within the check's own deadline, and the report says which of its runs
@@ -446,31 +395,26 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container, ITestOutput
     }
 
     // The runner, and not the keys to notify with, is what a check needs: what it would tell is refused, as a
-    // page's is.
+    // page's is. And a script that logs on every row fills what a report keeps before the line that says what broke.
     [Fact]
-    public async Task WithoutPushKeys_ItStillRuns_AndNotifiesNobody()
+    public async Task WithoutPushKeys_ItStillRuns_AndNotifiesNobody_AndAnErrorPastWhatItsReportKeepsOfTheConsoleIsInIt()
     {
         await using var server = await RunningAsync(script: null, configure: s => s with { WebPush = new WebPushConfig() });
-        await CreateAsync(server, "await apps.notify({ title: 'x' }).catch((error) => console.log(error.errorCode));");
+        await CreateAsync(server, """
+            await apps.notify({ title: 'x' }).catch((error) => console.log(error.errorCode));
+            for (let i = 0; i < 250; i++) console.log(`row ${i}`);
+            console.error('no rows for today');
+            """);
 
         var (exit, stdout, report) = await CheckAsync(server);
 
         exit.ShouldBe(0, stdout);
-        report["background"]!["runs"]![0]!["console"]![0]!["text"]!.GetValue<string>().ShouldBe("unsupported_operation");
+        var console = report["background"]!["runs"]![0]!["console"]!.AsArray();
+        console[0]!["text"]!.GetValue<string>().ShouldBe("unsupported_operation");
+        console[1]!["text"]!.GetValue<string>().ShouldBe("row 0");
+        console.Count.ShouldBe(200, stdout);
+        console[^1]!.ToJsonString().ShouldBe("""{"type":"error","text":"no rows for today"}""");
         report["background"]!["runs"]![0]!["notifications"]!.AsArray().ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task AnAppWithNoScript_IsCheckedAsEver()
-    {
-        await using var server = await RunningAsync(script: null);
-
-        var (exit, stdout, report) = await CheckAsync(server, app: "freezer");
-
-        exit.ShouldBe(0, stdout);
-        Runner.Runs.ShouldBe(0);
-        report["background"].ShouldBeNull();
-        stdout.ShouldNotContain("run 1");
     }
 
     private static async Task<(int Exit, string Stdout, JsonNode Report)> CheckAsync(

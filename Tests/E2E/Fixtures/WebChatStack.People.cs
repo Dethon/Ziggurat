@@ -8,9 +8,10 @@ namespace Tests.E2E.Fixtures;
 
 internal sealed partial class WebChatStack
 {
-    // The account behind an index past the seeded ones is made on first asking: each command is a .NET
-    // process started inside the container, about a second.
-    public async Task<string> SessionForAsync(int userIndex) => (await SeededAsync(userIndex)).Session;
+    public string SessionFor(int userIndex) => _users[userIndex].Session;
+
+    // What a test that reaches an app past the proxy presents to act as that person.
+    public Account AccountFor(int userIndex) => _users[userIndex].Account;
 
     public string ElsewhereHousehold { get; private set; } = "";
 
@@ -83,30 +84,10 @@ internal sealed partial class WebChatStack
     [GeneratedRegex("""<input type="hidden" name="(?<name>[^"]+)" value="(?<value>[^"]*)">""")]
     private static partial Regex AntiforgeryField();
 
-    // A failure is kept in the memoized task and reaches whichever test asks for that index.
-    public void Prefetch(int userIndex) =>
-        _ = SeededAsync(userIndex).ContinueWith(
-            t => _ = t.Exception, CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-
-    // What a test that reaches an app past the proxy presents to act as that person.
-    public async Task<Account> AccountForAsync(int userIndex) => (await SeededAsync(userIndex)).Account;
-
-    private Task<Seeded> SeededAsync(int userIndex) =>
-        _sessions.GetOrAdd(userIndex, index => new Lazy<Task<Seeded>>(() => SeedAsync(NameOf(index)))).Value;
-
     private sealed record Seeded(string Session, Account Account);
 
-    private async Task<Seeded> SeedAsync(string name)
-    {
-        var (_, created) = await AccountsAsync("create-user", "--name", name, "--sugary", "--webchat");
-        var made = WhoWasMade().Match(created);
-        var account = new Account(made.Groups["household"].Value, made.Groups["user"].Value);
-        var (_, session) = await AccountsAsync("mint-session", "--user", account.UserId);
-        return new Seeded(session.Trim(), account);
-    }
-
-    // As the operator runs them: docker exec accounts dotnet Accounts.dll <verb>.
+    // As the operator runs them: docker exec accounts dotnet Accounts.dll <verb>, a .NET process started
+    // inside the container, about a second of a core.
     public async Task<(int Exit, string Output)> AccountsAsync(params string[] args)
     {
         var queued = Stopwatch.StartNew();

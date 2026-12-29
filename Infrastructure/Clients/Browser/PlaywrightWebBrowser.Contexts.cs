@@ -7,21 +7,6 @@ namespace Infrastructure.Clients.Browser;
 // saved back to (browsing-as-person.md).
 public partial class PlaywrightWebBrowser
 {
-    public async Task ClearCookiesAsync()
-    {
-        foreach (var context in LiveContexts())
-        {
-            try
-            {
-                await context.ClearCookiesAsync();
-            }
-            catch (PlaywrightException)
-            {
-                // Already closed.
-            }
-        }
-    }
-
     // Asked inside the reconnect-retried operation, so a retry gets the new connection's context.
     internal async Task<IBrowserContext> ContextForAsync(string? person)
     {
@@ -183,14 +168,6 @@ public partial class PlaywrightWebBrowser
             {
                 // Already gone.
             }
-        }
-    }
-
-    private IReadOnlyList<IBrowserContext> LiveContexts()
-    {
-        lock (_contexts)
-        {
-            return [.. _contexts];
         }
     }
 

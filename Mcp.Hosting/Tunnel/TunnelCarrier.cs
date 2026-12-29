@@ -143,6 +143,23 @@ internal sealed class TunnelCarrier(bool counted, Action violated)
         }
     }
 
+    // Whether a message the other end may not have had says this.
+    public bool Holds(ReadOnlySpan<byte> words)
+    {
+        lock (_gate)
+        {
+            foreach (var message in _held)
+            {
+                if (message.Bytes.Span.IndexOf(words) >= 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
     // Starts again, for a new socket, from the first message the other end has not had: how many there
     // are to send again or for the first time, or null when that many is not something it can have had.
     // What this end has had goes with its own answer, so no ack of it is still owed.

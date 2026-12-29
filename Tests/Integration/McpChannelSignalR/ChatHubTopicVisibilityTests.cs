@@ -166,24 +166,26 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
 
     // Naming the topic is not a way in: every call that reads it, writes it, continues it or joins
     // its stream refuses another person's private topic, and in the words it uses for one that
-    // does not exist.
-    [Theory]
-    [MemberData(nameof(CallsByName))]
-    public async Task AnotherPersonsPrivateTopic_IsRefusedByName(string call)
+    // does not exist. One topic is asked every call in turn, a refused one leaving it as it was.
+    [Fact]
+    public async Task AnotherPersonsPrivateTopic_IsRefusedByName_WhateverIsCalled()
     {
         var fran = await ConnectAsync(Fran);
         var laura = await ConnectAsync(Laura);
         var topic = await StartTopicAsync(fran, "Fran's plum jam");
 
-        var refusal = await Should.ThrowAsync<HubException>(() => Call(call, laura, topic));
+        foreach (var call in _callsByName)
+        {
+            var refusal = await Should.ThrowAsync<HubException>(() => Call(call, laura, topic), call);
 
-        refusal.Message.ShouldContain("No such conversation");
-        var stored = (await _store.GetTopicAsync(Home, _agent, topic.ChatId, topic.TopicId)).ShouldNotBeNull();
-        (stored.Name, stored.Shared, stored.ConfigPatch).ShouldBe(("Fran's plum jam", false, null));
-        _sessions.TryGetSession(topic.TopicId, out _).ShouldBeTrue();
+            refusal.Message.ShouldContain("No such conversation", customMessage: call);
+            var stored = (await _store.GetTopicAsync(Home, _agent, topic.ChatId, topic.TopicId)).ShouldNotBeNull(call);
+            (stored.Name, stored.Shared, stored.ConfigPatch).ShouldBe(("Fran's plum jam", false, null), call);
+            _sessions.TryGetSession(topic.TopicId, out _).ShouldBeTrue(call);
+        }
     }
 
-    public static TheoryData<string> CallsByName =>
+    private static readonly IReadOnlyList<string> _callsByName =
     [
         "GetHistory", "GetHistoryOutline", "GetSteps", "GetConversationUsage", "MarkTopicRead", "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "SetTopicConfig",
         "GetApprovalsWaived", "SetApprovalsWaived",
@@ -377,23 +379,23 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
 
     // Continuing a shared topic is anyone's who sees it; what it is called, whether it exists and whether
     // it is archived, for everyone who lists it, stay its owner's to say.
-    [Theory]
-    [InlineData("SaveTopic")]
-    [InlineData("SetTopicArchived")]
-    [InlineData("DeleteTopic")]
-    public async Task ASharedTopic_IsRenamedArchivedOrDeletedByItsOwnerAlone(string call)
+    [Fact]
+    public async Task ASharedTopic_IsRenamedArchivedOrDeletedByItsOwnerAlone()
     {
         var fran = await ConnectAsync(Fran);
         var laura = await ConnectAsync(Laura);
         var topic = await StartTopicAsync(fran, "Fran's plum jam");
         await fran.InvokeAsync("SetTopicShared", topic.AgentId, topic.ChatId, topic.TopicId, true);
 
-        var refusal = await Should.ThrowAsync<HubException>(() => Call(call, laura, topic));
+        foreach (var call in new[] { "SaveTopic", "SetTopicArchived", "DeleteTopic" })
+        {
+            var refusal = await Should.ThrowAsync<HubException>(() => Call(call, laura, topic), call);
 
-        refusal.Message.ShouldContain("Only the person whose conversation this is");
-        var stored = (await _store.GetTopicAsync(Home, _agent, topic.ChatId, topic.TopicId)).ShouldNotBeNull();
-        stored.Name.ShouldBe("Fran's plum jam");
-        stored.ArchivedByHand.ShouldBeFalse();
+            refusal.Message.ShouldContain("Only the person whose conversation this is", customMessage: call);
+            var stored = (await _store.GetTopicAsync(Home, _agent, topic.ChatId, topic.TopicId)).ShouldNotBeNull(call);
+            stored.Name.ShouldBe("Fran's plum jam", call);
+            stored.ArchivedByHand.ShouldBeFalse(call);
+        }
     }
 
     // The model a conversation runs on is part of continuing it, so it is whoever continues it's to pick.
@@ -534,9 +536,8 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
 
     // Seeing every topic is reading them: another person's private topic is theirs alone to
     // continue, rename, delete or stop, and to mark read.
-    [Theory]
-    [MemberData(nameof(ChangesByName))]
-    public async Task SomeoneWhoSeesAll_CannotChangeAnotherPersonsPrivateTopic(string call)
+    [Fact]
+    public async Task SomeoneWhoSeesAll_CannotChangeAnotherPersonsPrivateTopic_WhateverIsCalled()
     {
         var fran = await ConnectAsync(Fran);
         var olga = await ConnectAsync(Olga, "sees-all");
@@ -544,14 +545,17 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         (await olga.InvokeAsync<bool>("StartSession", topic.AgentId, topic.TopicId, topic.ChatId, topic.ThreadId, topic.Name))
             .ShouldBeTrue();
 
-        await Should.ThrowAsync<HubException>(() => Call(call, olga, topic));
+        foreach (var call in _changesByName)
+        {
+            await Should.ThrowAsync<HubException>(() => Call(call, olga, topic), call);
 
-        var stored = (await _store.GetTopicAsync(Home, _agent, topic.ChatId, topic.TopicId)).ShouldNotBeNull();
-        (stored.Name, stored.ConfigPatch).ShouldBe(("Fran's plum jam", null));
-        (await ReceiveAsync()).ShouldBeEmpty();
+            var stored = (await _store.GetTopicAsync(Home, _agent, topic.ChatId, topic.TopicId)).ShouldNotBeNull(call);
+            (stored.Name, stored.ConfigPatch).ShouldBe(("Fran's plum jam", null), call);
+            (await ReceiveAsync()).ShouldBeEmpty(call);
+        }
     }
 
-    public static TheoryData<string> ChangesByName =>
+    private static readonly IReadOnlyList<string> _changesByName =
     [
         "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "SetTopicConfig",
         "SetApprovalsWaived", "CancelTopic", "SendTurn", "SendMessage", "EnqueueMessage", "CreateUploadTicket"

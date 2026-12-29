@@ -48,7 +48,7 @@ public sealed class HouseholdSpacesStore : IDisposable
 
     private static HouseholdSpacesState Reduce(HouseholdSpacesState state, IAction action) => action switch
     {
-        LoadHouseholdSpaces => state with { Notice = null },
+        LoadHouseholdSpaces => state with { Spaces = null, Notice = null },
         HouseholdSpacesLoaded a => state with { Spaces = a.Spaces },
         SaveHouseholdSpaces => state with { Saving = true, Notice = null },
         HouseholdSpacesSaved a => state with

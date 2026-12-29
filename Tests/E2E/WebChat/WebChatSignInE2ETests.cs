@@ -137,11 +137,15 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
     //
     // A link in a message to a page another service serves on this host (the agent's login link, the
     // logins page) is opened as that page by a full load, never routed inside the app, which in an
-    // installed app would leave the person on the chat with the login never opened. The stack routes no
-    // /browse, so the page that loads is the app's shell again: what tells a load from the app's own
-    // routing is that the window was replaced.
+    // installed app would leave the person on the chat with the login never opened. What tells a load from the
+    // app's own routing is that the page is asked for; the answer here is nothing to show, which leaves the
+    // window as it is.
+    //
+    // A device signed out from another one (a lost phone, say, signed out from the laptop's account page)
+    // stops being the person at once, not when it next tries to send: until it was told, its open chat stayed
+    // connected, was pushed the person's new private conversations and could open them.
     [SkippableFact]
-    public async Task ASignedOutBrowser_SignsInAsThemselves_ComesBackFromTheirAccountToTheirConversation_AndALinkToAnotherServicesPageLoadsIt()
+    public async Task ASignedOutBrowser_SignsInAsThemselves_ComesBackFromTheirAccountToTheirConversation_LoadsAnotherServicesPageALinkLeadsTo_AndSignedOutFromAnotherDeviceLeavesTheChat()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
@@ -204,15 +208,38 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
               document.querySelector('.messages-area, main, body').append(link);
             }
             """);
-        await page.EvaluateAsync("() => { window.beforeTheLink = true; }");
+        // The worker asks for it on the page's behalf, so it is the context that is asked, not the page.
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.Context.RouteAsync("**/browse/**", async route =>
+        {
+            asked.TrySetResult();
+            await route.FulfillAsync(new RouteFulfillOptions { Status = 204 });
+        });
 
         // A sibling's approval overlay can cover the page at any moment (testing.md, "E2E Tests").
         await ClickThroughApprovalsAsync(page, page.Locator("#message-link"));
 
-        // The page itself was loaded: the app's own window, routing the path as one of its own, would
-        // still carry what was set on it.
-        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/browse/"), _arrives);
-        (await page.EvaluateAsync<bool>("() => window.beforeTheLink === true")).ShouldBeFalse();
+        // Routed as one of the app's own, the path would have been asked of nobody.
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        await Assertions.Expect(open).ToHaveCountAsync(1);
+
+        // Two devices at once: the laptop is a context of the test's own beside this one. The other sessions
+        // are this browser's two, of its enrolment and of its sign-in.
+        await using var laptopContext = await fixture.ContextOfAsync(
+            page, (await fixture.AccountsAsync("mint-session", "--user", userId)).Output.Trim());
+        var laptop = await laptopContext.NewPageAsync();
+        await Assertions.Expect(page.GetByText("Connected", new PageGetByTextOptions { Exact = true }))
+            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
+        await laptop.GotoAsync(new Uri(new Uri(fixture.WebChatUrl), "/accounts/account").ToString());
+        var otherDevices = laptop.Locator("li[data-session-id]").Filter(new LocatorFilterOptions { HasNot = laptop.Locator(".this-device") });
+        foreach (var left in new[] { 2, 1 })
+        {
+            await Assertions.Expect(otherDevices).ToHaveCountAsync(left, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+            await otherDevices.First.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Sign out this device" }).ClickAsync();
+        }
+
+        await Assertions.Expect(laptop.Locator("li[data-session-id]")).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/accounts/sign-in"), _arrives);
     }
 
     // A platform authenticator that keeps discoverable credentials and verifies its user, standing

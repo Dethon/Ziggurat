@@ -13,8 +13,14 @@ namespace Tests.Integration.Clients;
 [Collection(PlaywrightCollections.IsolatedSessionsH)]
 public class ReadsWhereAnActionLeftTheTabTests(IsolatedSessionBrowserFixture fixture)
 {
+    [Trait("Category", "External")]
     [SkippableFact]
-    public async Task ThePageAnActionLedTo_IsReadAsItStands_Once_AndOneTheTabLeftOrSentItselfFromIsLoaded()
+    public Task APageAnActionLedTo_IsReadWhereItStands() => SideBySide.RunAsync(
+        ThePageAnActionLedTo_IsReadAsItStands_Once_AndOneTheTabLeftOrSentItselfFromIsLoaded,
+        ABrowseOfThePageTheActionAnsweredAt_ReadsWhereThatPageSentItself_AndASecondLoadsItAfresh,
+        ThePageAPersonsSubmitLedTo_IsReadInPlaceOnlyAsThem_AndTheAnonymousBrowseSaysSo);
+
+    private async Task ThePageAnActionLedTo_IsReadAsItStands_Once_AndOneTheTabLeftOrSentItselfFromIsLoaded()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -60,8 +66,7 @@ public class ReadsWhereAnActionLeftTheTabTests(IsolatedSessionBrowserFixture fix
 
     // The incident's own shape: the action answered at a page that then sent itself on. What stands on the
     // tab is still what the action led to, and the address the action answered with is how it is asked for.
-    [SkippableFact]
-    public async Task ABrowseOfThePageTheActionAnsweredAt_ReadsWhereThatPageSentItself_AndASecondLoadsItAfresh()
+    private async Task ABrowseOfThePageTheActionAnsweredAt_ReadsWhereThatPageSentItself_AndASecondLoadsItAfresh()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -93,8 +98,7 @@ public class ReadsWhereAnActionLeftTheTabTests(IsolatedSessionBrowserFixture fix
     // A person's tab is read in their context alone. The same address asked for without them is the
     // anonymous context's page, loaded there — and it says the site stands open as the person, so the
     // sign-in page a shop answers nobody with is not taken for the person's.
-    [SkippableFact]
-    public async Task ThePageAPersonsSubmitLedTo_IsReadInPlaceOnlyAsThem_AndTheAnonymousBrowseSaysSo()
+    private async Task ThePageAPersonsSubmitLedTo_IsReadInPlaceOnlyAsThem_AndTheAnonymousBrowseSaysSo()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 

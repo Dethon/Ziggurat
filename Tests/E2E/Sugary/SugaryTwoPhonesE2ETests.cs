@@ -15,17 +15,28 @@ namespace Tests.E2E.Sugary;
 [Trait("Category", "E2E")]
 public class SugaryTwoPhonesE2ETests(WebChatE2EFixture fixture)
 {
+    [SkippableFact]
+    public async Task WhatOnePhoneSaved_StandsOnTheOther()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
+
+        await SideBySide.RunAsync(
+            TwoPhonesEditingOneDose_EachChangeStands,
+            ADayBothPhonesChanged_IsShownAsItIsNow_AndTheNextSaveKeepsIt,
+            APeriodRecordedFromADayTheOtherPhoneChanged_WaitsForTheDayToBeSeen,
+            AMealsNoteBothPhonesChanged_IsShownAsItIsNow_InTheListTooAndItsTimeKeepsItsSeconds,
+            ASessionStartedWhileOneRunsOnTheOtherPhone_IsRefusedOverTheOneRunning_WhichIsThenShown,
+            ADoseForAMealTheOtherPhoneDeleted_SaysTheMealIsGone_AndIsThenSavedWithoutIt);
+    }
+
     // One corrected a dose's units and saved, then the other — whose sheet had opened before — added a
     // note and saved, and the units were back to what that sheet had loaded, a dose she did not take on
     // record with nobody told. Each sheet sends what it opened with, and only what it changed is laid
     // over the dose.
-    [SkippableFact]
-    public async Task TwoPhonesEditingOneDose_EachChangeStands()
+    private async Task TwoPhonesEditingOneDose_EachChangeStands()
     {
-        Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
-
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var eva = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var eva = fixture.AccountFor(fixture.NextUserIndex());
         using var api = ApiOf(eva);
         // Seconds past the minute, as a dose saved with one tap has: the sheet shows it to the minute.
         var takenAt = PastTheMinute(DateTimeOffset.UtcNow.AddMinutes(-30));
@@ -39,7 +50,7 @@ public class SugaryTwoPhonesE2ETests(WebChatE2EFixture fixture)
         created.EnsureSuccessStatusCode();
         var dose = (await created.Content.ReadFromJsonAsync<JsonNode>())!["id"]!.GetValue<string>();
 
-        var browser = (await fixture.CreatePageAsync()).Context.Browser!;
+        var browser = fixture.Browser;
         await using var phone = await PhoneAsync(browser, eva);
         await using var tablet = await PhoneAsync(browser, eva);
         var first = await DoseSheetAsync(phone, tag);
@@ -65,14 +76,11 @@ public class SugaryTwoPhonesE2ETests(WebChatE2EFixture fixture)
     // what it had opened with, so the next save put back the flow and symptoms the first had written,
     // which nobody had touched on it. The sheet shows the day as it is now instead, and only what is
     // changed from there goes out.
-    [SkippableFact]
-    public async Task ADayBothPhonesChanged_IsShownAsItIsNow_AndTheNextSaveKeepsIt()
+    private async Task ADayBothPhonesChanged_IsShownAsItIsNow_AndTheNextSaveKeepsIt()
     {
-        Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
-
-        var eva = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var eva = fixture.AccountFor(fixture.NextUserIndex());
         using var api = ApiOf(eva);
-        var browser = (await fixture.CreatePageAsync()).Context.Browser!;
+        var browser = fixture.Browser;
         await using var phone = await PhoneAsync(browser, eva);
         await using var tablet = await PhoneAsync(browser, eva);
         var first = await TodaysSheetAsync(phone);
@@ -106,14 +114,11 @@ public class SugaryTwoPhonesE2ETests(WebChatE2EFixture fixture)
 
     // The day goes before the period recorded from its sheet, so a day refused stops there: nothing is
     // recorded behind a message about something else.
-    [SkippableFact]
-    public async Task APeriodRecordedFromADayTheOtherPhoneChanged_WaitsForTheDayToBeSeen()
+    private async Task APeriodRecordedFromADayTheOtherPhoneChanged_WaitsForTheDayToBeSeen()
     {
-        Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
-
-        var eva = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var eva = fixture.AccountFor(fixture.NextUserIndex());
         using var api = ApiOf(eva);
-        var browser = (await fixture.CreatePageAsync()).Context.Browser!;
+        var browser = fixture.Browser;
         await using var phone = await PhoneAsync(browser, eva);
         await using var tablet = await PhoneAsync(browser, eva);
         var first = await TodaysSheetAsync(phone);
@@ -137,13 +142,10 @@ public class SugaryTwoPhonesE2ETests(WebChatE2EFixture fixture)
     // A meal's note alone, changed on both phones. The first's save cut the meal's time to the minute, so
     // the dose taken with it, still at its second, was no longer drawn under it; and the second's refusal
     // told her to close and open the meal again, which opened the same old one to be refused again.
-    [SkippableFact]
-    public async Task AMealsNoteBothPhonesChanged_IsShownAsItIsNow_InTheListTooAndItsTimeKeepsItsSeconds()
+    private async Task AMealsNoteBothPhonesChanged_IsShownAsItIsNow_InTheListTooAndItsTimeKeepsItsSeconds()
     {
-        Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
-
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var eva = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var eva = fixture.AccountFor(fixture.NextUserIndex());
         using var api = ApiOf(eva);
         var eatenAt = PastTheMinute(DateTimeOffset.UtcNow.AddMinutes(-60));
         (await api.PostAsJsonAsync("/api/meals", new JsonObject
@@ -158,7 +160,7 @@ public class SugaryTwoPhonesE2ETests(WebChatE2EFixture fixture)
             ["dose"] = new JsonObject { ["units"] = 2 }
         })).EnsureSuccessStatusCode();
 
-        var browser = (await fixture.CreatePageAsync()).Context.Browser!;
+        var browser = fixture.Browser;
         await using var phone = await PhoneAsync(browser, eva);
         await using var tablet = await PhoneAsync(browser, eva);
         var first = await MealSheetAsync(phone, tag);
@@ -191,14 +193,11 @@ public class SugaryTwoPhonesE2ETests(WebChatE2EFixture fixture)
 
     // A walk going on one phone, and the gym started from the other, whose log had not heard of it: it was
     // told to check the numbers, with no session on its screen to stop.
-    [SkippableFact]
-    public async Task ASessionStartedWhileOneRunsOnTheOtherPhone_IsRefusedOverTheOneRunning_WhichIsThenShown()
+    private async Task ASessionStartedWhileOneRunsOnTheOtherPhone_IsRefusedOverTheOneRunning_WhichIsThenShown()
     {
-        Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
-
-        var eva = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var eva = fixture.AccountFor(fixture.NextUserIndex());
         using var api = ApiOf(eva);
-        var browser = (await fixture.CreatePageAsync()).Context.Browser!;
+        var browser = fixture.Browser;
         await using var phone = await PhoneAsync(browser, eva);
         var page = await LogAsync(phone);
         await Assertions.Expect(page.Locator(".tile-exercise").First)
@@ -221,13 +220,10 @@ public class SugaryTwoPhonesE2ETests(WebChatE2EFixture fixture)
 
     // The meal a dose was for, deleted on the other phone while the dose was typed: what she typed stays, the
     // meal is off the sheet, and the dose is saved without it.
-    [SkippableFact]
-    public async Task ADoseForAMealTheOtherPhoneDeleted_SaysTheMealIsGone_AndIsThenSavedWithoutIt()
+    private async Task ADoseForAMealTheOtherPhoneDeleted_SaysTheMealIsGone_AndIsThenSavedWithoutIt()
     {
-        Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
-
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var eva = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var eva = fixture.AccountFor(fixture.NextUserIndex());
         using var api = ApiOf(eva);
         var created = await api.PostAsJsonAsync("/api/meals", new JsonObject
         {
@@ -240,7 +236,7 @@ public class SugaryTwoPhonesE2ETests(WebChatE2EFixture fixture)
         });
         created.EnsureSuccessStatusCode();
         var meal = (await created.Content.ReadFromJsonAsync<JsonNode>())!["id"]!.GetValue<string>();
-        var browser = (await fixture.CreatePageAsync()).Context.Browser!;
+        var browser = fixture.Browser;
         await using var phone = await PhoneAsync(browser, eva);
         var page = await LogAsync(phone);
         await page.Locator(".tile-dose").ClickAsync(new LocatorClickOptions { Timeout = 30_000 });

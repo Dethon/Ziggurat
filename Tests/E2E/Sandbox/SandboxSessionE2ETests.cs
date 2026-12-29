@@ -249,7 +249,7 @@ public class SandboxSessionE2ETests(SandboxE2EFixture fixture)
 
         Stdout(filled).ShouldBe("full\n", filled.ToString());
         Stdout(elsewhere).ShouldBe("fine\n", elsewhere.ToString());
-        refused.ToString().ShouldContain("Everything it was running has been stopped");
+        refused.ToString().ShouldContain("Everything it was running has been stopped", customMessage: refused.ToString());
         Stdout(again).ShouldBe("0\nroom\n", again.ToString());
     }
 

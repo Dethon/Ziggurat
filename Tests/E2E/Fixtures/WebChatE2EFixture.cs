@@ -1,3 +1,5 @@
+using System.Net.Http.Json;
+using Domain.DTOs.Admin;
 using Domain.DTOs.Channel;
 using Microsoft.Playwright;
 
@@ -34,7 +36,7 @@ public class WebChatE2EFixture : E2EFixtureBase
 
     // The account a user index signs in as, which a test reaching the Sugary server past the proxy
     // names in the session check's headers.
-    public Task<Account> AccountForAsync(int userIndex) => Stack.AccountForAsync(userIndex);
+    public Account AccountFor(int userIndex) => Stack.AccountFor(userIndex);
 
     public Task<string> RedisAsync(params string[] command) => Stack.RedisAsync(command);
 
@@ -63,30 +65,27 @@ public class WebChatE2EFixture : E2EFixtureBase
 
     public TimeSpan RecordingCap => Stack.RecordingCap;
 
-    // Walks this collection's own block of user identities, one per test and never back. The
-    // modulo is a backstop for a collection that outgrows its block, not the intended path — see
+    // Walks this collection's own block of user identities, one per test and never back: see
     // WebChatStack for what a reused identity costs.
     private int _userIndex = -1;
     private int _userBlock;
     private string _space = "";
 
-    // Asking for one makes the next one in the background, so a collection's tests find their user
-    // already made.
     public int NextUserIndex()
     {
         var next = Interlocked.Increment(ref _userIndex);
-        Stack.Prefetch(IndexAt(next + 1));
-        return IndexAt(next);
+        return next < WebChatStack.UsersPerCollection
+            ? _userBlock + next
+            : throw new InvalidOperationException(
+                $"this collection has handed out its {WebChatStack.UsersPerCollection} users: raise {nameof(WebChatStack.UsersPerCollection)}");
     }
-
-    private int IndexAt(int position) => _userBlock + (int)((uint)position % WebChatStack.UsersPerCollection);
 
     // Every page of the chat client is behind the session check, so a test's page carries its
     // user's session before it opens anything: the account for that index, made on first asking,
     // signed in by a minted session rather than a passkey ceremony.
     public async Task<IPage> CreateSignedInPageAsync(
         int userIndex, bool hasTouch = false, bool isMobile = false, bool withServiceWorker = false) =>
-        await CreatePageSignedInAsync(await Stack.SessionForAsync(userIndex), hasTouch, isMobile, withServiceWorker);
+        await CreatePageSignedInAsync(Stack.SessionFor(userIndex), hasTouch, isMobile, withServiceWorker);
 
     // A page signed in by a session the test minted itself, for a person the stack's users are not —
     // an owner, say, since every one of them is a member.
@@ -108,21 +107,91 @@ public class WebChatE2EFixture : E2EFixtureBase
         return page;
     }
 
-    // The page the collection's tests hand on to each other (StandingPage), of which kind of screen, and the
-    // agent it opened on: taken, it is nobody's until it is kept again, so a test that failed on it hands on
-    // nothing. A page made since closed it with the fixture's others.
-    internal sealed record Standing(string Kind, IPage Page, string? AgentId);
-
-    private Standing? _standing;
-
-    internal Standing? TakeStandingPage(string kind)
+    // What a page the collection's tests hand on to each other is: a member's chat, for a phone or not
+    // (StandingPage), or the admin area of an owner, of the home or of the second household (OwnersPage).
+    internal readonly record struct PageKind(bool HasTouch, bool IsMobile, bool IsOwners = false, bool IsElsewhere = false)
     {
-        var stood = _standing is { Page.IsClosed: false } standing && standing.Kind == kind ? standing : null;
-        _standing = null;
+        public static PageKind Owner => new(false, false, IsOwners: true);
+        public static PageKind OwnerElsewhere => Owner with { IsElsewhere = true };
+    }
+
+    // Such a page: whose it is, the agent it opened on, and the page of the person's other device, once a test
+    // asked for it.
+    internal sealed record Standing(IPage Page, PageKind Kind, string Person)
+    {
+        public string? AgentId { get; set; }
+        public IPage? OtherDevice { get; set; }
+    }
+
+    private readonly List<Standing> _standing = [];
+    private readonly List<Standing> _lent = [];
+
+    // Taken, it is nobody's until it is kept again. Null where none of the kind is standing.
+    internal Standing? TakeStandingPage(PageKind kind)
+    {
+        var stood = _standing.LastOrDefault(page => page.Kind == kind);
+        if (stood is not null)
+        {
+            _standing.Remove(stood);
+            _lent.Add(stood);
+        }
+
         return stood;
     }
 
-    internal void KeepStandingPage(Standing standing) => _standing = standing;
+    // Set aside: a test that makes a page of its own closes the fixture's others, and not these.
+    internal async Task<Standing> CreateStandingPageAsync(PageKind kind)
+    {
+        var (person, session) = kind.IsOwners ? await OwnerAsync(kind.IsElsewhere) : member();
+        var page = await CreatePageSignedInAsync(session, kind.HasTouch, kind.IsMobile);
+        SetAside(page.Context);
+        var standing = new Standing(page, kind, person);
+        _lent.Add(standing);
+        return standing;
+
+        (string, string) member()
+        {
+            var user = NextUserIndex();
+            return (NameOf(user), Stack.SessionFor(user));
+        }
+    }
+
+    // The stack's people are members; an owner is made, as the operator's command makes one.
+    private async Task<(string Person, string Session)> OwnerAsync(bool elsewhere)
+    {
+        var name = $"Owner {Guid.NewGuid().ToString("N")[..6]}";
+        return (name, (await Stack.PersonAsync(name, "owner", elsewhere)).Session);
+    }
+
+    // Not opened yet the first time: the page is blank.
+    internal async Task<IPage> OtherDeviceStandingByAsync(IPage page)
+    {
+        var standing = _lent.Single(lent => lent.Page == page);
+        if (standing.OtherDevice is null)
+        {
+            var context = await OtherDeviceOfAsync(page);
+            SetAside(context);
+            standing.OtherDevice = await context.NewPageAsync();
+        }
+
+        return standing.OtherDevice;
+    }
+
+    internal void KeepStandingPage(Standing standing)
+    {
+        _lent.Remove(standing);
+        _standing.Add(standing);
+    }
+
+    internal async Task CloseStandingPageAsync(Standing standing)
+    {
+        _lent.Remove(standing);
+        await CloseAsync(standing.Page.Context);
+        if (standing.OtherDevice is { } other)
+        {
+            await CloseAsync(other.Context);
+        }
+    }
 
     public const string SessionCookieName = "ziggurat_session";
 
@@ -148,6 +217,10 @@ public class WebChatE2EFixture : E2EFixtureBase
         return context;
     }
 
+    // The page's person on a device of theirs that kept nothing of it. The caller closes it.
+    public async Task<IBrowserContext> OtherDeviceOfAsync(IPage page) =>
+        await ContextOfAsync(page, (await page.Context.CookiesAsync()).Single(c => c.Name == SessionCookieName).Value);
+
     public static string NameOf(int userIndex) => WebChatStack.NameOf(userIndex);
 
     // A person of the home household a test makes for itself, by name and role (owner or member):
@@ -160,6 +233,27 @@ public class WebChatE2EFixture : E2EFixtureBase
     public Task<(string UserId, string Session)> PersonElsewhereAsync(string name, string role) =>
         Stack.PersonAsync(name, role, elsewhere: true);
 
+    // What one of that household's owners changes of a member of it, for a test about what the change does: the
+    // page it is changed on is HouseholdMembersE2ETests'.
+    public async Task EditElsewhereAsync(string ownersSession, string memberId, MemberEdit edit)
+    {
+        using var client = new HttpClient(new HttpClientHandler
+        {
+            ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
+            UseCookies = false
+        })
+        { BaseAddress = new Uri(DefaultSpaceUrl) };
+        using var request = new HttpRequestMessage(HttpMethod.Put, AdminProtocol.Member(memberId));
+        request.Content = JsonContent.Create(edit);
+        request.Headers.Add(AdminProtocol.RequestHeader, AdminProtocol.RequestHeaderValue);
+        request.Headers.Add("Cookie", $"{SessionCookieName}={ownersSession}");
+        using var answer = await client.SendAsync(request);
+        if (!answer.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException($"The member was not changed: {answer.StatusCode} {await answer.Content.ReadAsStringAsync()}");
+        }
+    }
+
     public string ElsewhereHousehold => Stack.ElsewhereHousehold;
 
     // The accounts service's commands, for a test that needs a link or a command as the operator runs it.
@@ -171,7 +265,6 @@ public class WebChatE2EFixture : E2EFixtureBase
     {
         _stack = await WebChatStack.AcquireAsync(ct);
         (_userBlock, _space) = _stack.ReserveSlice();
-        _stack.Prefetch(IndexAt(0));
     }
 
     protected override Task StopContainersAsync() => WebChatStack.ReleaseAsync();
@@ -185,9 +278,11 @@ public class WebChatE2EFixture : E2EFixtureBase
 // chat classes, the gesture suites and the dictation cases — so shortening any one of them alone
 // moved nothing.
 //
-// What used to make a split expensive was a browser per collection; the base class shares one now,
-// so a collection costs its contexts and nothing else. What used to make the dictation cases
-// unsplittable was the stub's single transcript, which is now kept per space.
+// What used to make a split expensive was a browser per collection; the base class shares one now. What
+// used to make the dictation cases unsplittable was the stub's single transcript, which is now kept per
+// space. What a split still costs is an app start: a collection's tests hand one page on (StandingPage),
+// so the tests of a phone sit together, those of two people sit together, and a class joins the collection
+// whose pages it can take.
 [CollectionDefinition(WebChatE2ECollections.Chat)]
 public class WebChatE2EChatCollection : ICollectionFixture<WebChatE2EFixture>;
 
@@ -224,9 +319,7 @@ public class WebChatE2ESugaryCollection : ICollectionFixture<WebChatE2EFixture>;
 [CollectionDefinition(WebChatE2ECollections.Admin)]
 public class WebChatE2EAdminCollection : ICollectionFixture<WebChatE2EFixture>;
 
-// Two or more people of their own each, in a topic of their own: shared topics, a sees-all grant
-// withdrawn, a session ended elsewhere. Steering a queued message into a held reply runs here too,
-// rather than behind the queue's own cases, whose chain it made the run's longest.
+// Steering a queued message into a held reply, a reply rolled again, and the household's apps.
 [CollectionDefinition(WebChatE2ECollections.People)]
 public class WebChatE2EPeopleCollection : ICollectionFixture<WebChatE2EFixture>;
 
@@ -240,9 +333,6 @@ public class WebChatE2ESignInCollection : ICollectionFixture<WebChatE2EFixture>;
 
 // The admin pages and the people classes, each split once more by length: their classes make their
 // own owners and people and change only what they made, so neither half waits on the other.
-[CollectionDefinition(WebChatE2ECollections.AdminPages)]
-public class WebChatE2EAdminPagesCollection : ICollectionFixture<WebChatE2EFixture>;
-
 [CollectionDefinition(WebChatE2ECollections.Sharing)]
 public class WebChatE2ESharingCollection : ICollectionFixture<WebChatE2EFixture>;
 
@@ -264,11 +354,11 @@ public class WebChatE2EListScrollCollection : ICollectionFixture<WebChatE2EFixtu
 [CollectionDefinition(WebChatE2ECollections.DictationLong)]
 public class WebChatE2EDictationLongCollection : ICollectionFixture<WebChatE2EFixture>;
 
-// Rewriting a conversation, out of Conversation.
+// Rewriting a conversation, and the short cases of a turn that waits on an approval, out of Approvals.
 [CollectionDefinition(WebChatE2ECollections.Rewrites)]
 public class WebChatE2ERewritesCollection : ICollectionFixture<WebChatE2EFixture>;
 
-// Messages queued behind a running reply, and stopped there: several turns in one case, so a chain of its own. The twenty-fourth, which fills the slices the stack has
+// The app opened again, its second half. The twenty-fourth, which fills the slices the stack has
 // (WebChatCollectionSliceTests): a further collection needs a space name and CollectionSlices raised.
 [CollectionDefinition(WebChatE2ECollections.Queue)]
 public class WebChatE2EQueueCollection : ICollectionFixture<WebChatE2EFixture>;
@@ -301,7 +391,6 @@ public static class WebChatE2ECollections
     public const string People = "WebChatE2E.People";
     public const string Conversation = "WebChatE2E.Conversation";
     public const string SignIn = "WebChatE2E.SignIn";
-    public const string AdminPages = "WebChatE2E.AdminPages";
     public const string Sharing = "WebChatE2E.Sharing";
     public const string Members = "WebChatE2E.Members";
     public const string DictationStrip = "WebChatE2E.DictationStrip";

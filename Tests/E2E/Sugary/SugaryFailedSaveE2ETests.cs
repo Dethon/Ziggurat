@@ -80,8 +80,8 @@ public class SugaryFailedSaveE2ETests(WebChatE2EFixture fixture)
 
     private async Task<IBrowserContext> PhoneAsync()
     {
-        var person = await fixture.AccountForAsync(fixture.NextUserIndex());
-        var browser = (await fixture.CreatePageAsync()).Context.Browser!;
+        var person = fixture.AccountFor(fixture.NextUserIndex());
+        var browser = fixture.Browser;
         return await browser.NewContextAsync(new BrowserNewContextOptions
         {
             ViewportSize = new ViewportSize { Width = 390, Height = 844 },

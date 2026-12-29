@@ -208,10 +208,15 @@ async function tryStart(within) {
   }
   const errors = lastOf(child.stderr).catch(() => "");
   const lines = linesOf(child.stdout);
-  const late = setTimeout(() => end(child), within);
+  // One given up on may have said it is ready just before: ended all the same, it has not started.
+  let gaveUp = false;
+  const late = setTimeout(() => {
+    gaveUp = true;
+    end(child);
+  }, within);
   try {
     const first = await lines.next();
-    if (!first.done && first.value === '{"type":"ready"}') {
+    if (!gaveUp && !first.done && first.value === '{"type":"ready"}') {
       return { child, lines, errors };
     }
   } catch {

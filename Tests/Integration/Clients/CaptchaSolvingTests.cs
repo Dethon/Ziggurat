@@ -11,7 +11,7 @@ namespace Tests.Integration.Clients;
 
 // The paid solver is asked for what it can answer and nobody else will: a captcha of DataDome's in the place of
 // a page that may be asked for again. A check that clears itself, a ban, and a page of the site's own are none.
-[Collection(PlaywrightCollections.IsolatedSessionsC)]
+[Collection(PlaywrightCollections.IsolatedSessionsB)]
 public class CaptchaSolvingTests(IsolatedSessionBrowserFixture fixture) : IAsyncLifetime
 {
     private const string Vendor = "https://geo.captcha-delivery.com";
@@ -49,7 +49,8 @@ public class CaptchaSolvingTests(IsolatedSessionBrowserFixture fixture) : IAsync
             return;
         }
 
-        _browser = new PlaywrightWebBrowser(_solver, browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint));
+        _browser = new PlaywrightWebBrowser(_solver, browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint),
+            gestureDeadline: CamoufoxBackend.Patience, wallPatience: CamoufoxBackend.Patience);
         await _browser.EnsureInitializedAsync();
         await _browser.RouteOnContextAsync("https://*.captcha-delivery.com/**", route => AnswerAsync(route, 200, ""));
         await _browser.RouteOnContextAsync("https://js.datadome.co/**", route => AnswerAsync(route, 200, ""));
@@ -106,28 +107,17 @@ public class CaptchaSolvingTests(IsolatedSessionBrowserFixture fixture) : IAsync
         asked.WebsiteUrl.ShouldBe($"{_site}/captcha");
     }
 
-    [SkippableFact]
-    public async Task ACaptchaTheSolverCouldNotAnswer_IsAPersons_AndSaysWhyItStands()
-    {
-        _solver.Refuses = "out of credit";
-
-        var read = await BrowseAsync("/captcha");
-
-        read.Wall.ShouldBe(new BotWall("DataDome", BotWallKind.Person));
-        read.ErrorMessage.ShouldNotBeNull().ShouldContain("out of credit");
-        _solver.Asked.Count.ShouldBe(1);
-    }
-
-    // The captcha's status is not the page's answer, which would be a page that sent itself onto an error and is
+    // Here one a page sent itself onto: the captcha's status is not the page's answer, which would be a page that sent itself onto an error and is
     // asked for once more: the solver would be, too.
     [SkippableFact]
-    public async Task ACaptchaAPageSentItselfOnto_IsNotPaidForAgainOnceItFailed()
+    public async Task ACaptchaTheSolverCouldNotAnswer_IsAPersons_SaysWhyItStands_AndIsNotPaidForAgain()
     {
         _solver.Refuses = "out of credit";
 
         var read = await BrowseAsync("/moves");
 
         read.Wall.ShouldBe(new BotWall("DataDome", BotWallKind.Person));
+        read.ErrorMessage.ShouldNotBeNull($"{read.Url} read as {read.Content}").ShouldContain("out of credit");
         _solver.Asked.Count.ShouldBe(1);
     }
 
@@ -141,24 +131,16 @@ public class CaptchaSolvingTests(IsolatedSessionBrowserFixture fixture) : IAsync
         _solver.Asked.ShouldBeEmpty();
     }
 
-    // Every page of a site it guards carries the vendor's script, its "not found" too: told as a captcha, the
+    // Asking for the answer to a posted form again posts it again: a second order. The form is on the site's "not
+    // found", which carries the vendor's script as every page of a site it guards does: told as a captcha, the
     // person was handed a page that is not there.
     [SkippableFact]
-    public async Task APageThatIsNotThere_OnAGuardedSite_IsNotThere()
+    public async Task ACaptchaAnActionLedTo_IsToldAndNeverSolved_AndAPageThatIsNotThereIsNone()
     {
-        var read = await BrowseAsync("/gone");
-
-        read.HttpStatus.ShouldBe(404);
-        read.Wall.ShouldBeNull();
-        read.Content.ShouldNotBeNull().ShouldContain("We have no such page.");
-        _solver.Asked.ShouldBeEmpty();
-    }
-
-    // Asking for the answer to a posted form again posts it again: a second order.
-    [SkippableFact]
-    public async Task ACaptchaAnActionLedTo_IsToldAndNeverSolved()
-    {
-        await BrowseAsync("/shop");
+        var gone = await BrowseAsync("/gone");
+        gone.HttpStatus.ShouldBe(404);
+        gone.Wall.ShouldBeNull();
+        gone.Content.ShouldNotBeNull().ShouldContain("We have no such page.");
         var snapshot = (await _browser!.SnapshotAsync(new SnapshotRequest(_sessionId))).Snapshot;
 
         var ordered = await _browser.ActionAsync(new WebActionRequest(_sessionId, RefOf(snapshot, "Order")));

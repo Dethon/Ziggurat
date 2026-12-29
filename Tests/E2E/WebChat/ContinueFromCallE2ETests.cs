@@ -15,7 +15,7 @@ public class ContinueFromCallE2ETests(WebChatE2EFixture fixture)
 {
     // The reply searches and asks its person, and the answer it gets refuses every request. Gone on from the search,
     // straight after the failure, it asks again without searching again, and both ways it went are versions of one
-    // reply, which a reload draws the same.
+    // reply, which is read again the same.
     [SkippableFact]
     public async Task AReplyThatFailsOnEveryRetry_IsGoneOnFromAnEarlierCall_AndWhatFollowedThatCallIsKeptAsAVersion()
     {
@@ -69,13 +69,12 @@ public class ContinueFromCallE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(page.Locator(".turn-activity .activity-title")).ToHaveTextAsync(["Used 2 tools"]);
             await Assertions.Expect(page.Locator(".toast")).ToHaveCountAsync(0);
 
-            await WebChatE2ETests.ReloadWebChatAsync(page);
-            await OpenTopicPastTheOverlayAsync(page, topic);
-            await Assertions.Expect(position).ToHaveTextAsync("2/2", _patiently);
-            await Named(page.Locator(".messages-area"), "Previous version").ClickAsync();
-            await Assertions.Expect(position).ToHaveTextAsync("1/2", _patiently);
-            await Assertions.Expect(replies).ToHaveCountAsync(0);
-            await Assertions.Expect(page.Locator(".turn-activity .activity-badge")).ToHaveTextAsync("Interrupted");
+            var other = await StandingPage.OnTheirOtherDeviceAsync(fixture, page, topic);
+            await Assertions.Expect(other.Locator(".version-position")).ToHaveTextAsync("2/2", _patiently);
+            await Named(other.Locator(".messages-area"), "Previous version").ClickAsync();
+            await Assertions.Expect(other.Locator(".version-position")).ToHaveTextAsync("1/2", _patiently);
+            await Assertions.Expect(other.Locator(".chat-message.assistant")).ToHaveCountAsync(0);
+            await Assertions.Expect(other.Locator(".turn-activity .activity-badge")).ToHaveTextAsync("Interrupted");
         });
     }
 

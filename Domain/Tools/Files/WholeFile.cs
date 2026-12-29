@@ -9,9 +9,13 @@ namespace Domain.Tools.Files;
 // written, since whoever changed it since has the last word.
 public static class WholeFile
 {
-    // What a kept file's name ends with for the note, and for what the place held.
+    // What a kept file's name ends with for the note, for the note until it is written, and for what the place held.
     private const string Note = ".halfway";
+    private const string Unwritten = ".unwritten";
     private const string Before = ".before";
+
+    // Nobody else opens a file held so, and it can be renamed, which Windows has to be asked for.
+    private static readonly FileShare _held = OperatingSystem.IsWindows() ? FileShare.Delete : FileShare.None;
 
     // Whatever another program has a file open for, it is no reason not to write what the file holds.
     private const FileShare Shared = FileShare.ReadWrite | FileShare.Delete;
@@ -86,7 +90,7 @@ public static class WholeFile
 
     private static void Undo(string file, string written)
     {
-        // Empty where the server was killed before it wrote anything else.
+        // Empty where the machine went down before the disk had what the note says.
         if (written.Length > 0 && !Directory.Exists(Path.GetDirectoryName(written)))
         {
             throw new DirectoryNotFoundException("Its disk may be away.");
@@ -174,7 +178,12 @@ public static class WholeFile
         }
         finally
         {
-            File.Delete(beside);
+            // Asked of a directory that is closed, a file that never was cannot be deleted either.
+            if (File.Exists(beside))
+            {
+                File.Delete(beside);
+            }
+
             Settle(file);
         }
     }
@@ -263,13 +272,25 @@ public static class WholeFile
 
     private static string NoteOf(string kept) => Path.ChangeExtension(kept, Note);
 
-    // Held open for as long as what it names is being written, which a server that was killed no longer does.
+    // Held open for as long as what it names is being written, which a server that was killed no longer does. A file is
+    // there an instant before it is held, so it has the note's name only once it is: whoever looks for notes just then
+    // held it first, and the file was refused.
     private static FileStream Noted(string file, string written)
     {
-        var note = new FileStream(file + Note, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        note.Write(System.Text.Encoding.UTF8.GetBytes(written));
-        note.Flush();
-        return note;
+        var note = new FileStream(file + Unwritten, FileMode.CreateNew, FileAccess.Write, _held);
+        try
+        {
+            note.Write(System.Text.Encoding.UTF8.GetBytes(written));
+            note.Flush();
+            DiskTransfer.Rename(file + Unwritten, file + Note);
+            return note;
+        }
+        catch
+        {
+            note.Dispose();
+            File.Delete(file + Unwritten);
+            throw;
+        }
     }
 
     // The note first: without what the place held it could be undone no more.

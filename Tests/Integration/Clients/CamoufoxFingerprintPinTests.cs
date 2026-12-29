@@ -63,7 +63,10 @@ public class CamoufoxFingerprintPinTests
     {
         await using var container = TestContainers.Container(Image, "camoufox-fingerprint")
             .WithPortBinding(9377, true)
-            .WithEnvironment(CamoufoxBackend._gpuProbePatience.Name, CamoufoxBackend._gpuProbePatience.Seconds)
+            // A device drawn as Linux has the launcher ask the browser what it draws with before it serves, and
+            // exit when the answer takes over 30 s, which it did as the suite started all its containers at
+            // once. Compose starts one again; here it is waited for, within the time a start has.
+            .WithEnvironment("CAMOUCAT_GPU_PROBE_TIMEOUT_S", "100")
             .WithVolumeMount(volume, "/data")
             .WithCreateParameterModifier(p => (p.HostConfig ??= new()).ShmSize = 512L * 1024 * 1024)
             .WithWaitStrategy(Wait.ForUnixContainer()

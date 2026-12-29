@@ -132,7 +132,7 @@ public sealed class WebChatDictationComposerE2ETests(WebChatE2EFixture fixture) 
             await Assertions.Expect(field).ToHaveJSPropertyAsync("scrollTop", 0);
             await page.WaitForFunctionAsync(
                 "() => { const f = document.querySelector('textarea.chat-input'); return f.scrollHeight <= f.clientHeight + 1; }",
-                null, new PageWaitForFunctionOptions { Timeout = 5_000 });
+                null);
             (await field.BoundingBoxAsync()).ShouldNotBeNull().Height.ShouldBeGreaterThan(empty * 1.5f);
 
             await page.EvaluateAsync(
@@ -143,15 +143,14 @@ public sealed class WebChatDictationComposerE2ETests(WebChatE2EFixture fixture) 
                     document.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
                 }
                 """);
-            await Assertions.Expect(page.Locator(".composer-attachment")).ToContainTextAsync("pasted.png",
-                new LocatorAssertionsToContainTextOptions { Timeout = 5_000 });
+            await Assertions.Expect(page.Locator(".composer-attachment")).ToContainTextAsync("pasted.png");
 
             // Emptied again, it is one line again.
             await page.Locator(".attachment-remove").ClickAsync();
             await field.FillAsync("");
             await page.WaitForFunctionAsync(
                 "h => document.querySelector('textarea.chat-input').getBoundingClientRect().height <= h + 1",
-                empty, new PageWaitForFunctionOptions { Timeout = 5_000 });
+                empty);
         }, size: (390, 844));
     }
 

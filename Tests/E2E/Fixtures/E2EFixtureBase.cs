@@ -19,6 +19,13 @@ public abstract class E2EFixtureBase : IAsyncLifetime
     private IBrowser? _ownBrowser;
     private readonly List<IBrowserContext> _mine = [];
 
+    // The ones a later page leaves open (SetAside).
+    private readonly List<IBrowserContext> _aside = [];
+
+    // For a test whose pages are not the fixture's own: contexts it opens and closes itself, beside each other's.
+    public IBrowser Browser =>
+        _ownBrowser ?? _browser ?? throw new InvalidOperationException("Browser not initialized. Call InitializeAsync first.");
+
     // Flags a fixture's pages need that the shared browser cannot carry, since Chromium takes them per
     // process (a host-resolver rule naming a port the stack picked): such a fixture launches a browser of
     // its own, once its containers are up, with the shared one's flags and these.
@@ -120,21 +127,14 @@ public abstract class E2EFixtureBase : IAsyncLifetime
 
     private async Task<IPage> CreatePageCoreAsync(bool hasTouch, bool isMobile, bool withServiceWorker)
     {
-        if (_browser is null)
-        {
-            throw new InvalidOperationException("Browser not initialized. Call InitializeAsync first.");
-        }
-
         // This fixture's own contexts only. The browser is shared now, so closing everything on it
         // would shut a page a collection running beside this one is still driving.
         foreach (var ctx in _mine.ToList())
         {
-            await SaveTraceAsync(ctx);
-            await ctx.CloseAsync();
-            _mine.Remove(ctx);
+            await CloseAsync(ctx);
         }
 
-        var context = await (_ownBrowser ?? _browser).NewContextAsync(new BrowserNewContextOptions
+        var context = await Browser.NewContextAsync(new BrowserNewContextOptions
         {
             IgnoreHTTPSErrors = true,
             HasTouch = hasTouch || isMobile,
@@ -163,6 +163,22 @@ public abstract class E2EFixtureBase : IAsyncLifetime
         // twenty-five seconds of the E2E run's cores. A client that takes a third party's resource again
         // brings that back with it.
         return await context.NewPageAsync();
+    }
+
+    // A context the fixture's next page does not close: open until whoever set it aside closes it, or the
+    // fixture ends.
+    protected void SetAside(IBrowserContext context)
+    {
+        _mine.Remove(context);
+        _aside.Add(context);
+    }
+
+    protected async Task CloseAsync(IBrowserContext context)
+    {
+        await SaveTraceAsync(context);
+        await context.CloseAsync();
+        _mine.Remove(context);
+        _aside.Remove(context);
     }
 
     // No page here has a GPU, and a blur over a page with anything moving on it is redrawn in software every
@@ -239,13 +255,11 @@ public abstract class E2EFixtureBase : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
-        foreach (var ctx in _mine.ToList())
+        foreach (var ctx in _mine.Concat(_aside).ToList())
         {
-            await SaveTraceAsync(ctx);
-            await ctx.CloseAsync();
+            await CloseAsync(ctx);
         }
 
-        _mine.Clear();
         if (_ownBrowser is not null)
         {
             await _ownBrowser.DisposeAsync();

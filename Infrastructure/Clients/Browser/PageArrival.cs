@@ -112,7 +112,7 @@ internal sealed class PageArrival : IDisposable
             await StandStillAsync(ct);
         }
 
-        _httpStatus = await SettledStatusAsync(_tab.Page, Response);
+        _httpStatus = await SettledStatusAsync(_tab.Page, Response, sentOn: _hops > 0 || _watch.ArrivedAgain);
         return Landing;
     }
 
@@ -125,7 +125,7 @@ internal sealed class PageArrival : IDisposable
             return (_wall, false);
         }
 
-        (_wall, var cleared) = await BotWalls.SettleAsync(_tab.Page, BotWalls.Patience, ct);
+        (_wall, var cleared) = await BotWalls.SettleAsync(_tab.Page, _tab.WallPatience, ct);
         if (cleared)
         {
             // The page behind the check, under the same address: what the check answered says nothing of it.
@@ -206,11 +206,12 @@ internal sealed class PageArrival : IDisposable
             .IfBetweenDocumentsAsync(false);
     }
 
-    // The committed response's status, unless the page has since navigated itself on or the load gave no response:
-    // then only the page can say, and one that cannot (an image document, a torn-down context) keeps the load's.
-    internal static async Task<int?> SettledStatusAsync(BoundedPage page, IResponse? response)
+    // The committed response's status, unless the page has since navigated itself on (sentOn: the address does not
+    // tell of a page that reloaded itself) or the load gave no response: then only the page can say, and one that
+    // cannot (an image document, a torn-down context) keeps the load's.
+    internal static async Task<int?> SettledStatusAsync(BoundedPage page, IResponse? response, bool sentOn = false)
     {
-        if (response is not null && page.Url == response.Url)
+        if (!sentOn && response is not null && page.Url == response.Url)
         {
             return response.Status;
         }

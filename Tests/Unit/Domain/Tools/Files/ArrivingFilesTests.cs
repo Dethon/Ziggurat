@@ -119,6 +119,18 @@ public sealed class ArrivingFilesTests : IDisposable
         Kept.ShouldBeEmpty();
     }
 
+    [SkippableFact]
+    public async Task IntoADirectoryItsModeCloses_NothingIsPut_AndNothingOfItIsKept()
+    {
+        Skip.If(DiskModes.AreIgnored, "No modes hold this process");
+        Directory.CreateDirectory(In("closed"));
+
+        var refused = (await DiskModes.WithAsync(In("closed"), UnixFileMode.None, () => SendAsync("closed/file.txt", "whole"))).ShouldNotBeNull();
+
+        refused.ErrorCode.ShouldBe(ToolError.Codes.PermissionDenied);
+        Kept.ShouldBeEmpty();
+    }
+
     // Only what the file holds can change there, and none of it is a file beside it.
     [SkippableFact]
     public async Task AFileOneMayWrite_WhereNoNewOneMayBeMade_IsWritten()

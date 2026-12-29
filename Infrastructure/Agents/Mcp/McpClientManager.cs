@@ -27,7 +27,8 @@ internal sealed class McpClientManager : IAsyncDisposable
     // handshake is one round trip against a server that has already accepted the connection, so a
     // server that is answering needs a fraction of this. Same bound, same reasoning, as the channel
     // connection's own dial.
-    private static readonly TimeSpan _initializationTimeout = TimeSpan.FromSeconds(10);
+    internal static TimeSpan ShippedInitializationTimeout { get; } = TimeSpan.FromSeconds(10);
+    internal static TimeSpan InitializationTimeout { get; set; } = ShippedInitializationTimeout;
 
     // The servers whose dial produced a client, in the order their endpoints were given. An outpost
     // whose dial was dropped is named absent by these, never by its mount name, which a configured
@@ -75,11 +76,13 @@ internal sealed class McpClientManager : IAsyncDisposable
         CallTokens? callTokens = null,
         CancellationToken ct = default,
         // False for a build that mounts nothing, which then asks nobody what they serve.
-        bool mounts = true)
+        bool mounts = true,
+        TimeSpan? initializationTimeout = null)
     {
         var leftOut = new ConcurrentBag<LeftOutServer>();
         var asked = await Task.WhenAll(endpoints.Select(endpoint =>
-            ReachAsync(name, description, endpoint, handlers, promptCache, callTokens, mounts, leftOut, logger, ct)));
+            ReachAsync(name, description, endpoint, handlers, promptCache, callTokens, mounts, leftOut, logger,
+                initializationTimeout ?? InitializationTimeout, ct)));
 
         // In the order their endpoints were given, whichever answered first.
         var reached = asked.OfType<Reached>().ToList();
@@ -111,6 +114,7 @@ internal sealed class McpClientManager : IAsyncDisposable
         bool mounts,
         ConcurrentBag<LeftOutServer> leftOut,
         ILogger? logger,
+        TimeSpan initializationTimeout,
         CancellationToken ct)
     {
         using var asking = CancellationTokenSource.CreateLinkedTokenSource(ct, endpoint.Offline);
@@ -159,7 +163,7 @@ internal sealed class McpClientManager : IAsyncDisposable
 
         async Task<Reached?> reachAllAsync()
         {
-            client = await DialAsync(name, description, endpoint, handlers, callTokens, logger, asking.Token, ct);
+            client = await DialAsync(name, description, endpoint, handlers, callTokens, logger, initializationTimeout, asking.Token, ct);
             if (client is null)
             {
                 return null;
@@ -227,6 +231,7 @@ internal sealed class McpClientManager : IAsyncDisposable
         McpClientHandlers handlers,
         CallTokens? callTokens,
         ILogger? logger,
+        TimeSpan initializationTimeout,
         CancellationToken asking,
         CancellationToken ct)
     {
@@ -240,7 +245,7 @@ internal sealed class McpClientManager : IAsyncDisposable
             {
                 ClientInfo = new Implementation { Name = name, Description = description, Version = "1.0.0" },
                 Handlers = handlers,
-                InitializationTimeout = _initializationTimeout
+                InitializationTimeout = initializationTimeout
             },
             cancellationToken: asking);
 

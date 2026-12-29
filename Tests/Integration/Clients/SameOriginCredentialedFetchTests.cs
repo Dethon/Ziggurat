@@ -17,21 +17,13 @@ public class SameOriginCredentialedFetchTests(IsolatedSessionBrowserFixture fixt
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
+        await HermeticPage.WithMarkupAsync(fixture, "", async (sessionId, _) =>
         {
-            await HermeticPage.PrepareAsync(fixture.Browser, sessionId, "<p>anchor</p>");
-
             await fixture.Browser.EvaluateOnSessionAsync(
                 sessionId, "() => { document.cookie = 'auth=yes'; }");
 
             var imageUrl = $"{HermeticPage.AnchorUrl}gallery/pic.jpg";
             var jpeg = Convert.FromBase64String(OnePixelJpegBase64);
-            // On the session's own page rather than the context: a context route outlives the case
-            // that made it, and the backend is refcounted across the whole run, so every repetition
-            // left one more handler behind for Playwright to consult on every request the context
-            // made. A page route dies with the session this case closes in its finally, which is
-            // the lifetime the arrangement actually has.
             await fixture.Browser.RouteOnSessionAsync(sessionId, imageUrl, route =>
             {
                 var cookie = route.Request.Headers.GetValueOrDefault("cookie") ?? "";
@@ -59,8 +51,10 @@ public class SameOriginCredentialedFetchTests(IsolatedSessionBrowserFixture fixt
                 }
                 """);
             await fixture.Browser.AnnotateImagesOnSessionAsync(sessionId);
+            var stamped = await fixture.Browser.EvaluateOnSessionAsync<string>(
+                sessionId, "() => document.getElementById('mine').getAttribute('data-img-ref') ?? ''");
 
-            var fetched = await fixture.Browser.FetchImagesAsync(new ImageFetchRequest(sessionId, ["i-1"]));
+            var fetched = await fixture.Browser.FetchImagesAsync(new ImageFetchRequest(sessionId, [stamped]));
 
             var image = fetched.Images.ShouldHaveSingleItem();
             image.Status.ShouldBe(ImageFetchStatus.Success);
@@ -68,11 +62,7 @@ public class SameOriginCredentialedFetchTests(IsolatedSessionBrowserFixture fixt
             image.MediaType.ShouldBe("image/jpeg");
             image.Bytes.ShouldBe(jpeg);
             image.Label.ShouldBe("Our own picture");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
+        });
     }
 
     private const string OnePixelJpegBase64 =

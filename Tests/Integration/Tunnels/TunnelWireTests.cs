@@ -267,12 +267,14 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
             await PausedAsync(first, tunnel);
         }
 
+        tunnel.Holds("two").ShouldBeTrue("what may not have arrived is kept, and is found there");
         if (reset)
         {
             stream.Reset("enough");
         }
 
         await stream.DisposeAsync();
+        tunnel.Holds("two").ShouldBeFalse();
         await using var second = await ResumedAsync(first.Id, had, attempt: 1);
         (await second.ControlAsync()).ShouldNotBeNull()["type"]!.GetValue<string>().ShouldBe("resumed");
 

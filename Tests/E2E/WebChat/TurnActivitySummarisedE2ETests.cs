@@ -70,13 +70,9 @@ public class TurnActivitySummarisedE2ETests(WebChatE2EFixture fixture)
             string[] kept = ["activity: Used 1 tool", "summarised", "activity: Used 1 tool", "assistant: Done"];
             (await DrawnAfterAsync(page, topic)).ShouldBe(kept);
 
-            await ReloadWebChatAsync(page);
-            await DismissApprovalOverlayAsync(page);
-            await OpenTopicPastTheOverlayAsync(page, topic);
-            await UserMessage(page, topic).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-
-            (await DrawnAfterAsync(page, topic)).ShouldBe(kept);
-            await Assertions.Expect(line.Locator(".compaction-tokens")).ToHaveTextAsync(new Regex(@"^\S+ → \S+ tokens$"));
+            var other = await StandingPage.OnTheirOtherDeviceAsync(fixture, page, topic);
+            (await DrawnAfterAsync(other, topic)).ShouldBe(kept);
+            await Assertions.Expect(other.Locator(".compaction-divider .compaction-tokens")).ToHaveTextAsync(new Regex(@"^\S+ → \S+ tokens$"));
         }, (1280, 900));
     }
 

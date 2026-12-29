@@ -38,12 +38,16 @@ public partial class BrowserSessionManager : IAsyncDisposable
 
     internal PageFiles Files => _files;
 
+    // How long a check that stands in a page's place is given to clear itself.
+    internal TimeSpan WallPatience { get; }
+
     public BrowserSessionManager(
         TimeProvider? timeProvider = null,
         TimeSpan? idleTimeout = null,
         TimeSpan? pruneInterval = null,
         int tabCap = DefaultTabCap,
         TimeSpan? workDeadline = null,
+        TimeSpan? wallPatience = null,
         WebFileAreas? files = null,
         TimeSpan? downloadLimit = null)
     {
@@ -52,6 +56,7 @@ public partial class BrowserSessionManager : IAsyncDisposable
         _idleTimeout = idleTimeout ?? TimeSpan.FromMinutes(30);
         _tabCap = Math.Max(1, tabCap);
         _workDeadline = workDeadline ?? DefaultWorkDeadline;
+        WallPatience = wallPatience ?? BotWalls.Patience;
 
         if (pruneInterval is { } interval)
         {

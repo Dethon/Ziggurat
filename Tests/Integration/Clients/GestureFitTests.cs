@@ -1,4 +1,5 @@
 using Domain.Contracts;
+using Infrastructure.Clients.Browser;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using static Tests.Integration.Clients.SnapshotRefs;
@@ -85,38 +86,55 @@ public class GestureFitTests(IsolatedSessionBrowserFixture fixture)
         });
     }
 
-    // Each done as it was asked, by who writes a value as its own kind of control wants it.
     [Trait("Category", "External")]
-    [SkippableTheory]
-    [InlineData("Guests", WebActionType.Fill, "2 adults", "2 adults")]
-    [InlineData("Guests", WebActionType.Type, "2 adults", "2 adults")]
-    [InlineData("Note", WebActionType.Fill, "By the door", "By the door")]
-    [InlineData("Quantity", WebActionType.Type, "12.5", "12.5")]
-    [InlineData("Precio", WebActionType.Type, "-1234.5", "-1234.5")]
-    [InlineData("Precio", WebActionType.Type, "12,5", "12.5")]
-    [InlineData("Arrival", WebActionType.Type, "2026-01-31", "2026-01-31")]
-    [InlineData("Arrival", WebActionType.Type, "01/31/2026", "2026-01-31")]
-    [InlineData("Arrival", WebActionType.Type, "01312026", "2026-01-31")]
-    [InlineData("Arrival", WebActionType.Type, "", "")]
-    [InlineData("Hour", WebActionType.Type, "02:30 PM", "14:30")]
-    [InlineData("Hour", WebActionType.Type, "12:30am", "00:30")]
-    [InlineData("Hour", WebActionType.Type, "0230PM", "14:30")]
-    [InlineData("Hour", WebActionType.Type, "9:05", "09:05")]
-    [InlineData("Moment", WebActionType.Type, "2026-01-31T14:30", "2026-01-31T14:30")]
-    [InlineData("Moment", WebActionType.Type, "2026-01-31 14:30", "2026-01-31T14:30")]
-    [InlineData("Moment", WebActionType.Type, "01/31/2026, 02:30 PM", "2026-01-31T14:30")]
-    [InlineData("Moment", WebActionType.Type, "013120260230PM", "2026-01-31T14:30")]
-    [InlineData("Paint", WebActionType.Type, "#FF8800", "#ff8800")]
-    [InlineData("Budget", WebActionType.Type, "30", "30")]
-    public async Task AFieldIsKnownByWhatItIs_AndHoldsWhatItWasGiven(string control, WebActionType action, string value, string held)
-    {
-        await HermeticPage.WithMarkupAsync(fixture, Form, async (sessionId, snapshot) =>
+    [SkippableFact]
+    public Task WhatIsNotThereToPick_OrNotToBeWritten_IsSaidOnceWaitedFor() => SideBySide.RunAsync(
+        _waitedOn,
+        waitedOn => HermeticPage.WithOwnPageAsync(
+            fixture.Impatient, Form, (sessionId, snapshot) => ShouldRefuseAsync(sessionId, snapshot, waitedOn, fixture.Impatient)));
+
+    // Each done as it was asked, by who writes a value as its own kind of control wants it. Several pages at once,
+    // and each case on its form as it came: a field that already holds the answer proves nothing.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public Task AFieldIsKnownByWhatItIs_AndHoldsWhatItWasGiven() => SideBySide.RunAsync(
+        _held.Chunk(7),
+        fields => HermeticPage.WithOwnPageAsync(fixture, Form, async (sessionId, _) =>
         {
-            var answer = await ActAsync(sessionId, snapshot, control, action, value);
-            answer.Status.ShouldBe(WebActionStatus.Success, answer.ErrorMessage);
-            (await HeldAsync(sessionId, control)).ShouldBe(held);
-        });
-    }
+            foreach (var (control, action, value, held) in fields)
+            {
+                await HermeticPage.InjectAsync(fixture.Browser, sessionId, Form);
+                var snapshot = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
+                var answer = await ActAsync(sessionId, snapshot.Snapshot, control, action, value);
+                answer.Status.ShouldBe(WebActionStatus.Success, $"{control}, {action} \"{value}\": {answer.ErrorMessage}");
+                (await HeldAsync(sessionId, control)).ShouldBe(held, $"{control}, {action} \"{value}\"");
+            }
+        }),
+        fields => string.Join(", ", fields.Select(field => field.Control).Distinct()));
+
+    private static readonly IReadOnlyList<(string Control, WebActionType Action, string Value, string Held)> _held =
+    [
+        ("Guests", WebActionType.Fill, "2 adults", "2 adults"),
+        ("Guests", WebActionType.Type, "2 adults", "2 adults"),
+        ("Note", WebActionType.Fill, "By the door", "By the door"),
+        ("Quantity", WebActionType.Type, "12.5", "12.5"),
+        ("Precio", WebActionType.Type, "-1234.5", "-1234.5"),
+        ("Precio", WebActionType.Type, "12,5", "12.5"),
+        ("Arrival", WebActionType.Type, "2026-01-31", "2026-01-31"),
+        ("Arrival", WebActionType.Type, "01/31/2026", "2026-01-31"),
+        ("Arrival", WebActionType.Type, "01312026", "2026-01-31"),
+        ("Arrival", WebActionType.Type, "", ""),
+        ("Hour", WebActionType.Type, "02:30 PM", "14:30"),
+        ("Hour", WebActionType.Type, "12:30am", "00:30"),
+        ("Hour", WebActionType.Type, "0230PM", "14:30"),
+        ("Hour", WebActionType.Type, "9:05", "09:05"),
+        ("Moment", WebActionType.Type, "2026-01-31T14:30", "2026-01-31T14:30"),
+        ("Moment", WebActionType.Type, "2026-01-31 14:30", "2026-01-31T14:30"),
+        ("Moment", WebActionType.Type, "01/31/2026, 02:30 PM", "2026-01-31T14:30"),
+        ("Moment", WebActionType.Type, "013120260230PM", "2026-01-31T14:30"),
+        ("Paint", WebActionType.Type, "#FF8800", "#ff8800"),
+        ("Budget", WebActionType.Type, "30", "30")
+    ];
 
     // Typed key by key, a date goes in by the order its field shows it in, and what comes of another order is a date too.
     [Trait("Category", "External")]
@@ -155,30 +173,9 @@ public class GestureFitTests(IsolatedSessionBrowserFixture fixture)
         });
     }
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task AnOptionThatIsNotThere_AndAFieldThatIsReadOnly_AreSaidOnceWaitedFor()
+    private async Task ShouldRefuseAsync(string sessionId, string? snapshot, Misfit refused, PlaywrightWebBrowser? by = null)
     {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-        await Task.WhenAll(_waitedOn.Select(async refused =>
-        {
-            var sessionId = $"test-{Guid.NewGuid():N}";
-            try
-            {
-                await HermeticPage.PrepareAsync(fixture.Browser, sessionId, Form);
-                await ShouldRefuseAsync(
-                    sessionId, (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot, refused);
-            }
-            finally
-            {
-                await fixture.Browser.CloseSessionAsync(sessionId);
-            }
-        }));
-    }
-
-    private async Task ShouldRefuseAsync(string sessionId, string? snapshot, Misfit refused)
-    {
-        var answer = await ActAsync(sessionId, snapshot, refused.Control, refused.Action, refused.Value);
+        var answer = await ActAsync(sessionId, snapshot, refused.Control, refused.Action, refused.Value, by);
 
         answer.Status.ShouldBe(refused.Status, $"{refused}: {answer.ErrorMessage}");
         answer.ErrorMessage.ShouldNotBeNull().ShouldContain(refused.Said, Case.Sensitive, refused.ToString());
@@ -188,6 +185,7 @@ public class GestureFitTests(IsolatedSessionBrowserFixture fixture)
     private Task<string> HeldAsync(string sessionId, string control) => fixture.Browser.EvaluateOnSessionAsync<string>(sessionId,
         $$"""() => { const el = document.querySelector('[aria-label="{{control}}"]'); return el.value ?? el.textContent; }""");
 
-    private Task<WebActionResult> ActAsync(string sessionId, string? snapshot, string control, WebActionType action, string? value) =>
-        fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, control), action, value));
+    private Task<WebActionResult> ActAsync(
+        string sessionId, string? snapshot, string control, WebActionType action, string? value, PlaywrightWebBrowser? by = null) =>
+        (by ?? fixture.Browser).ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, control), action, value));
 }

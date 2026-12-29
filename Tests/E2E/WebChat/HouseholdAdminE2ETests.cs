@@ -15,7 +15,7 @@ namespace Tests.E2E.WebChat;
 // other collections' model-menu taps mid-way. Only the household's name is changed here and put back
 // after, and an agent added for a test is removed by it; the zone and the language are saved as they
 // were. What a zone or a language does to a turn is the admin API's seam (AdminApiTests).
-[Collection(WebChatE2ECollections.DictationStrip)]
+[Collection(WebChatE2ECollections.People)]
 [Trait("Category", "E2E")]
 public partial class HouseholdAdminE2ETests(WebChatE2EFixture fixture)
 {
@@ -52,7 +52,7 @@ public partial class HouseholdAdminE2ETests(WebChatE2EFixture fixture)
             await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save" }).ClickAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
 
-            await page.ReloadAsync();
+            await OwnersPage.OpenAsync(fixture, page, "Settings");
             await Assertions.Expect(name).ToHaveValueAsync($"Casa {tag}", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 });
             await Assertions.Expect(zone).ToHaveValueAsync(originalZone);
 
@@ -95,7 +95,7 @@ public partial class HouseholdAdminE2ETests(WebChatE2EFixture fixture)
             await versions.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Restore" }).ClickAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = added })).ToBeVisibleAsync();
 
-            await page.ReloadAsync();
+            await OwnersPage.OpenAsync(fixture, page, "Agents");
             agent = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = added });
             await Assertions.Expect(agent.Locator("input[name=agentName]"))
                 .ToHaveValueAsync(added, new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 });
@@ -120,27 +120,27 @@ public partial class HouseholdAdminE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
-        var user = fixture.NextUserIndex();
-        var page = await fixture.CreateSignedInPageAsync(user);
-        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
-        await Assertions.Expect(page.Locator(".signed-in-person")).ToHaveAttributeAsync(
-            "title", WebChatE2EFixture.NameOf(user), new LocatorAssertionsToHaveAttributeOptions { Timeout = 60_000 });
-        await Eventually.Settle();
+        await StandingPage.RunAsync(fixture, async (page, member) =>
+        {
+            await Assertions.Expect(page.Locator(".signed-in-person")).ToHaveAttributeAsync(
+                "title", member, new LocatorAssertionsToHaveAttributeOptions { Timeout = 60_000 });
+            (await page.GetByLabel("Household settings").CountAsync()).ShouldBe(0);
 
-        (await page.GetByLabel("Household settings").CountAsync()).ShouldBe(0);
-
-        await page.GotoAsync(fixture.DefaultSpaceUrl + "admin/settings");
-        await Assertions.Expect(page.GetByRole(AriaRole.Alert)).ToHaveTextAsync("Only the household's owners manage it.");
-        (await page.Locator("input[name=name]").CountAsync()).ShouldBe(0);
-        var asked = await page.APIRequest.GetAsync(new Uri(new Uri(fixture.WebChatUrl), AdminProtocol.Settings).ToString(),
-            new APIRequestContextOptions
-            {
-                Headers = new Dictionary<string, string>
+            var area = await page.Context.NewPageAsync();
+            await area.GotoAsync(fixture.DefaultSpaceUrl + "admin/settings");
+            await Assertions.Expect(area.GetByRole(AriaRole.Alert)).ToHaveTextAsync(
+                "Only the household's owners manage it.", new LocatorAssertionsToHaveTextOptions { Timeout = 60_000 });
+            (await area.Locator("input[name=name]").CountAsync()).ShouldBe(0);
+            var asked = await page.APIRequest.GetAsync(new Uri(new Uri(fixture.WebChatUrl), AdminProtocol.Settings).ToString(),
+                new APIRequestContextOptions
                 {
-                    [AdminProtocol.RequestHeader] = AdminProtocol.RequestHeaderValue, ["Accept"] = "application/json"
-                }
-            });
-        asked.Status.ShouldBe(403);
+                    Headers = new Dictionary<string, string>
+                    {
+                        [AdminProtocol.RequestHeader] = AdminProtocol.RequestHeaderValue, ["Accept"] = "application/json"
+                    }
+                });
+            asked.Status.ShouldBe(403);
+        });
     }
 
     // Whatever agent the test added and the page did not remove, removed as the page would.

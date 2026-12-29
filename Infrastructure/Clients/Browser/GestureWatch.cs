@@ -13,6 +13,7 @@ internal sealed class GestureWatch : IDisposable
 
     // Asked and already answered is still asked: what the answer draws is waited for.
     private readonly TaskCompletionSource _everAsked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _windowAsked = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private TaskCompletionSource _answered = Settled();
     private IRequest? _window;
     private TaskCompletionSource? _windowDropped;
@@ -30,6 +31,9 @@ internal sealed class GestureWatch : IDisposable
 
     // Done once the page's script has asked for anything since the watch began.
     public Task Asked => _everAsked.Task;
+
+    // Done once the gesture has asked for a window, whose first page is then a wait of its own.
+    public Task WindowAsked => _windowAsked.Task;
 
     // Null where the gesture asked for no window; else done once the browser gives up its address, which a refused
     // one and one answered with nothing to show come to.
@@ -129,6 +133,8 @@ internal sealed class GestureWatch : IDisposable
             {
                 _windowDropped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             }
+
+            _windowAsked.TrySetResult();
         }
     }
 

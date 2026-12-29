@@ -46,17 +46,19 @@ public class AskPersonE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(card.Locator("[data-testid=question-card-text]"))
                 .ToHaveTextAsync($"How many jars {tag}?", new LocatorAssertionsToHaveTextOptions { Timeout = 90_000 });
 
-            // Loaded again while it waits: the card is drawn from what the topic still waits on.
-            await WebChatE2ETests.ReloadWebChatAsync(page);
-            await OpenTopicPastTheOverlayAsync(page, topic);
-            await Assertions.Expect(card.Locator("[data-testid=question-card-text]"))
+            // Opened on the person's other device while it waits: the card is drawn from what the topic still
+            // waits on, and answered there it is gone from both.
+            var other = await StandingPage.OnTheirOtherDeviceAsync(fixture, page, topic);
+            var there = other.Locator("[data-testid=question-card]");
+            await Assertions.Expect(there.Locator("[data-testid=question-card-text]"))
                 .ToHaveTextAsync($"How many jars {tag}?", new LocatorAssertionsToHaveTextOptions { Timeout = 60_000 });
 
-            var own = card.Locator("[data-testid=question-card-input]");
+            var own = there.Locator("[data-testid=question-card-input]");
             await own.FillAsync($"Nine of them {tag}");
             await Assertions.Expect(own).ToHaveValueAsync($"Nine of them {tag}");
-            await ClickThroughApprovalsAsync(page, card.Locator("[data-testid=question-card-send]"));
+            await ClickThroughApprovalsAsync(other, there.Locator("[data-testid=question-card-send]"));
 
+            await Assertions.Expect(there).ToHaveCountAsync(0);
             await Assertions.Expect(card).ToHaveCountAsync(0);
             await Assertions.Expect(page.Locator(".chat-message.assistant .message-content").Last)
                 .ToContainTextAsync($"You answered: Nine of them {tag}", new LocatorAssertionsToContainTextOptions { Timeout = 90_000 });
@@ -164,10 +166,10 @@ public class AskPersonE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(page.Locator("#app .messages-area")).Not.ToContainTextAsync("/continue");
     }
 
-    // A question waits for somebody who went to another conversation: that topic's row is marked for
-    // them, still after the page is loaded again in the other one, until they open it and see its card.
+    // A question waits for somebody who went to another conversation: that topic's row is marked for them, on
+    // a device that heard nothing of it too, until they open it there and see its card.
     [SkippableFact]
-    public async Task AQuestionWaitingInAnotherTopic_MarksItsRow_LiveAndAfterAReload_UntilItIsOpened()
+    public async Task AQuestionWaitingInAnotherTopic_MarksItsRow_AlsoOnAnotherDevice_UntilItIsOpened()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
@@ -197,10 +199,15 @@ public class AskPersonE2ETests(WebChatE2EFixture fixture)
                 .ToContainTextAsync("You answered: High", new LocatorAssertionsToContainTextOptions { Timeout = 90_000 });
             await IdleAsync(page);
 
-            await WebChatE2ETests.ReloadWebChatAsync(page);
-            await OpenTopicPastTheOverlayAsync(page, other);
-            await Assertions.Expect(mark.First).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
+            var there = await StandingPage.OnTheirOtherDeviceAsync(fixture, page, other);
+            var markThere = there.Locator(".topic-item", new PageLocatorOptions { HasText = waiting }).Locator("[data-testid=topic-question-mark]");
+            await Assertions.Expect(markThere.First).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
+            await OpenTopicPastTheOverlayAsync(there, waiting);
+            await Assertions.Expect(there.Locator("[data-testid=question-card-text]"))
+                .ToHaveTextAsync($"Which flour {tag}?", new LocatorAssertionsToHaveTextOptions { Timeout = 60_000 });
+            await Assertions.Expect(markThere).ToHaveCountAsync(0);
 
+            await Assertions.Expect(mark.First).ToBeVisibleAsync();
             await OpenTopicPastTheOverlayAsync(page, waiting);
             await Assertions.Expect(card.Locator("[data-testid=question-card-text]"))
                 .ToHaveTextAsync($"Which flour {tag}?", new LocatorAssertionsToHaveTextOptions { Timeout = 60_000 });

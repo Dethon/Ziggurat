@@ -9,15 +9,15 @@ using static Tests.E2E.WebChat.WebChatE2ETests;
 namespace Tests.E2E.WebChat;
 
 // What the model reads that is no text (the reader agent reads the vault unasked) reaches it outside
-// the tool's result, and the chat shows it in the call that read it, live and again after a reload:
+// the tool's result, and the chat shows it in the call that read it, live and read again:
 //  - a video, made small in the agent's container (its image's ffmpeg), as a clip that plays, as a
 //    picture the model read is shown;
 //  - a recording, made a small MP3 there, as sound that plays;
 //  - a PDF, whole and as it is, as a file to open.
 //
-// One page and one reload for the three, each in a conversation of its own (the fake model counts what
+// One page and one other device for the three, each in a conversation of its own (the fake model counts what
 // a request carries, so a second read in one conversation would count the first's too): a page a kind
-// was two first boots and two reloads more than the claim needs.
+// was four app loads more than the claim needs.
 [Collection(WebChatE2ECollections.Attachments)]
 [Trait("Category", "E2E")]
 public class ReadMediaE2ETests(WebChatE2EFixture fixture)
@@ -25,7 +25,7 @@ public class ReadMediaE2ETests(WebChatE2EFixture fixture)
     private sealed record Read(string Topic, string File, byte[] Content, string Word, string Counted, string Logged, Func<IPage, Task> ShownAsync);
 
     [SkippableFact]
-    public async Task AReadVideoRecordingAndPdf_EachReachTheModelOutsideTheResult_AndSitInTheirCalls_LiveAndAfterAReload()
+    public async Task AReadVideoRecordingAndPdf_EachReachTheModelOutsideTheResult_AndSitInTheirCalls_LiveAndReadAgain()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
@@ -69,13 +69,9 @@ public class ReadMediaE2ETests(WebChatE2EFixture fixture)
                 await read.ShownAsync(page);
             }
 
-            await WebChatE2ETests.ReloadWebChatAsync(page);
             foreach (var read in reads)
             {
-                await DismissApprovalOverlayAsync(page);
-                await OpenTopicPastTheOverlayAsync(page, read.Topic);
-                await UserMessage(page, read.Topic).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-                await read.ShownAsync(page);
+                await read.ShownAsync(await StandingPage.OnTheirOtherDeviceAsync(fixture, page, read.Topic));
             }
         }, (1280, 900));
 

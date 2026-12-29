@@ -24,7 +24,7 @@ public class HouseholdSpeechClientTests
         await using var services = Answering(_ => new HttpResponseMessage(status));
 
         (await services.GetRequiredService<IHouseholdSpeech>().IsAvailableAsync("casa", CancellationToken.None))
-            .ShouldBeFalse();
+            .ShouldBe(false);
         await Should.ThrowAsync<HouseholdSpeechUnavailableException>(() =>
             services.GetRequiredService<IAudioTranscriber>().TranscribeAsync(Recording, CancellationToken.None));
     }
@@ -37,9 +37,21 @@ public class HouseholdSpeechClientTests
     {
         await using var services = Answering(_ => new HttpResponseMessage(status));
 
+        (await services.GetRequiredService<IHouseholdSpeech>().IsAvailableAsync("casa", CancellationToken.None))
+            .ShouldBeNull();
         (await Should.ThrowAsync<HttpRequestException>(() =>
                 services.GetRequiredService<IAudioTranscriber>().TranscribeAsync(Recording, CancellationToken.None)))
             .StatusCode.ShouldBe(status);
+    }
+
+    // A machine too busy to answer in time has whatever speech it had.
+    [Fact]
+    public async Task AVoiceServerThatDoesNotAnswerInTime_SaysNothingOfWhatTheHouseholdHas()
+    {
+        await using var services = Answering(_ => throw new TaskCanceledException());
+
+        (await services.GetRequiredService<IHouseholdSpeech>().IsAvailableAsync("casa", CancellationToken.None))
+            .ShouldBeNull();
     }
 
     [Fact]
@@ -48,7 +60,7 @@ public class HouseholdSpeechClientTests
         await using var services = Over(() => new FailsBare());
 
         (await services.GetRequiredService<IHouseholdSpeech>().IsAvailableAsync("casa", CancellationToken.None))
-            .ShouldBeFalse();
+            .ShouldBe(false);
         await Should.ThrowAsync<HouseholdSpeechUnavailableException>(async () =>
         {
             await foreach (var _ in services.GetRequiredService<ITextToSpeech>().SynthesizeAsync(

@@ -73,6 +73,7 @@ public sealed class EvalSandbox : IAsyncDisposable
 
         sandbox.Endpoint =
             $"http://{sandbox._container.Hostname}:{sandbox._container.GetMappedPublicPort(8080)}/mcp";
+        await McpTestSecret.HasTheKeysAsync(sandbox.Endpoint, startup.Token);
         return sandbox;
     }
 

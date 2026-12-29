@@ -48,7 +48,7 @@ public class SugaryE2ETests(WebChatE2EFixture fixture)
         // One person throughout: their phone asks for the estimate, their log keeps the meal, their
         // turn reads it under /sugary and their chat client shows the review copy.
         var person = fixture.NextUserIndex();
-        var account = await fixture.AccountForAsync(person);
+        var account = fixture.AccountFor(person);
 
         using var app = SignedIn(account);
 

@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
+using Domain.DTOs.Admin;
 using Domain.DTOs.Channel;
 using Domain.Security;
 using McpServerSugary.Channel;
@@ -11,12 +11,12 @@ using Tests.E2E.Fixtures;
 
 namespace Tests.E2E.Sugary;
 
-// An owner lets a member read everyone's Sugary log on the members page, and the member's app offers
+// An owner lets a member read everyone's Sugary log (HouseholdMembersE2ETests), and the member's app offers
 // whose log to show: picking her shows her meal and her settings, with nothing of hers to add or
 // change, and the household's pantry as open as ever. Its people are the
 // stack's second household's (PersonElsewhereAsync): a grant has every open page of a household renew
 // its connection. No model is asked.
-[Collection(WebChatE2ECollections.Sugary)]
+[Collection(WebChatE2ECollections.Queue)]
 [Trait("Category", "E2E")]
 public class SugaryViewingE2ETests(WebChatE2EFixture fixture)
 {
@@ -32,25 +32,8 @@ public class SugaryViewingE2ETests(WebChatE2EFixture fixture)
         var reader = new Account(fixture.ElsewhereHousehold, readerId);
         var her = new Account(fixture.ElsewhereHousehold, herId);
 
-        var browser = (await fixture.CreatePageAsync()).Context.Browser!;
-        await using (var ownerContext = await browser.NewContextAsync(new BrowserNewContextOptions { IgnoreHTTPSErrors = true }))
-        {
-            await ownerContext.AddCookiesAsync(
-            [
-                new Microsoft.Playwright.Cookie
-                {
-                    Name = WebChatE2EFixture.SessionCookieName, Value = ownerSession, Url = fixture.WebChatUrl,
-                    HttpOnly = true, SameSite = SameSiteAttribute.Lax
-                }
-            ]);
-            var owner = await ownerContext.NewPageAsync();
-            await owner.GotoAsync(fixture.DefaultSpaceUrl + "admin/members");
-            await Assertions.Expect(owner).ToHaveURLAsync(new Regex("/admin/members$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
-            var row = owner.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = $"Reader-{tag}" });
-            await row.GetByLabel("Reads everyone's Sugary log").SetCheckedAsync(true, new LocatorSetCheckedOptions { Timeout = 60_000 });
-            await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save" }).ClickAsync();
-            await Assertions.Expect(owner.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
-        }
+        var browser = fixture.Browser;
+        await fixture.EditElsewhereAsync(ownerSession, readerId, new MemberEdit(ReadsSugaryLogs: true));
 
         using (var api = new HttpClient { BaseAddress = new Uri(fixture.SugaryUrl) })
         {

@@ -8,7 +8,7 @@ namespace Tests.E2E.WebChat;
 // since, on every page of theirs. What only a browser can show is the gesture itself (js/topic-order.js) against
 // what else the same press means there: a click opens a conversation, a swipe scrolls the list, and a pull on a
 // short one moves the sheet.
-[Collection(WebChatE2ECollections.Topics)]
+[Collection(WebChatE2ECollections.Flick)]
 [Trait("Category", "E2E")]
 public sealed class TopicOrderE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
 {
@@ -17,47 +17,48 @@ public sealed class TopicOrderE2ETests(WebChatE2EFixture fixture) : HearthE2EBas
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var session = (await fixture.PersonAsync($"Ana {tag}", "member")).Session;
-        var page = await fixture.CreatePageSignedInAsync(session);
-        await OpenAsync(page);
-        await CreateThreeAsync(page, tag);
-        await OrderIsAsync(page, tag, "delta bravo alpha");
 
-        await using var elsewhere = await fixture.ContextOfAsync(page, session);
-        var other = await elsewhere.NewPageAsync();
-        await OpenAsync(other);
-        await OrderIsAsync(other, tag, "delta bravo alpha");
+        await StandingPage.RunAsync(fixture, async page =>
+        {
+            await CreateThreeAsync(page, tag);
+            await OrderIsAsync(page, tag, "delta bravo alpha");
 
-        await HoldWithTheMouseAsync(page, $"alpha {tag}", over: $"delta {tag}");
-        await page.Keyboard.PressAsync("Escape");
-        await PutDownAsync(page);
-        await page.Mouse.UpAsync();
-        await OrderIsAsync(page, tag, "delta bravo alpha");
+            await using var elsewhere = await fixture.OtherDeviceOfAsync(page);
+            var other = await elsewhere.NewPageAsync();
+            await OpenAsync(other);
+            await OrderIsAsync(other, tag, "delta bravo alpha");
 
-        await HoldWithTheMouseAsync(page, $"alpha {tag}", over: $"delta {tag}");
-        await page.Mouse.UpAsync();
-        await PutDownAsync(page);
-        await OrderIsAsync(page, tag, "alpha delta bravo");
-        await OrderIsAsync(other, tag, "alpha delta bravo");
+            await HoldWithTheMouseAsync(page, $"alpha {tag}", over: $"delta {tag}");
+            await page.Keyboard.PressAsync("Escape");
+            await PutDownAsync(page);
+            await page.Mouse.UpAsync();
+            await OrderIsAsync(page, tag, "delta bravo alpha");
 
-        // Neither release was a click on the row that was held.
-        await Assertions.Expect(page.Locator(".topic-item.selected .topic-name")).ToContainTextAsync($"delta {tag}");
+            await HoldWithTheMouseAsync(page, $"alpha {tag}", over: $"delta {tag}");
+            await page.Mouse.UpAsync();
+            await PutDownAsync(page);
+            await OrderIsAsync(page, tag, "alpha delta bravo");
+            await OrderIsAsync(other, tag, "alpha delta bravo");
 
-        // Written to, the last row stays last; begun, a conversation is at the head of the list.
-        await WebChatE2ETests.ClickThroughApprovalsAsync(page, Row(page, $"bravo {tag}"));
-        await Assertions.Expect(Row(page, $"bravo {tag}")).ToContainClassAsync("selected");
-        var said = page.Locator(".chat-message.user", new PageLocatorOptions { HasText = "once more" });
-        await page.Locator("textarea.chat-input").FillAsync("once more — answer in one short sentence.");
-        await WebChatE2ETests.SendAsync(page.Locator("textarea.chat-input"));
-        await said.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-        await WebChatE2ETests.WaitForRowsToStopMovingAsync(page, tag);
-        await OrderIsAsync(page, tag, "alpha delta bravo");
-        await CreateTopicAsync(page, $"gamma {tag} order test");
-        await OrderIsAsync(page, tag, "gamma alpha delta bravo");
-        await WebChatE2ETests.WaitForRowsToStopMovingAsync(page, tag);
+            // Neither release was a click on the row that was held.
+            await Assertions.Expect(page.Locator(".topic-item.selected .topic-name")).ToContainTextAsync($"delta {tag}");
 
-        await WebChatE2ETests.ReloadWebChatAsync(page);
-        await OrderIsAsync(page, tag, "gamma alpha delta bravo");
+            // Written to, the last row stays last; begun, a conversation is at the head of the list.
+            await WebChatE2ETests.ClickThroughApprovalsAsync(page, Row(page, $"bravo {tag}"));
+            await Assertions.Expect(Row(page, $"bravo {tag}")).ToContainClassAsync("selected");
+            var said = page.Locator(".chat-message.user", new PageLocatorOptions { HasText = "once more" });
+            await page.Locator("textarea.chat-input").FillAsync("once more — answer in one short sentence.");
+            await WebChatE2ETests.SendAsync(page.Locator("textarea.chat-input"));
+            await said.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+            await WebChatE2ETests.WaitForRowsToStopMovingAsync(page, tag);
+            await OrderIsAsync(page, tag, "alpha delta bravo");
+            await CreateTopicAsync(page, $"gamma {tag} order test");
+            await OrderIsAsync(page, tag, "gamma alpha delta bravo");
+            await WebChatE2ETests.WaitForRowsToStopMovingAsync(page, tag);
+
+            await WebChatE2ETests.ReloadWebChatAsync(page);
+            await OrderIsAsync(page, tag, "gamma alpha delta bravo");
+        });
     }
 
     [SkippableFact]
@@ -65,32 +66,34 @@ public sealed class TopicOrderE2ETests(WebChatE2EFixture fixture) : HearthE2EBas
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), hasTouch: true, isMobile: true);
-        await OpenAsync(page);
-        await CreateThreeAsync(page, tag);
-        await TapHearthHandleAsync(page);
-        await TapHearthHandleAsync(page);
-        (await HearthFlickE2ETests.WaitForSheetSettledAsync(page)).SheetClass.ShouldContain("detent-full");
-        await OrderIsAsync(page, tag, "delta bravo alpha");
-        var cdp = await page.Context.NewCDPSessionAsync(page);
 
-        // Down from the head of a list too short to scroll: without the long press it is the pull that puts
-        // the sheet away.
-        var from = await CentreAsync(page, $"delta {tag}");
-        var to = await CentreAsync(page, $"alpha {tag}");
-        await cdp.SendAsync("Input.dispatchTouchEvent", Touch("touchStart", from));
-        await page.WaitForFunctionAsync("() => document.querySelector('.topic-item[data-lifted]')");
-        foreach (var step in Enumerable.Range(1, 10))
+        await StandingPage.RunAsync(fixture, async page =>
         {
-            await cdp.SendAsync("Input.dispatchTouchEvent", Touch("touchMove", (from.X, from.Y + (to.Y + 10 - from.Y) * step / 10)));
-        }
+            await CreateThreeAsync(page, tag);
+            await TapHearthHandleAsync(page);
+            await TapHearthHandleAsync(page);
+            (await HearthFlickE2ETests.WaitForSheetSettledAsync(page)).SheetClass.ShouldContain("detent-full");
+            await OrderIsAsync(page, tag, "delta bravo alpha");
+            var cdp = await page.Context.NewCDPSessionAsync(page);
 
-        await MadeRoomAsync(page, $"alpha {tag}");
-        await cdp.SendAsync("Input.dispatchTouchEvent", Touch("touchEnd"));
+            // Down from the head of a list too short to scroll: without the long press it is the pull that puts
+            // the sheet away.
+            var from = await CentreAsync(page, $"delta {tag}");
+            var to = await CentreAsync(page, $"alpha {tag}");
+            await cdp.SendAsync("Input.dispatchTouchEvent", Touch("touchStart", from));
+            await page.WaitForFunctionAsync("() => document.querySelector('.topic-item[data-lifted]')");
+            foreach (var step in Enumerable.Range(1, 10))
+            {
+                await cdp.SendAsync("Input.dispatchTouchEvent", Touch("touchMove", (from.X, from.Y + (to.Y + 10 - from.Y) * step / 10)));
+            }
 
-        await PutDownAsync(page);
-        await OrderIsAsync(page, tag, "bravo alpha delta");
-        (await DetentAsync(page)).ShouldBe("detent-full");
+            await MadeRoomAsync(page, $"alpha {tag}");
+            await cdp.SendAsync("Input.dispatchTouchEvent", Touch("touchEnd"));
+
+            await PutDownAsync(page);
+            await OrderIsAsync(page, tag, "bravo alpha delta");
+            (await DetentAsync(page)).ShouldBe("detent-full");
+        }, isMobile: true);
     }
 
     private async Task OpenAsync(IPage page)

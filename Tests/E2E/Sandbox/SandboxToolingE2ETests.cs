@@ -13,7 +13,7 @@ namespace Tests.E2E.Sandbox;
 // cannot have at all — a command is unprivileged. Held as the command's user sees it, under the minimal PATH a command gets,
 // because a tool installed where only root's PATH finds it is a tool the agent installs again.
 [Trait("Category", "E2E")]
-[Collection(SandboxE2ECollection.Name)]
+[Collection(SandboxE2EToolsCollection.Name)]
 public partial class SandboxToolingE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
 {
     private readonly string _work = $"tooling-{Guid.NewGuid():N}";
@@ -272,7 +272,9 @@ public partial class SandboxToolingE2ETests(SandboxE2EFixture fixture) : IAsyncL
 
     // Blender brings a Python of its own, which sees none of the packages above: what a script inside
     // it works a mesh or a picture with is installed there too. The render is EEVEE's, which wants a
-    // graphics driver and no display; with no GPU here that driver is Mesa's software one.
+    // graphics driver and no display; with no GPU here that driver is Mesa's software one, which compiles
+    // EEVEE's shaders for the processor: left unoptimised, on two threads and with no shadows to compile for,
+    // that is most of the time this took.
     [SkippableFact]
     public async Task AScriptInsideBlender_HasItsPackagesAndRendersWithEevee()
     {
@@ -292,6 +294,7 @@ public partial class SandboxToolingE2ETests(SandboxE2EFixture fixture) : IAsyncL
             scene = bpy.context.scene
             scene.render.engine = 'BLENDER_EEVEE'
             scene.eevee.taa_render_samples = 1
+            scene.eevee.use_shadows = False
             scene.render.resolution_x, scene.render.resolution_y = 64, 48
             scene.render.film_transparent = True
             scene.render.image_settings.color_mode = 'RGBA'
@@ -300,7 +303,7 @@ public partial class SandboxToolingE2ETests(SandboxE2EFixture fixture) : IAsyncL
             shot = Image.open('eevee.png')
             print('shot', shot.size, shot.getpixel((32, 24))[3], shot.getpixel((1, 1))[3])
             PY
-            blender -b --factory-startup --python-exit-code 1 --python eevee.py 2>&1 | grep -E '^(hull|cut|shot|[A-Za-z]+Error)'
+            GALLIVM_PERF=nopt LP_NUM_THREADS=2 blender -b --factory-startup --python-exit-code 1 --python eevee.py 2>&1 | grep -E '^(hull|cut|shot|[A-Za-z]+Error)'
             """, cts.Token);
 
         Stdout(result).ShouldBe("hull 320\ncut True\nshot (64, 48) 255 0\n", result.ToString());

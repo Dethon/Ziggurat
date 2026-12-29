@@ -96,30 +96,15 @@ public class SnapshotTextTests(IsolatedSessionBrowserFixture fixture)
         </script>
         """;
 
-    private const string Deep =
-        """
-        <div id="top"></div>
-        <script>
-          let at = document.getElementById('top');
-          for (let i = 0; i < 700; i++) {
-            const inner = document.createElement('div');
-            inner.setAttribute('role', 'group');
-            at.append(inner);
-            at = inner;
-          }
-          at.innerHTML = '<button>Bottom</button>';
-        </script>
-        """;
-
     private static string Of(Uri asked) => (asked.AbsolutePath, asked.Query.TrimStart('?')) switch
     {
         ("/everything", _) => Everything,
         ("/holder", _) => Holder,
         ("/changing", _) => Changing,
-        ("/deep", _) => Deep,
         ("/words", _) => "<p>Only words</p>",
         ("/one", var name) => $"<button>{name}</button>",
-        ("/crowd", _) => """<iframe title="Crowd" src="/many" width="400" height="300"></iframe><button>Outside</button>""",
+        ("/crowd", _) =>
+            """<iframe title="Crowd" src="/many" width="400" height="300"></iframe><button>Outside</button><iframe name="n4" src="/nested?3" width="400" height="300"></iframe>""",
         ("/many", _) => string.Concat(Enumerable.Range(1, 503).Select(i => $"<button>No {i}</button>")),
         ("/nine", _) => string.Concat(Enumerable.Range(1, 9)
             .Select(i => $"""<iframe name="f{i}" src="/one?In{i}" width="100" height="60"></iframe>""")),
@@ -162,7 +147,7 @@ public class SnapshotTextTests(IsolatedSessionBrowserFixture fixture)
 
     [Trait("Category", "External")]
     [SkippableFact]
-    public Task APage_IsListed_AndEachPartOfItAskedFor() => WithPageAsync("everything", async (sessionId, whole) =>
+    public Task APage_IsListed_EachPartOfItAskedFor_AndWhatAnActionInAFrameChangedTold() => WithPageAsync("everything", async (sessionId, whole) =>
     {
         whole.RefCount.ShouldBe(37);
         whole.Snapshot.ShouldBe(Text(
@@ -234,6 +219,21 @@ public class SnapshotTextTests(IsolatedSessionBrowserFixture fixture)
             """);
         await shouldBeAsync(new(sessionId) { Find = "Checkout" }, 15, $"- main\n{Under(1, Form)}");
 
+        (await ActAsync(sessionId, whole, "Deeper", WebActionType.Focus)).Snapshot.ShouldBe(
+            """
+            [Focus on e-37]
+            [after: - button "Deeper" [ref=e-37] [focused]]
+            [no visible changes]
+            """);
+        (await ActAsync(sessionId, whole, "City", WebActionType.Fill, "Rome")).Snapshot.ShouldBe(
+            """
+            [Fill on e-35]
+            [after: - textbox "City" [ref=e-35]: Rome [focused]]
+
+            -     - textbox "City": Oslo
+            +     - textbox "City" [ref=e-35]: Rome [focused]
+            """);
+
         async Task shouldBeAsync(SnapshotRequest part, int refs, string expected)
         {
             var told = await fixture.Browser.SnapshotAsync(part);
@@ -294,38 +294,16 @@ public class SnapshotTextTests(IsolatedSessionBrowserFixture fixture)
             """);
     });
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task WhatAnActionInAFrameChanged_IsTold() => WithPageAsync("holder", async (sessionId, whole) =>
-    {
-        (await ActAsync(sessionId, whole, "Deeper", WebActionType.Focus)).Snapshot.ShouldBe(
-            """
-            [Focus on e-3]
-            [after: - button "Deeper" [ref=e-3] [focused]]
-            [no visible changes]
-            """);
-        (await ActAsync(sessionId, whole, "City", WebActionType.Fill, "Rome")).Snapshot.ShouldBe(
-            """
-            [Fill on e-1]
-            [after: - textbox "City" [ref=e-1]: Rome [focused]]
-
-            - - textbox "City": Oslo
-            + - textbox "City" [ref=e-1]: Rome [focused]
-            """);
-    });
-
     // One numbering over every frame, and none of them read for ever: a frame's first 500 controls, a page's first
     // eight frames, three deep.
     [Trait("Category", "External")]
     [SkippableTheory]
     [InlineData("crowd")]
     [InlineData("nine")]
-    [InlineData("nested?4")]
     public Task AFramesDocument_IsListedUnderIt_UpToWhatACaptureReads(string page) => WithPageAsync(page, (_, whole) =>
     {
-        whole.Snapshot.ShouldBe(page switch
-        {
-            "crowd" => string.Join('\n',
+        whole.Snapshot.ShouldBe(page == "crowd"
+            ? string.Join('\n',
             [
                 "- iframe \"Crowd\"",
                 .. Enumerable.Range(1, 500).Select(i => $"  - button \"No {i}\" [ref=e-{i + 1}]"),
@@ -333,22 +311,19 @@ public class SnapshotTextTests(IsolatedSessionBrowserFixture fixture)
                 "  - button \"No 502\"",
                 "  - button \"No 503\"",
                 "  - note: only this frame's first controls are numbered",
-                "- button \"Outside\" [ref=e-1]"
-            ]),
-            "nine" => string.Join('\n',
-                Enumerable.Range(1, 8).Select(i => $"- iframe \"f{i}\"\n  - button \"In{i}\" [ref=e-{i}]").Append("- iframe \"f9\"")),
-            _ =>
+                "- button \"Outside\" [ref=e-1]",
                 """
-                - button "Level 4" [ref=e-1]
                 - iframe "n4"
-                  - button "Level 3" [ref=e-2]
+                  - button "Level 3" [ref=e-502]
                   - iframe "n3"
-                    - button "Level 2" [ref=e-3]
+                    - button "Level 2" [ref=e-503]
                     - iframe "n2"
-                      - button "Level 1" [ref=e-4]
+                      - button "Level 1" [ref=e-504]
                       - iframe "n1"
                 """
-        });
+            ])
+            : string.Join('\n',
+                Enumerable.Range(1, 8).Select(i => $"- iframe \"f{i}\"\n  - button \"In{i}\" [ref=e-{i}]").Append("- iframe \"f9\"")));
         return Task.CompletedTask;
     });
 
@@ -374,43 +349,62 @@ public class SnapshotTextTests(IsolatedSessionBrowserFixture fixture)
     // Nothing listed is no line at all, on either side of a change.
     [Trait("Category", "External")]
     [SkippableFact]
-    public Task APageThatListsNothing_ChangesFromNothing_AndToNothing() => WithPageAsync("words", async (sessionId, whole) =>
-    {
-        whole.Snapshot.ShouldBeEmpty();
-        await fixture.Browser.EvaluateOnSessionAsync(sessionId,
-            """
-            () => {
-                document.onkeydown = () => {
-                    document.body.innerHTML = document.querySelector('button') ? '' : '<button>Here</button>';
-                };
-            }
-            """);
-        var aKey = new WebActionRequest(sessionId, Action: WebActionType.Press, Value: "a");
+    public Task APageThatListsNothing_ChangesFromNothing_AndToNothing() => HermeticPage.WithMarkupAsync(
+        fixture, "<p>Only words</p>", async (sessionId, whole) =>
+        {
+            whole.ShouldBeEmpty();
+            await fixture.Browser.EvaluateOnSessionAsync(sessionId,
+                """
+                () => {
+                    document.onkeydown = () => {
+                        document.onkeydown = () => { document.body.innerHTML = ''; document.onkeydown = null; };
+                        document.body.innerHTML = '<button>Here</button>';
+                    };
+                }
+                """);
+            var aKey = new WebActionRequest(sessionId, Action: WebActionType.Press, Value: "a");
 
-        (await fixture.Browser.ActionAsync(aKey)).Snapshot.ShouldBe(
-            """
-            [Press a on the page]
+            var appeared = (await fixture.Browser.ActionAsync(aKey)).Snapshot;
+            appeared.ShouldBe(
+                $"""
+                 [Press a on the page]
 
-            + - button "Here" [ref=e-1]
-            """);
-        (await fixture.Browser.ActionAsync(aKey)).Snapshot.ShouldBe(
-            """
-            [Press a on the page]
+                 + - button "Here" [ref={RefOf(appeared, "Here")}]
+                 """);
+            (await fixture.Browser.ActionAsync(aKey)).Snapshot.ShouldBe(
+                """
+                [Press a on the page]
 
-            - - button "Here"
-            """);
-    });
+                - - button "Here"
+                """);
+        });
 
     // Far past what a reader of nested JSON takes, and past what a browser nests of its own from markup.
     [Trait("Category", "External")]
     [SkippableFact]
-    public Task APageNestedHundredsDeep_IsListedToItsBottom() => WithPageAsync("deep", (_, whole) =>
-    {
-        whole.Snapshot.ShouldBe(string.Join('\n', Enumerable.Range(0, 700)
-            .Select(depth => $"{new string(' ', depth * 2)}- group")
-            .Append($"{new string(' ', 1400)}- button \"Bottom\" [ref=e-1]")));
-        return Task.CompletedTask;
-    });
+    public Task APageNestedHundredsDeep_IsListedToItsBottom() => HermeticPage.WithMarkupAsync(
+        fixture, "", async (sessionId, _) =>
+        {
+            await fixture.Browser.EvaluateOnSessionAsync(sessionId,
+                """
+                () => {
+                    let at = document.body;
+                    for (let i = 0; i < 700; i++) {
+                        const inner = document.createElement('div');
+                        inner.setAttribute('role', 'group');
+                        at.append(inner);
+                        at = inner;
+                    }
+                    at.innerHTML = '<button>Bottom</button>';
+                }
+                """);
+
+            var whole = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot;
+
+            whole.ShouldBe(string.Join('\n', Enumerable.Range(0, 700)
+                .Select(depth => $"{new string(' ', depth * 2)}- group")
+                .Append($"{new string(' ', 1400)}- button \"Bottom\" [ref={RefOf(whole, "Bottom")}]")));
+        });
 
     // A blank value still says there is one, and leaves its line ending in a space no editor keeps.
     private static string Text(string expected) => expected.Replace(":~", ": ");

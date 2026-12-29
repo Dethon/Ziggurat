@@ -1,5 +1,3 @@
-using Domain.Contracts;
-using Domain.Judgments;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -10,31 +8,14 @@ namespace Tests.Integration.Clients;
 [Collection(PlaywrightCollections.IsolatedSessionsE)]
 public class BrowserTimeZoneTests(IsolatedSessionBrowserFixture fixture)
 {
+    // Said by a handler of the page's own, so it is what a site reads and not what a script of ours does.
     [SkippableFact]
-    public async Task APage_SeesMadridTimeAndEnglish()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var host = $"https://timezone-{Guid.NewGuid():N}.test";
-        await fixture.Browser.RouteOnContextAsync($"{host}/**", route => route.FulfillAsync(new()
-        {
-            ContentType = "text/html",
-            Body = "<!DOCTYPE html><html><head><script>document.title = "
-                   + "Intl.DateTimeFormat().resolvedOptions().timeZone + ' ' + navigator.language;"
-                   + "</script></head><body><p>A page.</p></body></html>"
-        }));
-
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
-        {
-            var result = await fixture.Browser.NavigateAsync(
-                new BrowseRequest(sessionId, $"{host}/") { Caller = JudgmentCaller.None });
-
-            result.Title.ShouldBe("Europe/Madrid en-US");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
+    public Task APage_SeesMadridTimeAndEnglish() => HermeticPage.WithMarkupAsync(
+        fixture,
+        """
+        <button onclick="this.title = Intl.DateTimeFormat().resolvedOptions().timeZone + ' ' + navigator.language">Where</button>
+        """,
+        async (sessionId, _) => (await fixture.Browser.EvaluateOnSessionAsync<string>(
+                sessionId, "() => { const button = document.querySelector('button'); button.click(); return button.title; }"))
+            .ShouldBe("Europe/Madrid en-US"));
 }

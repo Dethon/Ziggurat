@@ -12,26 +12,8 @@ namespace Tests.Integration.Clients;
 // at 1200ms for a page still rendering. These tests pin both ends: a settled page must clear fast,
 // and a page still mutating must be waited out rather than sampled early.
 [Collection(PlaywrightCollections.Timing)]
-public class DomStabilityWaitTests(QuietBrowserFixture fixture) : IAsyncLifetime
+public class DomStabilityWaitTests(QuietBrowserFixture fixture)
 {
-    private IBrowserContext? _context;
-
-    public async Task InitializeAsync()
-    {
-        if (fixture.Connection is { } browser)
-        {
-            _context = await browser.NewContextAsync();
-        }
-    }
-
-    public async Task DisposeAsync()
-    {
-        if (_context != null)
-        {
-            await _context.CloseAsync();
-        }
-    }
-
     [Trait("Category", "External")]
     [SkippableFact]
     public async Task StillAsync_SettledPage_ReturnsWellUnderTheOldFloor()
@@ -60,14 +42,13 @@ public class DomStabilityWaitTests(QuietBrowserFixture fixture) : IAsyncLifetime
 
     private async Task<long> TimeSettledWaitAsync(Func<IPage, Task> wait)
     {
-        var page = await _context!.NewPageAsync();
+        var page = await fixture.BlankPageAsync();
         await page.SetContentAsync("<!doctype html><html><body><p>static content</p></body></html>");
 
         var sw = Stopwatch.StartNew();
         await wait(page);
         sw.Stop();
 
-        await page.CloseAsync();
         return sw.ElapsedMilliseconds;
     }
 
@@ -80,7 +61,7 @@ public class DomStabilityWaitTests(QuietBrowserFixture fixture) : IAsyncLifetime
     {
         Skip.If(string.IsNullOrEmpty(fixture.WsEndpoint), "Camoufox WebSocket endpoint unknown.");
 
-        var page = await _context!.NewPageAsync();
+        var page = await fixture.BlankPageAsync();
         await page.SetContentAsync("<!doctype html><html><body><div id='host'></div></body></html>");
         await page.EvaluateAsync(
             """
@@ -111,7 +92,7 @@ public class DomStabilityWaitTests(QuietBrowserFixture fixture) : IAsyncLifetime
     {
         Skip.If(string.IsNullOrEmpty(fixture.WsEndpoint), "Camoufox WebSocket endpoint unknown.");
 
-        var page = await _context!.NewPageAsync();
+        var page = await fixture.BlankPageAsync();
         await page.SetContentAsync("<!doctype html><html><body><p id='slot'>x</p></body></html>");
         await page.EvaluateAsync(
             """
@@ -175,7 +156,7 @@ public class DomStabilityWaitTests(QuietBrowserFixture fixture) : IAsyncLifetime
 
     private async Task<long> TimeChurningWaitAsync(string churn)
     {
-        var page = await _context!.NewPageAsync();
+        var page = await fixture.BlankPageAsync();
         await page.SetContentAsync(
             "<!doctype html><html><body><p>article body</p><div id='spinner'></div></body></html>");
         await page.EvaluateAsync(churn);
@@ -184,7 +165,6 @@ public class DomStabilityWaitTests(QuietBrowserFixture fixture) : IAsyncLifetime
         await PageSettling.StillAsync(new(page, TimeProvider.System), CancellationToken.None);
         sw.Stop();
 
-        await page.CloseAsync();
         return sw.ElapsedMilliseconds;
     }
 }

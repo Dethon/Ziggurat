@@ -20,15 +20,12 @@ public class AppsViewerSettingsCheckTests : AppsNotificationsDriver
         return said.join(' ');
         """;
 
-    [Theory]
-    [InlineData(null, "null")]
-    [InlineData("""{ "low": 70 }""", """{"low":70}""")]
-    public async Task ACheckedPage_StartsEachViewportFromTheAppsOwnFile_AndNobodysAreTouched(string? file, string first)
+    [Fact]
+    public async Task ACheckedPage_StartsEachViewportFromTheAppsOwnFile_AndNobodysAreTouched()
     {
-        var (server, host) = await CheckedAsync(SavesAndReads, file);
+        var (server, host) = await CheckedAsync(SavesAndReads, """{ "low": 70 }""");
         await using var _ = server;
-        var hers = server.SessionFor(AppsServer.Her, host);
-        (await server.PostAsync(host, "/_settings/set", "\"her real one\"", hers)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await PickAsync(server, host);
         var kept = server.Store.ViewerSettingsFile((await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single());
         var before = await File.ReadAllTextAsync(kept);
 
@@ -36,17 +33,18 @@ public class AppsViewerSettingsCheckTests : AppsNotificationsDriver
 
         exit.ShouldBe(0, stdout);
         report!["viewports"]!.AsArray().Select(v => v!["assertions"]![0]!["message"]!.GetValue<string>())
-            .ShouldBe(Enumerable.Repeat($$"""{{first}} {"low":90} null""", 2));
+            .ShouldBe(Enumerable.Repeat("""{"low":70} {"low":90} null""", 2));
         (await File.ReadAllTextAsync(kept)).ShouldBe(before);
     }
 
-    // Judged as a real one is, each viewport's minute its own; and a save that is refused shows.
+    // Judged as a real one is, each viewport's minute its own; and a save that is refused shows. An app that says
+    // nothing of a start starts from nothing, whatever she picked.
     [Fact]
-    public async Task ACheckedSave_IsJudged_AndOneRefusedShows()
+    public async Task ACheckedSave_IsJudged_FromNothingWithoutAFile_AndOneRefusedShows()
     {
         var (server, host) = await CheckedAsync(
             """
-            const codes = [];
+            const codes = [JSON.stringify(await apps.settings.get())];
             for (const value of ['x'.repeat(2000), 1, 2]) {
               try { await apps.settings.set(value); codes.push('kept'); } catch (error) { codes.push(error.errorCode); }
             }
@@ -54,13 +52,14 @@ public class AppsViewerSettingsCheckTests : AppsNotificationsDriver
             """, settings: null,
             s => s with { ViewerSettings = s.ViewerSettings with { MaxBytes = 1000, PerSessionPerMinute = 2 } });
         await using var _ = server;
+        await PickAsync(server, host);
 
         var (exit, stdout, report) = await CheckAsync(server, "--viewport 800x600 --viewport 390x844");
 
         exit.ShouldBe(0, stdout);
         foreach (var viewport in report!["viewports"]!.AsArray())
         {
-            viewport!["assertions"]![0]!["message"]!.GetValue<string>().ShouldBe("invalid_argument kept rate_limited 1");
+            viewport!["assertions"]![0]!["message"]!.GetValue<string>().ShouldBe("null invalid_argument kept rate_limited 1");
             viewport["failedRequests"]!.AsArray().Select(failed => failed!["status"]!.GetValue<int>()).ShouldBe([400, 429]);
         }
 
@@ -85,6 +84,11 @@ public class AppsViewerSettingsCheckTests : AppsNotificationsDriver
         ran["stderr"]!.GetValue<string>().ShouldContain("1000 bytes");
         ran["stdout"]!.GetValue<string>().ShouldBeEmpty();
     }
+
+    // What she picks for herself on the served app.
+    private static async Task PickAsync(AppsServer server, string host) =>
+        (await server.PostAsync(host, "/_settings/set", "\"her real one\"", server.SessionFor(AppsServer.Her, host)))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
 
     private async Task<(AppsServer Server, string Host)> CheckedAsync(
         string assertion, string? settings, Func<AppsSettings, AppsSettings>? configure = null)

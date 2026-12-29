@@ -224,6 +224,8 @@ public sealed class TunnelMux : IAsyncDisposable
     // How many messages the other end may not have had.
     public int Outstanding => _carrier.Outstanding;
 
+    public bool Holds(ReadOnlySpan<byte> words) => _carrier.Holds(words);
+
     // How many streams are open. A tunnel that let one go for good no longer counts it.
     public int OpenStreams => _streams.Count;
 
