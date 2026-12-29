@@ -133,12 +133,14 @@ public class HouseholdConfigurationClientTests(RedisFixture redis) : IClassFixtu
         (await plans.TokenAsync(home, null, CancellationToken.None))!.AccessToken.ShouldBe("access-2");
         openAi.Models = ["gpt-7"];
         await plans.CheckAsync(home, CancellationToken.None);
-        // Announced last, so that what came before it has been heard by then.
         await server.Service<HouseholdConfigStore>().SaveAsync(home, HouseholdSections.FeaturesSchema,
             HouseholdSections.FeaturesSchema.Default, CancellationToken.None);
 
-        await Eventually.Until(() => told.Contains(HouseholdSections.Features), "the last save to be told");
-        told.ShouldBe([HouseholdSections.ChatGptPlan, HouseholdSections.ChatGptPlan, HouseholdSections.Features]);
+        // In no order: each is heard on a thread of its own, and all any of them says is to read again.
+        await Eventually.Until(() => told.Count >= 3, "the plan's two saves and the last to be told");
+        await Eventually.Settle();
+        told.ShouldBe(
+            [HouseholdSections.ChatGptPlan, HouseholdSections.ChatGptPlan, HouseholdSections.Features], ignoreOrder: true);
     }
 
     [Fact]

@@ -72,6 +72,24 @@ internal static class McpTestSecret
         return conversation is null ? signing : new Rewriting(signing, call => Serve(call, conversation));
     }
 
+    // Until a server in a container has the agent's keys, which it asks for at the first call it is shown: that one
+    // question lost on a loaded machine had every call refused for the ten seconds before the next, a whole
+    // collection's tests at once.
+    public static Task HasTheKeysAsync(string endpoint, CancellationToken ct = default) => Eventually.Until(async () =>
+    {
+        await using var client = await McpClient.CreateAsync(Transport(endpoint), cancellationToken: ct);
+        try
+        {
+            await client.CallToolAsync("no_tool_of_its", cancellationToken: ct);
+            return true;
+        }
+        catch (McpProtocolException refused)
+        {
+            // The gate answers before anybody looks for the tool.
+            return !refused.Message.Contains(nameof(TokenRefusal.KeysUnavailable), StringComparison.Ordinal);
+        }
+    }, $"the server at {endpoint} to have fetched the agent's keys", TimeSpan.FromMinutes(1), TimeSpan.FromMilliseconds(250));
+
     // The credential alone, for a test that presents a token of its own making, or none.
     public static HttpClientTransport UnsignedTransport(string endpoint, string secret = Value) =>
         new(Unsigned(endpoint, secret));

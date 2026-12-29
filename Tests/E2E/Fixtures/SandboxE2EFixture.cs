@@ -120,6 +120,7 @@ public sealed class SandboxE2EFixture : IAsyncLifetime
         });
 
         McpEndpoint = $"http://{_sandbox!.Hostname}:{_sandbox.GetMappedPublicPort(8080)}/mcp";
+        await McpTestSecret.HasTheKeysAsync(McpEndpoint);
     }
 
     // Stop and start the container the tests share, so a claim about surviving a restart is bought
@@ -131,6 +132,7 @@ public sealed class SandboxE2EFixture : IAsyncLifetime
         await _sandbox!.StopAsync(ct);
         await _sandbox.StartPatientlyAsync(ct);
         McpEndpoint = $"http://{_sandbox.Hostname}:{_sandbox.GetMappedPublicPort(8080)}/mcp";
+        await McpTestSecret.HasTheKeysAsync(McpEndpoint, ct);
     }
 
     // A root process inside the container, as the launcher and the vfs daemon are: what the

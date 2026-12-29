@@ -44,6 +44,9 @@ public class HouseholdKeysE2ETests(WebChatE2EFixture fixture)
             await WebChatE2ETests.GotoWebChatAsync(chat, fixture.WebChatUrl);
 
             await Assertions.Expect(chat).ToHaveURLAsync(new Regex("/admin/keys$"), new PageAssertionsToHaveURLOptions { Timeout = 60_000 });
+            // The area is entered by a load, so the app starts again there: it is given what a start is.
+            await Assertions.Expect(chat.Locator("#app .loading-screen"))
+                .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
             await Assertions.Expect(chat.GetByRole(AriaRole.Note))
                 .ToContainTextAsync("answer nobody until it has an OpenRouter key", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
         });
