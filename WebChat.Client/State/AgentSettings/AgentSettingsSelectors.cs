@@ -45,6 +45,7 @@ public static class AgentSettingsSelectors
         ["lemonade"] = "Lemonade",
         ["meta"] = "Meta",
         ["mistralai"] = "Mistral",
+        ["moonshotai"] = "Moonshot AI",
         ["openai"] = "OpenAI",
         ["x-ai"] = "xAI",
         ["z-ai"] = "Z.ai"
