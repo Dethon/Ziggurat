@@ -174,6 +174,13 @@ runtime counterpart and never outlives the process, so a topic outlives every gr
 ever ran on it.
 _Avoid_: conversation, thread, chat, session
 
+**Side chat**:
+A conversation opened beside another, its **main chat**, to ask something without interrupting it. It knows
+all that was said there, and is told with each message what went on there since; nothing said in it reaches
+the main chat unless a person adds it. It is a topic of its own, kept under the main chat and in no list of
+topics, and it is deleted with it. A side chat has none of its own.
+_Avoid_: fork, thread, sub-chat, btw
+
 **Review copy**:
 A conversation another channel opened, shown on the review host as well so it can be
 read afterwards: what was sent, with its files, and what came back. The channel that

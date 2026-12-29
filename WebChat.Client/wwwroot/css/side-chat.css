@@ -182,6 +182,7 @@
     border-radius: 999px;
     background: none;
     color: var(--text-muted);
+    font-family: inherit;
     font-size: 0.65rem;
     white-space: nowrap;
     cursor: pointer;
@@ -308,4 +309,19 @@
 
 .side-chats-new:hover {
     background: var(--bg-tertiary);
+}
+
+/* A phone's top bar has room for the count alone, and none beside the button for what it opens. */
+@media (max-width: 767px) {
+    .side-chats-menu {
+        position: fixed;
+        top: 4.25rem;
+        left: 0.75rem;
+        right: 0.75rem;
+        width: auto;
+    }
+
+    .side-chats-word {
+        display: none;
+    }
 }

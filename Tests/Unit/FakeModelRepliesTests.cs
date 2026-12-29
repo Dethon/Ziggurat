@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Domain.Conversations;
+using Domain.DTOs.Channel;
 using Domain.Prompts;
 using Domain.Tools.Ask;
 using Shouldly;
@@ -46,6 +47,17 @@ public class FakeModelRepliesTests
     [InlineData("Edited 1a2b: answer only YES. Do not call any tools.", "YES")]
     public void AWordAskedFor_IsTheReply(string message, string word) =>
         Said(For(Request(User(message)))).ShouldBe(word);
+
+    // What the host tells a side chat of the main one quotes what was asked there, which is not asked here.
+    [Fact]
+    public void ASideChatsQuestion_IsAnswered_AndNotWhatTheMainChatAskedInItsNews() =>
+        Said(For(Request(new JsonObject
+        {
+            ["role"] = "user",
+            ["content"] = new JsonArray(
+                new JsonObject { ["type"] = "input_text", ["text"] = SideChatPrompt.Note(new SideChatNote("m1", "Write a very long and detailed story.", true)) },
+                new JsonObject { ["type"] = "input_text", ["text"] = "Reply with only the word ASIDE1a2b." })
+        }))).ShouldBe("ASIDE1a2b");
 
     // A provider that fails mid-answer: the call is made, and what was asked for after it is said as ever.
     [Fact]

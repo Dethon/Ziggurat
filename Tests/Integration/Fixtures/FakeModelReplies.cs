@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Domain.Conversations;
+using Domain.DTOs.Channel;
 using Domain.Prompts;
 using Domain.Tools.Ask;
 
@@ -296,9 +297,13 @@ public static partial class FakeModelReplies
         JsonValue text => text.GetValue<string>(),
         JsonArray parts => string.Join("\n", parts.OfType<JsonObject>()
             .Select(part => part["text"]?.GetValue<string>())
-            .OfType<string>()),
+            .OfType<string>()
+            .Where(text => !text.StartsWith(_sideChatNote, StringComparison.Ordinal))),
         _ => ""
     };
+
+    // The host's words ahead of a side chat's message, the main chat's news among them: nobody asks for what they quote.
+    private static readonly string _sideChatNote = SideChatPrompt.Note(new SideChatNote(null, null, false));
 
     // By the tool's own name or the last segment of a namespaced one, so the domain tool and the raw
     // MCP one both answer to "glob".

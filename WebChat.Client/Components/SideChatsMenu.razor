@@ -11,11 +11,16 @@
    first one. *@
 <div class="side-chats @(_listing ? "open" : "")" @ref="_root">
     <button type="button" class="side-chats-toggle @(_rows.Any(r => r.Open) ? "on" : "")" data-testid="side-chats"
+            aria-label="@(_rows.Count switch { 0 => "Side chat", 1 => "1 side chat", var count => $"{count} side chats" })"
             aria-haspopup="@(_rows.Count > 0 ? "true" : null)" aria-expanded="@(_rows.Count > 0 ? _listing.ToString().ToLowerInvariant() : null)"
             title="@(_rows.Count > 0 ? "This conversation's side chats" : "Ask on the side, without interrupting this conversation")"
             @onclick="Toggle">
         <Icon Glyph="Icons.SideChat" Size="12" />
-        <span>@(_rows.Count switch { 0 => "Side chat", 1 => "1 side chat", var count => $"{count} side chats" })</span>
+        @if (_rows.Count > 0)
+        {
+            <span>@_rows.Count</span>
+        }
+        <span class="side-chats-word">@(_rows.Count switch { 0 => "Side chat", 1 => "side chat", _ => "side chats" })</span>
         @if (_rows.FirstOrDefault(r => r.Asking || r.Unread > 0) is { } waiting)
         {
             <span class="side-chats-waiting" data-testid="side-chats-waiting" role="img"
