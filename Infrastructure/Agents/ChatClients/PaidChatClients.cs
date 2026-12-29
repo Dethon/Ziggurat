@@ -25,6 +25,7 @@ public sealed class PaidChatClients(
     ChatGptPlanSessions? plans = null,
     IReadOnlyList<string>? configured = null,
     IHouseholdKeyReports? reports = null,
+    TimeSpan? answerWithin = null,
     ILogger<RefusedKeyReportingChatClient>? logger = null)
 {
     private readonly ConcurrentDictionary<ModelPayer, Lazy<IChatClient>> _clients = new();
@@ -44,6 +45,7 @@ public sealed class PaidChatClients(
                 metricsPublisher.ForHousehold(payer.TenantId),
                 providerRouting: providerRouting,
                 transportHandler: transportHandler,
+                answerWithin: answerWithin,
                 chatGptPlan: funds.Plan),
             payer, reports, logger);
     }

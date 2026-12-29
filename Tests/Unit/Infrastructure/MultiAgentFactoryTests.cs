@@ -11,6 +11,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Moq;
 using Shouldly;
+using Tests.Unit.Infrastructure.Agents.ChatClients;
+using static Tests.Unit.Infrastructure.Agents.ChatClients.ScriptedResponses;
 
 namespace Tests.Unit.Infrastructure;
 
@@ -41,9 +43,13 @@ public sealed class MultiAgentFactoryTests
         return FixedHouseholdAgents.Provider(registry, agents);
     }
 
-    private static MultiAgentFactory CreateFactory(IAgentDefinitionProvider definitionProvider, IServiceProvider? services = null)
+    private static MultiAgentFactory CreateFactory(
+        IAgentDefinitionProvider definitionProvider, IServiceProvider? services = null, TimeSpan? answerTimeout = null)
     {
-        var openRouterConfig = new OpenRouterConfig { ApiUrl = "http://test", ApiKey = "test-key" };
+        var openRouterConfig = new OpenRouterConfig
+        {
+            ApiUrl = "http://test", ApiKey = "test-key", AnswerTimeout = answerTimeout ?? OpenRouterChatClient.DefaultAnswerWithin
+        };
 
         var domainToolRegistry = new Mock<IDomainToolRegistry>();
         domainToolRegistry
@@ -169,6 +175,20 @@ public sealed class MultiAgentFactoryTests
         var body = System.Text.Json.Nodes.JsonNode.Parse(handler.CapturedBody!)!.AsObject();
         body["provider"]!["sort"]!.GetValue<string>().ShouldBe("latency");
         body["session_id"]!.GetValue<string>().ShouldBe("session-1");
+    }
+
+    // Silent for all of the configured wait, and not for the client's own: the rest is asked for.
+    [Fact]
+    public async Task CreateChatClient_WaitsOnTheModelForAsLongAsConfigured()
+    {
+        var host = new ScriptedResponses(Silent(Word("Once ")), Whole(Word("upon a time."), Completed()));
+        using var client = CreateFactory(_definitionProvider, answerTimeout: TimeSpan.FromMilliseconds(500))
+            .CreateChatClient("test-model", transportHandler: host);
+
+        var reply = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "hi")]).WaitAsync(TimeSpan.FromSeconds(60));
+
+        reply.Text.ShouldBe("Once upon a time.");
+        host.Asked.Count.ShouldBe(2);
     }
 
     // The eval keeps what its models are sent by giving the host a transport of its own.

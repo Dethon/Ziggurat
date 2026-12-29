@@ -25,6 +25,11 @@ public sealed class OpenRouterChatClient : IChatClient
     // The same host with no plan ahead of it, for a request the plan stood aside from.
     private readonly OpenRouterHost? _withoutPlan;
 
+    // How long a hosted model may say nothing, before its first word and between any two after it. Thinking is
+    // no fault: one at work on a hard task says nothing for minutes, and hung up on at the SDK's hundred seconds it
+    // began the same thought over, so the turn failed however often it was retried (user's decision, 2026-12-29).
+    public static readonly TimeSpan DefaultAnswerWithin = TimeSpan.FromMinutes(15);
+
     // The client's own, so a conversation's: what a model counts turns on what is in front of it —
     // pictures, code, another language — and the request before this one is the nearest thing to it.
     private readonly ConcurrentDictionary<string, TokenDensity> _tokenDensity = new(StringComparer.OrdinalIgnoreCase);
@@ -109,8 +114,11 @@ public sealed class OpenRouterChatClient : IChatClient
                 },
             chatGptPlan is { OpenRouterPays: false } ? "none" : apiKey);
 
-        OpenRouterHost hostOver(HttpMessageHandler handler, string key) => OpenRouterHost.Over(
-            handler, endpoint, key, model, _maxRetries, answerWithin, summaries?.AnswerWithin ?? answerWithin);
+        OpenRouterHost hostOver(HttpMessageHandler handler, string key)
+        {
+            var turnWithin = answerWithin ?? DefaultAnswerWithin;
+            return OpenRouterHost.Over(handler, endpoint, key, model, _maxRetries, turnWithin, summaries?.AnswerWithin ?? turnWithin);
+        }
     }
 
     internal OpenRouterChatClient(

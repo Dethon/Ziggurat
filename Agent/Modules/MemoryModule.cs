@@ -114,6 +114,7 @@ public static class MemoryModule
             plans: sp.GetService<ChatGptPlanSessions>(),
             configured: [.. (config.GetSection("patchableModels").Get<PatchableModel[]>() ?? []).Select(m => m.Id)],
             reports: sp.GetService<IHouseholdKeyReports>(),
+            answerWithin: openRouterConfig.GetValue<TimeSpan?>("answerTimeout"),
             logger: sp.GetService<ILogger<RefusedKeyReportingChatClient>>());
         return new SideRequests(clients.For, sp.GetRequiredService<ILogger<SideRequests>>());
     }

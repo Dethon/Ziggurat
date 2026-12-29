@@ -195,8 +195,8 @@ public class AgentAppSettingsTests
         BoundConfig().GetSection("lemonadeChat").Get<LemonadeChatConfiguration>()!.ApiUrl.ShouldBe("");
     }
 
-    // A local model prefills a long prompt for minutes before its first word: the box is waited on far
-    // past a hosted model's hundred seconds, and no longer than the forwarders on the way to a
+    // A local model prefills a long prompt for minutes before its first word: the box is waited on for
+    // longer than a hosted model, and no longer than the forwarders on the way to a
     // household's box keep a silent stream open (ForwarderApp, TunnelForwarder: thirty minutes).
     [Fact]
     public void LemonadeChat_WaitsOnTheBoxForHalfAnHour()
@@ -573,8 +573,18 @@ public class AgentAppSettingsTests
             .Where(m => m.Size != 800_000).ShouldBe([("x-ai/grok-4.7", 500_000)]);
     }
 
-    // A model thinks a long conversation over before the first word of its summary, for longer than a turn's
-    // hundred seconds: at those, every summary of one was hung up on and none was ever written.
+    // A model at work on a hard task thinks for minutes and says nothing meanwhile: at the SDK's hundred seconds
+    // its turn was hung up on, and failed however often it was retried.
+    [Fact]
+    public void AHostedModel_IsWaitedOnForAQuarterOfAnHour()
+    {
+        BoundConfig().GetSection("openRouter")["answerTimeout"].ShouldBe("00:15:00");
+        BindSettings(("openRouter:answerTimeout", "00:07:00")).OpenRouter.AnswerTimeout.ShouldBe(TimeSpan.FromMinutes(7));
+        InjectorModule.ModelConfigOf(BindSettings(("openRouter:answerTimeout", "00:07:00"))).AnswerTimeout.ShouldBe(TimeSpan.FromMinutes(7));
+    }
+
+    // A model thinks a long conversation over before the first word of its summary: at a hundred seconds, every
+    // summary of one was hung up on and none was ever written.
     [Fact]
     public void ASummary_IsWaitedOnForAQuarterOfAnHour()
     {
