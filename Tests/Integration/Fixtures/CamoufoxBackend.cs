@@ -52,8 +52,9 @@ internal sealed class CamoufoxBackend
     private IContainer? _container;
     private string? _initializationError;
 
-    // For a gesture that is expected to land. The five seconds a person is made to wait ran out on ones that did,
-    // with two suites at once and every file read off the disk again.
+    // For a gesture that is expected to land, and a frame that is expected to answer. The five seconds a person is made
+    // to wait, and the three a frame is given, ran out on ones that did, with two suites at once and every file read off
+    // the disk again.
     public static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
     public PlaywrightWebBrowser Browser { get; private set; } = null!;
@@ -140,7 +141,7 @@ internal sealed class CamoufoxBackend
         try
         {
             Browser = new PlaywrightWebBrowser(
-                browserFactory: TestPlaywright.Camoufox(localWsEndpoint), gestureDeadline: Patience);
+                browserFactory: TestPlaywright.Camoufox(localWsEndpoint), gestureDeadline: Patience, frameDeadline: Patience);
             // Warmed on a routed page: a third party's answering is no part of the browser being ready.
             await HermeticPage.EnsureRouteAsync(Browser);
             WsEndpoint = localWsEndpoint;
@@ -250,7 +251,7 @@ internal sealed class CamoufoxBackend
             WsEndpoint = $"ws://{host}:{port}/browser";
             Browser = ownDriver
                 ? new PlaywrightWebBrowser(wsEndpoint: WsEndpoint)
-                : new PlaywrightWebBrowser(browserFactory: TestPlaywright.Camoufox(WsEndpoint), gestureDeadline: Patience);
+                : new PlaywrightWebBrowser(browserFactory: TestPlaywright.Camoufox(WsEndpoint), gestureDeadline: Patience, frameDeadline: Patience);
             // Warmed on a routed page: a third party's answering is no part of the browser being ready.
             await HermeticPage.EnsureRouteAsync(Browser);
 

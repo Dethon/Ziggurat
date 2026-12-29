@@ -123,7 +123,7 @@ public partial class PlaywrightWebBrowser
         return answer with
         {
             Look = answer.Dialogs.Count == 0 && answer.Downloads.Count == 0 && !landing.Stalled
-                   && changes.None && IsToChangeSomething(request.Action, captured.Snapshot.Focused)
+                   && changes is { None: true, NotCompared.Count: 0 } && IsToChangeSomething(request.Action, captured.Snapshot.Focused)
                 ? new PageLook(PageLookReason.NothingChanged)
                 : null
         };

@@ -128,22 +128,29 @@ public class AccessibilitySnapshotService(TimeSpan? frameDeadline = null)
         }
         catch (TimeoutException) when (depth > 0)
         {
-            return new SnapshotCaptureResult(PageSnapshot.Empty, preserveRefs ? 0 : MaxFrameRefs);
+            return new SnapshotCaptureResult(PageSnapshot.Empty, preserveRefs ? 0 : MaxFrameRefs) { GivenUp = true };
         }
 
         var stamped = read.Stamped;
         var documents = new Dictionary<int, PageSnapshot>();
+        var unread = new HashSet<int>();
         foreach (var (slot, at) in read.Frames.Index())
         {
             if (depth >= MaxFrameDepth || budget.Spent)
             {
-                break;
+                unread.Add(at);
+                continue;
             }
 
             budget.Read++;
-            var inner = await CaptureChildAsync(
-                    frame, slot, slot == read.FocusedFrame, preserveRefs, startNumber + stamped, augmentRefs, depth + 1, budget)
-                .IfBetweenDocumentsAsync(null);
+            var asked = CaptureChildAsync(
+                frame, slot, slot == read.FocusedFrame, preserveRefs, startNumber + stamped, augmentRefs, depth + 1, budget);
+            var inner = await asked.IfBetweenDocumentsAsync(null);
+            if (inner is { GivenUp: true } || asked.Exception?.InnerException is TimeoutException)
+            {
+                unread.Add(at);
+            }
+
             if (inner is null)
             {
                 continue;
@@ -154,7 +161,8 @@ public class AccessibilitySnapshotService(TimeSpan? frameDeadline = null)
             documents[at] = inner.Snapshot;
         }
 
-        var snapshot = new PageSnapshot(read.Nodes).WithFrames(documents);
+        var snapshot = new PageSnapshot(
+            [.. read.Nodes.Select((node, at) => unread.Contains(at) ? node with { Unread = true } : node)]).WithFrames(documents);
         return new SnapshotCaptureResult(
             read.Cut ? new([.. snapshot.Nodes, SnapshotNode.Note(0, FrameCutNote)]) : snapshot, stamped, read.Matched)
         {
@@ -251,5 +259,8 @@ public class AccessibilitySnapshotService(TimeSpan? frameDeadline = null)
     public record SnapshotCaptureResult(PageSnapshot Snapshot, int Stamped, int? Matched = null)
     {
         public SnapshotRefusal? Refusal { get; init; }
+
+        // A frame that did not answer in time: it lists nothing because of that, and not for having nothing.
+        public bool GivenUp { get; init; }
     }
 }

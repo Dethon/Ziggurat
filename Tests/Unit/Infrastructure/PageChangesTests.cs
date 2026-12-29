@@ -185,4 +185,50 @@ public class PageChangesTests
     [Fact]
     public void AChange_IsOne_WhateverItsLastWordsAre() =>
         Between([], [], textAfter: "[no visible changes]").None.ShouldBeFalse();
+
+    // A frame given up on in one of the two readings was told as all of it come, or all of it gone.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WhatIsInAFrameOnlyOneReadingHasOf_NeitherCameNorWent(bool unreadBefore)
+    {
+        SnapshotNode frame = new(0, "iframe", "Card");
+        SnapshotNode pay = new(0, "button", "Pay") { Ref = 1 };
+        IReadOnlyList<SnapshotNode> unread = [frame with { Unread = true }, pay];
+        IReadOnlyList<SnapshotNode> read = [frame, new(1, "form"), new(2, "textbox", "Number") { Ref = 5 }, pay];
+        IReadOnlyList<SnapshotNode> paid(IReadOnlyList<SnapshotNode> nodes) => [.. nodes, new(0, "status", "Paid")];
+
+        var changes = unreadBefore ? Between(unread, read) : Between(read, unread);
+
+        changes.NotCompared.ShouldHaveSingleItem();
+        changes.Told("Click", null).ShouldBe(
+            """
+            [Click]
+            [not compared: - iframe "Card", which did not answer in time]
+            [no visible changes]
+            """);
+        // What is around it is told as ever.
+        (unreadBefore ? Told(unread, paid(read)) : Told(read, paid(unread))).ShouldBe(
+            """
+            [Click]
+            [not compared: - iframe "Card", which did not answer in time]
+
+            + - status "Paid"
+            """);
+    }
+
+    // One neither reading has anything of is as it was, and one that was read and empty has been filled.
+    [Fact]
+    public void AFrameNeitherReadingHasOf_IsNotSpokenOf_AndOneFilledSinceIsToldAsFilled()
+    {
+        SnapshotNode frame = new(0, "iframe", "Card");
+
+        Told([frame with { Unread = true }], [frame with { Unread = true }]).ShouldBe("[Click]\n[no visible changes]");
+        Told([frame], [frame, new(1, "textbox", "Number") { Ref = 5 }]).ShouldBe(
+            """
+            [Click]
+
+            +   - textbox "Number" [ref=e-5]
+            """);
+    }
 }

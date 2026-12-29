@@ -35,6 +35,7 @@ public class AbandonedFrameNumberingTests
             - iframe "Quick"
               - button "Reserve" [ref=e-502]
             """);
+        captured.Snapshot.Nodes.Where(node => node.Unread).ShouldHaveSingleItem().Name.ShouldBe("Slow");
     }
 
     // Read around a ref, a frame is what the capture began in: it draws numbers without a limit, so none could be
