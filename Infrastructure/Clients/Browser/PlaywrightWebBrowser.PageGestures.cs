@@ -120,7 +120,7 @@ public partial class PlaywrightWebBrowser
         ? $"{request.Action} from {point.X},{point.Y} to {end.X},{end.Y}"
         : $"{request.Action} at {point.X},{point.Y}";
 
-    private static readonly TimeSpan _wordsPollInterval = TimeSpan.FromMilliseconds(300);
+    internal static readonly TimeSpan WordsPollInterval = TimeSpan.FromMilliseconds(300);
 
     private const string SaysScript = $$"""
         (words) => {
@@ -152,7 +152,7 @@ public partial class PlaywrightWebBrowser
                 return false;
             }
 
-            await Task.Delay(_wordsPollInterval, _sessions.Time, ct);
+            await Task.Delay(WordsPollInterval, _sessions.Time, ct);
         }
     }
 }

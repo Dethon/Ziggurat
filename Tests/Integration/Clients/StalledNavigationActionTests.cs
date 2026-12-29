@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Domain.Contracts;
 using Domain.Judgments;
 using Infrastructure.Clients.Browser;
@@ -43,19 +42,6 @@ public class StalledNavigationActionTests(IsolatedSessionBrowserFixture fixture)
             gone.Note.ShouldNotBeNull().ShouldContain("has not answered");
             waits.Of(StalledSite.Deadline).ShouldBe(1);
         }, waits);
-    }
-
-    private sealed class CountedWaits : TimeProvider
-    {
-        private readonly ConcurrentQueue<TimeSpan> _spans = new();
-
-        public int Of(TimeSpan span) => _spans.Count(one => one == span);
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            _spans.Enqueue(dueTime);
-            return base.CreateTimer(callback, state, dueTime, period);
-        }
     }
 }
 
