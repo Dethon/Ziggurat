@@ -171,7 +171,7 @@ public sealed record AppManifest
 
             if (model is not null && !IsModelId(model))
             {
-                problems.Add($"model '{model}' must be a model id as your patchable models name it, such as z-ai/glm-5.3-flash: "
+                problems.Add($"model '{model}' must be a model id as your patchable models name it, such as mistralai/mistral-5-flash: "
                              + $"a vendor, a slash and a name, no spaces, at most {ModelLength} characters.");
             }
 
