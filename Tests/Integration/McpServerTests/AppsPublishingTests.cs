@@ -84,8 +84,78 @@ public class AppsPublishingTests
         Lines(await server.ExecAsync(AppsServer.Her, "/glucose", "./history --limit 1")).ShouldHaveSingleItem();
     }
 
-    // A revision is the model's text: only a commit of this app is served, and nothing it writes
-    // reaches git as an option.
+    // What the working files hold beside what is served is nowhere else to be seen: a rollback leaves them as they
+    // are, and one asked for on prod as "back to the last published state" was answered so (2026-12-29).
+    [Fact]
+    public async Task Diff_NamesWhatTheWorkingFilesHoldThatTheServedCommitDoesNot()
+    {
+        await using var server = await AppsServer.StartAsync();
+        await server.AppAsync(AppsServer.Her, "glucose");
+        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<h1>One</h1>");
+        await server.CreateAsync(AppsServer.Her, "/glucose/old.js", "1");
+        await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+        var served = await ServedAsync(server);
+
+        var same = await server.ExecAsync(AppsServer.Her, "/glucose", "./diff");
+        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<h1>Two</h1>", overwrite: true);
+        await server.CreateAsync(AppsServer.Her, "/glucose/new.js", "2");
+        await server.CallAsync("fs_delete", new Dictionary<string, object?> { ["path"] = "/glucose/old.js" }, AppsServer.TurnOf(AppsServer.Her));
+        var differs = await server.ExecAsync(AppsServer.Her, "/glucose", "./diff");
+
+        Lines(same).ShouldBe([$"the working files match {served} (served)"]);
+        differs["exitCode"]!.GetValue<int>().ShouldBe(0, differs.ToJsonString());
+        Lines(differs).ShouldBe(
+            [$"the working files differ from {served} (served) in 3 files:", "changed  index.html", "added    new.js", "missing  old.js"]);
+    }
+
+    [Fact]
+    public async Task Diff_AgainstAnEarlierCommit_IsOfThatOne()
+    {
+        await using var server = await AppsServer.StartAsync();
+        var first = await PublishedTwiceAsync(server);
+
+        var differs = await server.ExecAsync(AppsServer.Her, "/glucose", $"./diff {first}");
+
+        Lines(differs).ShouldBe([$"the working files differ from {first} in 1 file:", "changed  index.html"]);
+    }
+
+    // A tree of thousands that differs whole would fill the conversation.
+    [Fact]
+    public async Task Diff_OfMoreFilesThanItLists_CountsTheRest()
+    {
+        await using var server = await AppsServer.StartAsync();
+        await server.AppAsync(AppsServer.Her, "glucose");
+        await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+        var app = (await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).ShouldHaveSingleItem();
+        Enumerable.Range(0, 53).ToList().ForEach(n => File.WriteAllText(Path.Combine(server.Store.Repository(app).WorkTree, $"{n:00}.js"), "1"));
+
+        var lines = Lines(await server.ExecAsync(AppsServer.Her, "/glucose", "./diff"));
+
+        lines[0].ShouldEndWith("in 53 files:");
+        lines.Count.ShouldBe(52);
+        lines[^1].ShouldBe("and 3 more");
+    }
+
+    // Before the first publish there is no version to compare with, and a revision is refused as a rollback's is.
+    [Theory]
+    [InlineData(false, "", "nothing is published yet")]
+    [InlineData(true, " deadbeef", "./history lists them")]
+    [InlineData(true, " HEAD index.html", "usage: ./diff [rev]")]
+    public async Task Diff_WithNothingToCompareWith_SaysWhy(bool published, string args, string said)
+    {
+        await using var server = await AppsServer.StartAsync();
+        await server.AppAsync(AppsServer.Her, "glucose");
+        if (published)
+        {
+            await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+        }
+
+        var refused = await server.ExecAsync(AppsServer.Her, "/glucose", $"./diff{args}");
+
+        refused["exitCode"]!.GetValue<int>().ShouldNotBe(0, refused.ToJsonString());
+        refused["stderr"]!.GetValue<string>().ShouldContain(said);
+    }
+
     // A call reads the app and then waits its household's turn, which a rename may have first: what it read is
     // not what it writes back.
     [Theory]
@@ -126,6 +196,8 @@ public class AppsPublishingTests
         result.ShouldBeOfType<FsResult<FsExecResult>.Err>().Error.ErrorCode.ShouldBe(ToolError.Codes.NotFound);
     }
 
+    // A revision is the model's text: only a commit of this app is served, and nothing it writes
+    // reaches git as an option.
     [Theory]
     [InlineData("--output=/tmp/x")]
     [InlineData("deadbeef")]
@@ -324,6 +396,22 @@ public class AppsPublishingTests
         refused["exitCode"]!.GetValue<int>().ShouldBe(127);
         refused["stderr"]!.GetValue<string>().ShouldContain("available: publish, history, rollback");
     }
+
+    // The app published as One and then as Two; the first commit.
+    private static async Task<string> PublishedTwiceAsync(AppsServer server)
+    {
+        await server.AppAsync(AppsServer.Her, "glucose");
+        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<h1>One</h1>");
+        await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+        var first = await ServedAsync(server);
+        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<h1>Two</h1>", overwrite: true);
+        await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+        return first;
+    }
+
+    private static async Task<string> ServedAsync(AppsServer server) =>
+        Lines(await server.ExecAsync(AppsServer.Her, "/glucose", "./history")).Single(line => line.StartsWith("* ", StringComparison.Ordinal))
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)[1];
 
     private static string Stdout(JsonNode exec) => exec["stdout"]!.GetValue<string>();
 

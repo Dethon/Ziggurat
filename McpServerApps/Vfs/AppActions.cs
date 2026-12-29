@@ -11,7 +11,7 @@ using McpServerApps.Store;
 namespace McpServerApps.Vfs;
 
 // An app's action files, the closed catalog the apps mount runs in an app's directory (as /timers' and
-// /schedules' are): ./publish, ./history, ./rollback and ./check, each answered as a command's exit and
+// /schedules' are): ./publish, ./history, ./rollback, ./diff and ./check, each answered as a command's exit and
 // output, never a shell. The mount resolves the app and the action; what each does is here.
 public sealed class AppActions(
     BuiltAppStore store, AppChecks checks, AskModels models, AppErrorLog errors, string appsDomain, int maxScriptBytes)
@@ -19,9 +19,10 @@ public sealed class AppActions(
     public const string Publish = "publish";
     public const string History = "history";
     public const string Rollback = "rollback";
+    public const string Diff = "diff";
     public const string Check = "check";
 
-    public static readonly IReadOnlyList<string> Actions = [Publish, History, Rollback, Check];
+    public static readonly IReadOnlyList<string> Actions = [Publish, History, Rollback, Diff, Check];
 
     // The app's own assertions (`checks/*.js` in its working tree), each run inside the page.
     public const string AssertionsDirectory = "checks";
@@ -32,11 +33,14 @@ public sealed class AppActions(
     // How many files a publish names of each thing it says of the checks.
     private const int MaxNamedFiles = 5;
 
+    // How many differing files are listed, one a line; a tree of thousands may differ whole.
+    private const int MaxListedFiles = 50;
+
     public static string Describe =>
         $"Run an app's action in its directory: ./{Publish} commits the working tree and serves it, answering "
         + "the app's link (refused while a served page loads outside code without an exact version and integrity hash); "
         + $"./{History} [--limit N] lists its commits, the served one marked; ./{Rollback} <rev> "
-        + $"serves an earlier commit without rewriting history; ./{Check} [--viewport WxH]... [--path /route] [--only <file>.js]... [--parallel N] opens "
+        + $"serves an earlier commit without rewriting history; ./{Diff} [rev] lists the working files that differ from the served commit, or from <rev>; ./{Check} [--viewport WxH]... [--path /route] [--only <file>.js]... [--parallel N] opens "
         + "the preview in a headless browser as the person (a phone and a desktop unless named), runs each "
         + $"{AssertionsDirectory}/*.js in the page (an async function body: returning passes, throwing fails; with --parallel, N at once, each in "
         + "a fresh page of its own; with --failed in place of --only, those alone that have not passed as they are now; with "
@@ -59,6 +63,8 @@ public sealed class AppActions(
             History => await HistoryAsync(app, cwd, args, ct),
             Rollback when args is [var revision] => await RollbackAsync(app, cwd, revision, caller, ct),
             Rollback => Exec(cwd, "", $"usage: ./{Rollback} <rev> — a commit from ./{History}.", 2),
+            Diff when args.Count <= 1 => await DiffAsync(app, cwd, args.FirstOrDefault(), ct),
+            Diff => Exec(cwd, "", $"usage: ./{Diff} [rev] — a commit from ./{History}, the served one unless named.", 2),
             Check => await CheckAsync(app, cwd, args, caller, ct),
             _ => Exec(cwd, "", BareAction.NotFound(action, Actions), BareAction.NotFoundExit)
         };
@@ -414,7 +420,7 @@ public sealed class AppActions(
         {
             if (await store.Repository(app).ResolveAsync(revision, ct) is not { } commit)
             {
-                return (Exec(cwd, "", $"no commit '{revision}' in this app: ./{History} lists them.", 1), null);
+                return (NoSuchCommit(cwd, revision), null);
             }
 
             var serving = store.Serving(app, commit.Sha);
@@ -428,6 +434,34 @@ public sealed class AppActions(
             ? new FsResult<FsExecResult>.Ok(answer with { Stdout = answer.Stdout + await NoLongerOfferedAsync(rolled, caller, ct) })
             : result;
     }
+
+    private async Task<FsResult<FsExecResult>> DiffAsync(BuiltApp app, string cwd, string? revision, CancellationToken ct)
+    {
+        if ((revision ?? app.PublishedCommit) is not { } asked)
+        {
+            return Exec(cwd, "", $"nothing is published yet, so there is no version to compare the working files with: ./{Publish} makes the first.", 1);
+        }
+
+        var repository = store.Repository(app);
+        if (await repository.ResolveAsync(asked, ct) is not { } commit)
+        {
+            return NoSuchCommit(cwd, asked);
+        }
+
+        var named = commit.Sha == app.PublishedCommit ? $"{commit.Short} (served)" : commit.Short;
+        var differences = await repository.DifferencesAsync(commit.Sha, ct);
+        return Exec(cwd, differences.Count == 0
+            ? $"the working files match {named}\n"
+            : $"the working files differ from {named} in {CheckWords.Count(differences.Count, "file")}:\n{Listed(differences)}", "", 0);
+    }
+
+    // Each on a line of its own: how the working file differs from the commit's, then its path.
+    private static string Listed(IReadOnlyList<AppFileDifference> differences) =>
+        string.Concat(differences.Take(MaxListedFiles).Select(file => $"{file.Change.ToString().ToLowerInvariant(),-8} {file.Path}\n"))
+        + (differences.Count > MaxListedFiles ? $"and {differences.Count - MaxListedFiles} more\n" : "");
+
+    private static FsResult<FsExecResult> NoSuchCommit(string cwd, string revision) =>
+        Exec(cwd, "", $"no commit '{revision}' in this app: ./{History} lists them.", 1);
 
     // Asked after the rollback, of a commit already served; a model that could not be checked is not said.
     private async Task<string> NoLongerOfferedAsync(BuiltApp rolled, Caller caller, CancellationToken ct) =>

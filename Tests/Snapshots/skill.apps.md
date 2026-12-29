@@ -1,4 +1,4 @@
-# apps — description 130 / 130 tokens, body 5744 / 5750 tokens, served by mcp-apps
+# apps — description 130 / 130 tokens, body 5783 / 5790 tokens, served by mcp-apps
 
 ================================================================================================
 
@@ -168,6 +168,7 @@ A check's asks are real and counted, answering within the check's 5 minutes; its
 - `./publish` commits the working tree and serves it, answering the link. It refuses an invalid manifest, a missing root, an instructions file missing, empty or over its bound, and unpinned outside code, naming each.
 - An app the household shares as an **app space** is granted only the reads, origins, ask servers and write patterns (as written) an owner approved; the preview is not held to that. When the publish answer names what waits on an owner, tell the person: an owner approves it on the spaces page.
 - `./history [--limit N]` lists commits newest first, the served one marked; `./rollback <rev>` (a hash or `HEAD~1`) serves an earlier one, history kept.
+- `./diff [rev]` lists the working files that differ from the served commit, or from `<rev>`: say that they match what is published only once it says so.
 - Rename by moving `/apps/<slug>` to `/apps/<new-slug>`; old links keep working. Delete with `domain__filesystem__remove` on `/apps/<slug>`, refused while it is an app space: an owner removes the space first.
 - A limit (apps, bytes, checks) is refused naming it and its value: tell the person rather than retrying.
 

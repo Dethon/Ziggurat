@@ -191,6 +191,22 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
             ? Files(await GitAsync(ct, "ls-tree", "-r", "-z", "--full-tree", commit), hash: 2)
             : throw new ArgumentException("Not a commit's hash.", nameof(commit));
 
+    // What the working tree holds that a commit does not, file by file in the order of their paths; none where a
+    // publish of the one would serve the other.
+    public async Task<IReadOnlyList<AppFileDifference>> DifferencesAsync(string commit, CancellationToken ct)
+    {
+        var committed = await FilesOfAsync(commit, ct);
+        var tree = await TreeFilesAsync(ct);
+        return
+        [
+            .. committed.Keys.Union(tree.Keys)
+                .Where(path => committed.GetValueOrDefault(path) != tree.GetValueOrDefault(path))
+                .Order(StringComparer.Ordinal)
+                .Select(path => new AppFileDifference(path,
+                    !committed.ContainsKey(path) ? AppFileChange.Added : !tree.ContainsKey(path) ? AppFileChange.Missing : AppFileChange.Changed))
+        ];
+    }
+
     // Git's own listing, `<mode> <…> <hash>` in its command's order, then a tab and the path: its --format would say
     // both commands alike, but quotes a path it finds unusual, -z or not.
     private static IReadOnlyDictionary<string, string> Files(string listed, int hash) =>
@@ -296,6 +312,16 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
 }
 
 public sealed record AppCommit(string Sha, string Short, DateTimeOffset At, string Subject);
+
+// What the working tree did to a commit's file: wrote it otherwise, has it beside the commit's, or lacks it.
+public enum AppFileChange
+{
+    Changed,
+    Added,
+    Missing
+}
+
+public sealed record AppFileDifference(string Path, AppFileChange Change);
 
 public abstract record CommittedEntry
 {
