@@ -52,6 +52,10 @@ public sealed partial class RedisThreadStateStore
         return $"topics-archived@{household}:{agentId}:{spaceSlug}";
     }
 
+    // A topic's side chats, in place of the orderings: kept as long as the last of them written to.
+    public static string SideChatsKey(string household, string agentId, string topicId) =>
+        $"topic-sides@{household}:{agentId}:{topicId}";
+
     public static string SearchDocumentKey(string household, string agentId, long chatId, string topicId) =>
         TopicSearchDocuments.DocumentKey(household, agentId, chatId, topicId);
 

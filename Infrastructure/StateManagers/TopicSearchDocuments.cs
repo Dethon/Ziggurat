@@ -69,7 +69,8 @@ internal sealed class TopicSearchDocuments(IConnectionMultiplexer redis, TimeSpa
     public async Task WriteAsync(
         TopicMetadata topic, string? appendedText = null, bool keepTtl = false, string? wholeText = null)
     {
-        if (!await EnsureIndexAsync())
+        // A side chat is reached through the conversation it was opened beside, never found by itself.
+        if (topic.SideOf is not null || !await EnsureIndexAsync())
         {
             return;
         }
