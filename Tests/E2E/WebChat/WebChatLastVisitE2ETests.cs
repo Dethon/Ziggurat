@@ -300,6 +300,11 @@ public class WebChatLastVisitE2ETests(WebChatE2EFixture fixture)
     {
         (await page.EvaluateAsync<bool>("() => window.__staysUntilTheAppHasDrawn === true"))
             .ShouldBeTrue("last-visit.js no longer gives the picture up after the time held here");
+        // A loaded machine has drawn none since the picture left, or none without the line of its slow connection.
+        await page.WaitForFunctionAsync(
+            "() => window.__frames.findLastIndex(frame => frame.painted !== null) < window.__frames.length - 1", null,
+            new PageWaitForFunctionOptions { Timeout = (float)_budget.TotalMilliseconds });
+        await Eventually.Settle();
         var frames = await page.EvaluateAsync<Frame[]>("() => window.__frames");
         var painted = frames.LastOrDefault(frame => frame.Painted != null)?.Painted;
         painted.ShouldNotBeNullOrEmpty("the picture was never on screen");

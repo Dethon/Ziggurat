@@ -118,6 +118,8 @@ public sealed class TabWorkContext
     public Task<IReadOnlyList<PageDownload>> TakeDownloadsAsync(TimeSpan expecting = default) =>
         _tab.TakeDownloadsAsync(expecting);
 
+    internal TimeSpan WallPatience => _manager.WallPatience;
+
     // Ends the moment a popup is offered to this tab, or the act shows it did something else, so only a quiet
     // act pays the grace. True where a popup was offered.
     public async Task<bool> WaitForPopupAsync(TimeSpan grace, Task? somethingElse = null)

@@ -50,7 +50,7 @@ public class CaptchaSolvingTests(IsolatedSessionBrowserFixture fixture) : IAsync
         }
 
         _browser = new PlaywrightWebBrowser(_solver, browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint),
-            gestureDeadline: CamoufoxBackend.Patience);
+            gestureDeadline: CamoufoxBackend.Patience, wallPatience: CamoufoxBackend.Patience);
         await _browser.EnsureInitializedAsync();
         await _browser.RouteOnContextAsync("https://*.captcha-delivery.com/**", route => AnswerAsync(route, 200, ""));
         await _browser.RouteOnContextAsync("https://js.datadome.co/**", route => AnswerAsync(route, 200, ""));
@@ -117,7 +117,7 @@ public class CaptchaSolvingTests(IsolatedSessionBrowserFixture fixture) : IAsync
         var read = await BrowseAsync("/moves");
 
         read.Wall.ShouldBe(new BotWall("DataDome", BotWallKind.Person));
-        read.ErrorMessage.ShouldNotBeNull().ShouldContain("out of credit");
+        read.ErrorMessage.ShouldNotBeNull($"{read.Url} read as {read.Content}").ShouldContain("out of credit");
         _solver.Asked.Count.ShouldBe(1);
     }
 

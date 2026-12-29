@@ -46,7 +46,7 @@ public class ChatEditsE2ETests(WebChatE2EFixture fixture)
             // Stop sits beside Send while the reply runs, and with the composer emptied by the send there
             // is nothing for Send to send.
             await Assertions.Expect(page.Locator("[data-testid=composer-send]"))
-                .ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 5_000 });
+                .ToBeHiddenAsync();
             // Stopped once the reply is under way: a turn stopped before the agent began it keeps nothing.
             // Its words are its group's while it writes them, and a bubble only once it ends with them.
             await Assertions.Expect(page.Locator(".turn-activity.live .activity-writing")).ToHaveCountAsync(1,

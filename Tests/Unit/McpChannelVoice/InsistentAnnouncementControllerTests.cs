@@ -40,6 +40,9 @@ public class InsistentAnnouncementControllerTests
         await Task.CompletedTask;
     }
 
+    private static double SecondsOf(AudioChunk chunk) =>
+        (double)chunk.Data.Length / (chunk.Format.SampleRateHz * chunk.Format.SampleWidthBytes * chunk.Format.Channels);
+
     private sealed record Harness(
         InsistentAnnouncementController Controller,
         SatelliteSessionRegistry Sessions,
@@ -313,22 +316,26 @@ public class InsistentAnnouncementControllerTests
         var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
         var (pump, plays, run) = PumpPlays(h.Sessions.Get("kitchen-01")!, time);
 
-        await h.Controller.StartAsync(
-            new AnnounceRequest
-            {
-                Target = new() { SatelliteId = "kitchen-01" },
-                Text = "wake up",
-                Insistent = new() { GapSeconds = (int)gap.TotalSeconds, MaxRepeats = repeats }
-            },
-            CancellationToken.None);
-        // Each round heard, tone and words, before its gap is passed: a clock moved on meanwhile left a busy
-        // machine's last round behind, given up a minute after it was due.
+        var alarm = new AnnounceRequest
+        {
+            Target = new() { SatelliteId = "kitchen-01" },
+            Text = "wake up",
+            Insistent = new() { GapSeconds = (int)gap.TotalSeconds, MaxRepeats = repeats }
+        };
+        await h.Controller.StartAsync(alarm, CancellationToken.None);
+        // Each round heard, tone and words, and waited out as it sounds, before its gap is passed: a clock moved on
+        // meanwhile left a busy machine's last round behind, given up a minute after it was due, or behind a round
+        // whose sound then ended for a clock that had stopped.
+        // A wait is armed in whole milliseconds.
+        var sounds = TimeSpan.FromMilliseconds(
+            Math.Floor(1000 * (SecondsOf(AlarmTone.Chunk(alarm.Kind)) + SecondsOf(await OneChunk().SingleAsync()))));
         const int rounds = 6;
         foreach (var round in Enumerable.Range(1, rounds))
         {
             await Eventually.Until(() => plays() == 2 * round, $"round {round} to be played");
             if (round < rounds)
             {
+                await time.AdvancePastLiveAsync(sounds, sounds);
                 await time.AdvancePastLiveAsync(gap, gap);
             }
         }

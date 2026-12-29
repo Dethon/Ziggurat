@@ -36,7 +36,7 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
             await page.Locator(".message-content").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
 
             await WebChatE2ETests.ClickThroughApprovalsAsync(page, page.Locator(".hearth-new:visible"));
-            await Assertions.Expect(chatInput).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 5_000 });
+            await Assertions.Expect(chatInput).ToBeEnabledAsync();
             await chatInput.FillAsync($"Topic two {tag} message for E2E — answer in one short sentence.");
             await WebChatE2ETests.SendAsync(chatInput);
             await page.Locator(".message-content").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });

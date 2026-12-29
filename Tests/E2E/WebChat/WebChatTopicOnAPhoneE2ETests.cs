@@ -33,7 +33,7 @@ public class WebChatTopicOnAPhoneE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(headerName).ToBeVisibleAsync(_shown);
             await WebChatE2ETests.ClickThroughApprovalsAsync(page, headerName);
             var editor = page.Locator(".header-conversation-edit");
-            await Assertions.Expect(editor).ToBeFocusedAsync(new LocatorAssertionsToBeFocusedOptions { Timeout = 5_000 });
+            await Assertions.Expect(editor).ToBeFocusedAsync();
             await editor.FillAsync(renamedTo);
             await editor.PressAsync("Enter");
             await Assertions.Expect(headerName).ToHaveTextAsync(renamedTo, new LocatorAssertionsToHaveTextOptions { Timeout = 10_000 });

@@ -39,6 +39,7 @@ public partial class PlaywrightWebBrowser(
     TimeSpan? gestureDeadline = null,
     TimeSpan? gestureGrace = null,
     TimeSpan? frameDeadline = null,
+    TimeSpan? wallPatience = null,
     TimeProvider? clock = null,
     string? timeZone = null,
     WebFileAreas? files = null,
@@ -61,6 +62,7 @@ public partial class PlaywrightWebBrowser(
         pruneInterval: TimeSpan.FromMinutes(5),
         tabCap: tabCap,
         workDeadline: workDeadline,
+        wallPatience: wallPatience,
         files: files,
         downloadLimit: downloadLimit);
     private readonly ModalDismisser _modalDismisser = modalDismisser ?? new ModalDismisser();

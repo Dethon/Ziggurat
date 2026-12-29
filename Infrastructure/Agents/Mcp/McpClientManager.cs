@@ -27,7 +27,7 @@ internal sealed class McpClientManager : IAsyncDisposable
     // handshake is one round trip against a server that has already accepted the connection, so a
     // server that is answering needs a fraction of this. Same bound, same reasoning, as the channel
     // connection's own dial.
-    internal static readonly TimeSpan ShippedInitializationTimeout = TimeSpan.FromSeconds(10);
+    internal static TimeSpan ShippedInitializationTimeout { get; } = TimeSpan.FromSeconds(10);
     internal static TimeSpan InitializationTimeout { get; set; } = ShippedInitializationTimeout;
 
     // The servers whose dial produced a client, in the order their endpoints were given. An outpost

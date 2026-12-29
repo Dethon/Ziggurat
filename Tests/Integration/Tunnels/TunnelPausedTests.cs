@@ -492,13 +492,13 @@ public class TunnelPausedTests(RedisFixture redis) : TunnelPausedHarness(redis)
         await using var agent = await DialAsync();
         await PauseAsync(opening);
         var call = Guid.NewGuid().ToString("N");
-        var outstanding = opening.Outstanding;
 
         var answer = CallAsync(agent, caller, call, CancellationToken.None);
         await Eventually.Settle();
         answer.IsCompleted.ShouldBeFalse();
-        // Not the streams: a call goes out on one that its client already has open.
-        opening.Outstanding.ShouldBe(outstanding, "nothing of it waits in the tunnel");
+        // By its own words, and neither by the streams nor by how much waits: a call goes out on a stream that its client
+        // already has open, and what came before it may still have something to say.
+        opening.Holds(call).ShouldBeFalse("nothing of it waits in the tunnel");
         await CarryOnAsync(opening);
 
         await Eventually.Until(() => HeldTools.Runs(call) == 1, "the call is made");
@@ -548,14 +548,13 @@ public class TunnelPausedTests(RedisFixture redis) : TunnelPausedHarness(redis)
         await PauseAsync(opening);
         var call = Guid.NewGuid().ToString("N");
         using var turn = new CancellationTokenSource();
-        var outstanding = opening.Outstanding;
         var answer = CallAsync(agent, caller, call, turn.Token);
         await Eventually.Settle();
 
         await turn.CancelAsync();
 
         await Should.ThrowAsync<OperationCanceledException>(answer.WaitAsync(_promptly));
-        opening.Outstanding.ShouldBe(outstanding, "there is nothing of it to arrive");
+        opening.Holds(call).ShouldBeFalse("there is nothing of it to arrive");
         await CarryOnAsync(opening);
         (await CallAsync(agent, Caller.Tool, null, CancellationToken.None).WaitAsync(_promptly)).ShouldContain("account");
         HeldTools.Runs(call).ShouldBe(0);
@@ -688,12 +687,11 @@ public class TunnelPausedTests(RedisFixture redis) : TunnelPausedHarness(redis)
         await PauseAsync(opening);
         var call = Guid.NewGuid().ToString("N");
         using var request = new CancellationTokenSource();
-        var outstanding = opening.Outstanding;
 
         var answer = bridge.DeleteAsync($"/vault/{call}", request.Token);
         await Eventually.Settle();
         answer.IsCompleted.ShouldBeFalse();
-        opening.Outstanding.ShouldBe(outstanding);
+        opening.Holds(call).ShouldBeFalse("nothing of it waits in the tunnel");
         if (givenUp)
         {
             await request.CancelAsync();

@@ -125,7 +125,7 @@ internal sealed class PageArrival : IDisposable
             return (_wall, false);
         }
 
-        (_wall, var cleared) = await BotWalls.SettleAsync(_tab.Page, BotWalls.Patience, ct);
+        (_wall, var cleared) = await BotWalls.SettleAsync(_tab.Page, _tab.WallPatience, ct);
         if (cleared)
         {
             // The page behind the check, under the same address: what the check answered says nothing of it.
