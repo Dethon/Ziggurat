@@ -127,7 +127,7 @@ public class AppsPublishingModelTests
         var rolled = await server.ExecAsync(AppsServer.Her, "/casa", "./rollback HEAD");
 
         rolled["exitCode"]!.GetValue<int>().ShouldBe(0, rolled.ToJsonString());
-        Stdout(rolled).ShouldStartWith("serving ");
+        Stdout(rolled).ShouldStartWith("already serving ");
     }
 
     // A rollback is the way back to a version that worked, so it serves whatever was published; where
@@ -143,7 +143,7 @@ public class AppsPublishingModelTests
         var rolled = await server.ExecAsync(AppsServer.Her, "/casa", "./rollback HEAD");
 
         rolled["exitCode"]!.GetValue<int>().ShouldBe(0, rolled.ToJsonString());
-        Stdout(rolled).ShouldStartWith("serving ");
+        Stdout(rolled).ShouldStartWith("already serving ");
         Stdout(rolled).ShouldContain($"the model '{Offered}' is not one");
     }
 

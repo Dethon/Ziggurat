@@ -13,7 +13,8 @@ namespace Tests.Integration.McpServerTests;
 
 // A built app's versions, through the action files its directory holds, run on the mount itself so a
 // household with no sandbox has them: publish commits the working tree and serves it, history lists
-// the commits with the served one marked, rollback serves an earlier one without rewriting anything.
+// the commits with the served one marked, rollback serves an earlier one without rewriting anything, diff and
+// restore hold the working files against a commit.
 public class AppsPublishingTests
 {
     [Fact]
@@ -136,12 +137,111 @@ public class AppsPublishingTests
         lines[^1].ShouldBe("and 3 more");
     }
 
-    // Before the first publish there is no version to compare with, and a revision is refused as a rollback's is.
+    // What the person asked for on prod: the files as they were published, whatever was done to them since. What
+    // they held is nobody's to lose, so it is a commit of its own that the next restore can name.
+    [Fact]
+    public async Task Restore_PutsTheWorkingFilesBackToTheServedCommit_AndKeepsWhatTheyHeld()
+    {
+        await using var server = await AppsServer.StartAsync();
+        await server.AppAsync(AppsServer.Her, "glucose");
+        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<h1>One</h1>");
+        await server.CreateAsync(AppsServer.Her, "/glucose/old.js", "1");
+        await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+        var served = await ServedAsync(server);
+        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<h1>Two</h1>", overwrite: true);
+        await server.CreateAsync(AppsServer.Her, "/glucose/new.js", "2");
+        await server.CallAsync("fs_delete", new Dictionary<string, object?> { ["path"] = "/glucose/old.js" }, AppsServer.TurnOf(AppsServer.Her));
+
+        var restored = await server.ExecAsync(AppsServer.Her, "/glucose", "./restore");
+
+        restored["exitCode"]!.GetValue<int>().ShouldBe(0, restored.ToJsonString());
+        var lines = Lines(restored);
+        lines[0].ShouldBe($"the working files are back to {served} (served), and what is served is unchanged; 3 files differed:");
+        lines.Skip(1).Take(3).ShouldBe(["changed  index.html", "added    new.js", "missing  old.js"]);
+        Lines(await server.ExecAsync(AppsServer.Her, "/glucose", "./diff")).ShouldBe([$"the working files match {served} (served)"]);
+        (await server.ReadAsync(AppsServer.Her, "/glucose/index.html")).ShouldContain("One");
+
+        var kept = Regex.Match(lines[4], @"^what they held is kept as ([0-9a-f]+), never published: \./restore \1 brings it back$").Groups[1].Value;
+        kept.ShouldNotBeEmpty(lines[4]);
+        var history = Lines(await server.ExecAsync(AppsServer.Her, "/glucose", "./history"));
+        history.Count.ShouldBe(2);
+        history[0].ShouldStartWith($"  {kept}");
+        history[0].ShouldEndWith("(kept by ./restore, never published)");
+        history[1].ShouldStartWith($"* {served}");
+
+        await server.ExecAsync(AppsServer.Her, "/glucose", $"./restore {kept}");
+        (await server.ReadAsync(AppsServer.Her, "/glucose/index.html")).ShouldContain("Two");
+        (await server.ReadAsync(AppsServer.Her, "/glucose/new.js")).ShouldContain("2");
+    }
+
+    // Files that are a commit already are kept by it: a second one would say of a published version that it never was.
+    [Fact]
+    public async Task Restore_OfFilesACommitHolds_KeepsNothingMore()
+    {
+        await using var server = await AppsServer.StartAsync();
+        var first = await PublishedTwiceAsync(server);
+        var second = await ServedAsync(server);
+
+        var same = await server.ExecAsync(AppsServer.Her, "/glucose", "./restore");
+        var earlier = await server.ExecAsync(AppsServer.Her, "/glucose", $"./restore {first}");
+
+        Lines(same).ShouldBe([$"the working files match {second} (served) already: nothing changed"]);
+        Lines(earlier)[^1].ShouldBe($"what they held is {second}: ./restore {second} brings it back");
+        (await server.ReadAsync(AppsServer.Her, "/glucose/index.html")).ShouldContain("One");
+        Lines(await server.ExecAsync(AppsServer.Her, "/glucose", "./history")).Count.ShouldBe(2);
+        (await ServedAsync(server)).ShouldBe(second);
+    }
+
+    // A publish judges what it serves, and nothing judged these: a page loading unpinned code would be served as
+    // one that passed. Restored and published, they are judged as any others.
+    [Fact]
+    public async Task AKeptCommit_IsServedByAPublishAlone()
+    {
+        await using var server = await AppsServer.StartAsync();
+        await PublishedTwiceAsync(server);
+        var served = await ServedAsync(server);
+        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<h1>Three</h1>", overwrite: true);
+        await server.ExecAsync(AppsServer.Her, "/glucose", "./restore");
+        var kept = Lines(await server.ExecAsync(AppsServer.Her, "/glucose", "./history"))[0].Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
+
+        var refused = await server.ExecAsync(AppsServer.Her, "/glucose", $"./rollback {kept}");
+        var stillServed = await ServedAsync(server);
+        await server.ExecAsync(AppsServer.Her, "/glucose", $"./restore {kept}");
+        var published = await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+
+        refused["exitCode"]!.GetValue<int>().ShouldBe(1, refused.ToJsonString());
+        refused["stderr"]!.GetValue<string>().ShouldContain($"{kept} was never published");
+        stillServed.ShouldBe(served);
+        Stdout(published).ShouldStartWith("published ", customMessage: published.ToJsonString());
+        (await ServedAsync(server)).ShouldNotBe(kept);
+    }
+
+    // Read as "the app is back as it was", a rollback left an agent's edits where they were on prod.
+    [Fact]
+    public async Task ARollback_SaysTheWorkingFilesAreLeftAsTheyAre()
+    {
+        await using var server = await AppsServer.StartAsync();
+        var first = await PublishedTwiceAsync(server);
+
+        var rolled = Stdout(await server.ExecAsync(AppsServer.Her, "/glucose", $"./rollback {first}"));
+        var again = Stdout(await server.ExecAsync(AppsServer.Her, "/glucose", $"./rollback {first}"));
+
+        rolled.ShouldStartWith($"serving {first} ");
+        rolled.ShouldContain("the working files are left as they are: ./restore puts them back to this commit, ./publish serves them");
+        again.ShouldStartWith($"already serving {first} ");
+        again.ShouldContain("the working files are left as they are");
+    }
+
+    // Before the first publish there is no version to compare with or go back to, and a revision is refused as a
+    // rollback's is.
     [Theory]
-    [InlineData(false, "", "nothing is published yet")]
-    [InlineData(true, " deadbeef", "./history lists them")]
-    [InlineData(true, " HEAD index.html", "usage: ./diff [rev]")]
-    public async Task Diff_WithNothingToCompareWith_SaysWhy(bool published, string args, string said)
+    [InlineData("diff", false, "", "nothing is published yet")]
+    [InlineData("diff", true, " deadbeef", "./history lists them")]
+    [InlineData("diff", true, " HEAD index.html", "usage: ./diff [rev]")]
+    [InlineData("restore", false, "", "nothing is published yet")]
+    [InlineData("restore", true, " deadbeef", "./history lists them")]
+    [InlineData("restore", true, " HEAD index.html", "usage: ./restore [rev]")]
+    public async Task ADiffOrARestore_OfNoCommit_SaysWhy(string action, bool published, string args, string said)
     {
         await using var server = await AppsServer.StartAsync();
         await server.AppAsync(AppsServer.Her, "glucose");
@@ -150,7 +250,7 @@ public class AppsPublishingTests
             await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
         }
 
-        var refused = await server.ExecAsync(AppsServer.Her, "/glucose", $"./diff{args}");
+        var refused = await server.ExecAsync(AppsServer.Her, "/glucose", $"./{action}{args}");
 
         refused["exitCode"]!.GetValue<int>().ShouldNotBe(0, refused.ToJsonString());
         refused["stderr"]!.GetValue<string>().ShouldContain(said);
@@ -182,16 +282,19 @@ public class AppsPublishingTests
     }
 
     // And one deleted meanwhile is not brought back half-made.
-    [Fact]
-    public async Task AnAppDeletedWhileAPublishWaited_IsSaidToBeGone()
+    [Theory]
+    [InlineData("publish")]
+    [InlineData("restore")]
+    public async Task AnAppDeletedWhileAnActionWaited_IsSaidToBeGone(string action)
     {
         await using var server = await AppsServer.StartAsync();
         await server.AppAsync(AppsServer.Her, "glucose");
+        await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
         var read = (await server.Store.ListAsync(AppsServer.Her.TenantId, AppsServer.Her, CancellationToken.None)).ShouldHaveSingleItem();
         await server.Store.DeleteAsync(read);
 
         var result = await server.Actions.RunAsync(
-            read, "/glucose", "publish", [], new AppActions.Caller("jonas", null, null), CancellationToken.None);
+            read, "/glucose", action, [], new AppActions.Caller("jonas", null, null), CancellationToken.None);
 
         result.ShouldBeOfType<FsResult<FsExecResult>.Err>().Error.ErrorCode.ShouldBe(ToolError.Codes.NotFound);
     }

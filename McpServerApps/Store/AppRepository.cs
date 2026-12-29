@@ -19,6 +19,10 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
     // tree holds nothing the agent did not mean to publish but a file still on its way into it.
     private static readonly string[] _addAll = ["add", "--all", "--force", "--", ":/", $":(exclude,top,glob)**/{ArrivingFiles.Name}*"];
 
+    // Where a restore keeps what the working tree held (RestoreAsync), one ref a commit: beside the branch, so that
+    // holds what was published and nothing else.
+    private const string KeptRefs = "refs/kept";
+
     private static readonly string[] _branchLocks = ["HEAD.lock", Path.Combine("refs", "heads", "main.lock")];
 
     public string GitDirectory => gitDirectory;
@@ -61,15 +65,8 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
         // Nothing else commits here, so a lock on the branch was left by one killed as it committed.
         _branchLocks.Select(name => Path.Combine(gitDirectory, name)).ToList().ForEach(File.Delete);
 
-        // Through an index of its own, gone after. It starts empty, so every file is read for what it holds: kept, git
-        // would take one as unchanged by its size and times to the second, and a rewrite of the same length in the same
-        // second (or after the clock stepped back) was left out of a publish that then said nothing had changed. And
-        // the lock git holds on it, which one killed midway never lets go of, is gone with it.
-        var scratch = Directory.CreateTempSubdirectory("app-commit-");
-        var apart = new Dictionary<string, string> { ["GIT_INDEX_FILE"] = Path.Combine(scratch.FullName, "index") };
-        try
+        return await StagedAsync<string?>(async apart =>
         {
-            await GitAsync(apart, ct, _addAll);
             var staged = await RunAsync(apart, ct, "diff", "--cached", "--quiet");
             if (staged.ExitCode == 0 && await HeadAsync(ct) is not null)
             {
@@ -79,6 +76,44 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
             // To its end once begun: it holds the branch's own lock.
             await GitAsync(apart, CancellationToken.None, "commit", "--quiet", "--allow-empty", "--no-verify", "-m", message);
             return await HeadAsync(CancellationToken.None);
+        }, ct);
+    }
+
+    // The working tree made what a commit holds, and the commit that holds what it held: one there already, or a new
+    // one named `keptAs`, kept beside the branch since no publish judged it. A file still on its way into the tree
+    // stays, as does an empty directory, which no commit holds. One at a time: the caller holds the app.
+    public Task<AppCommit> RestoreAsync(string commit, string keptAs, CancellationToken ct) =>
+        Sha().IsMatch(commit)
+            ? StagedAsync(async apart =>
+            {
+                var tree = (await GitAsync(apart, ct, "write-tree")).Trim();
+                var holding = (await GitAsync(ct, "log", "--all", "--format=%T %H")).Split('\n')
+                    .FirstOrDefault(line => line.StartsWith(tree, StringComparison.Ordinal))?[(tree.Length + 1)..];
+                if (holding is null)
+                {
+                    holding = (await GitAsync(ct, "commit-tree", tree, "-p", "HEAD", "-m", keptAs)).Trim();
+                    await GitAsync(CancellationToken.None, "update-ref", $"{KeptRefs}/{holding}", holding);
+                }
+
+                // To its end once begun: stopped midway, the tree would be neither.
+                await GitAsync(apart, CancellationToken.None, "read-tree", "--reset", "-u", commit);
+                return (await ResolveAsync(holding, CancellationToken.None))!;
+            }, ct)
+            : throw new ArgumentException("Not a commit's hash.", nameof(commit));
+
+    // The working tree staged whole, for `work` to go on from by the environment it is handed: through an index of its
+    // own, gone after. It starts empty, so every file is read for what it holds: kept, git would take one as unchanged
+    // by its size and times to the second, and a rewrite of the same length in the same second (or after the clock
+    // stepped back) was left out of a publish that then said nothing had changed. And the lock git holds on it, which
+    // one killed midway never lets go of, is gone with it.
+    private async Task<T> StagedAsync<T>(Func<Dictionary<string, string>, Task<T>> work, CancellationToken ct)
+    {
+        var scratch = Directory.CreateTempSubdirectory("app-commit-");
+        var apart = new Dictionary<string, string> { ["GIT_INDEX_FILE"] = Path.Combine(scratch.FullName, "index") };
+        try
+        {
+            await GitAsync(apart, ct, _addAll);
+            return await work(apart);
         }
         catch (OperationCanceledException)
         {
@@ -98,7 +133,7 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
         return head.ExitCode == 0 ? head.Output.Trim() : null;
     }
 
-    // Newest first.
+    // Newest first, those a restore kept among them.
     public async Task<IReadOnlyList<AppCommit>> LogAsync(int limit, CancellationToken ct)
     {
         if (await HeadAsync(ct) is null)
@@ -106,14 +141,22 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
             return [];
         }
 
-        var log = await GitAsync(ct, "log", $"--max-count={limit}", "--format=%H%x09%h%x09%cI%x09%s");
-        return
-        [
-            .. log.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                .Select(line => line.Split('\t', 4))
-                .Select(f => new AppCommit(f[0], f[1], DateTimeOffset.Parse(f[2]), f.Length > 3 ? f[3] : ""))
-        ];
+        var log = await GitAsync(ct, "log", "HEAD", $"--glob={KeptRefs}", "--date-order", $"--max-count={limit}", CommitFormat);
+        return Commits(log, await KeptAsync(ct));
     }
+
+    private const string CommitFormat = "--format=%H%x09%h%x09%cI%x09%s";
+
+    private static IReadOnlyList<AppCommit> Commits(string listed, IReadOnlySet<string> kept) =>
+    [
+        .. listed.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Split('\t', 4))
+            .Select(f => new AppCommit(f[0], f[1], DateTimeOffset.Parse(f[2]), f.Length > 3 ? f[3] : "", kept.Contains(f[0])))
+    ];
+
+    private async Task<IReadOnlySet<string>> KeptAsync(CancellationToken ct) =>
+        (await GitAsync(ct, "for-each-ref", "--format=%(objectname)", KeptRefs))
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
 
     // A revision the model wrote, as a commit of this repository, or null. Only a hash (or a prefix of
     // one) or HEAD with a ~N is read, so nothing the model writes is ever an option to git.
@@ -131,9 +174,7 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
         }
 
         var sha = resolved.Output.Trim();
-        var shown = await GitAsync(ct, "show", "--no-patch", "--format=%H%x09%h%x09%cI%x09%s", sha);
-        var f = shown.Trim().Split('\t', 4);
-        return new AppCommit(f[0], f[1], DateTimeOffset.Parse(f[2]), f.Length > 3 ? f[3] : "");
+        return Commits(await GitAsync(ct, "show", "--no-patch", CommitFormat, sha), await KeptAsync(ct)).Single();
     }
 
     // What a commit holds at a path relative to the repository's root: a file's bytes as they were
@@ -311,7 +352,8 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
     }
 }
 
-public sealed record AppCommit(string Sha, string Short, DateTimeOffset At, string Subject);
+// Kept: by a restore, of what the working tree held. No publish judged it, so nothing serves it.
+public sealed record AppCommit(string Sha, string Short, DateTimeOffset At, string Subject, bool Kept);
 
 // What the working tree did to a commit's file: wrote it otherwise, has it beside the commit's, or lacks it.
 public enum AppFileChange

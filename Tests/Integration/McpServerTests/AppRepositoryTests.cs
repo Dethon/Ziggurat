@@ -103,6 +103,37 @@ public sealed class AppRepositoryTests : IDisposable
         Kept(repository).ShouldBe(before);
     }
 
+    // The tree is the commit's again whatever stands in its place, a directory where it has a file included, and what
+    // it held is the kept commit's, a rewrite stat cannot tell apart too. A file on its way in is some call's still.
+    [Fact]
+    public async Task ARestore_MakesTheTreeTheCommits_AndKeepsWhatItHeld()
+    {
+        var repository = await RepositoryAsync(("index.html", "<h1>One</h1>"), ("art", "a file"), ("src/deep/a.js", "1"), (".gitignore", "dist/\n"));
+        var page = Path.Combine(repository.WorkTree, "index.html");
+        var written = DateTime.UtcNow.AddMinutes(-5);
+        File.SetLastWriteTimeUtc(page, written);
+        var published = (await repository.CommitAllAsync("one", CancellationToken.None)).ShouldNotBeNull();
+        await File.WriteAllTextAsync(page, "<h1>Two</h1>");
+        File.SetLastWriteTimeUtc(page, written);
+        File.Delete(Path.Combine(repository.WorkTree, "art"));
+        Directory.Delete(Path.Combine(repository.WorkTree, "src"), recursive: true);
+        var arriving = Path.Combine(repository.WorkTree, "dist", $"{ArrivingFiles.Name}-1");
+        foreach (var (path, content) in new[] { ("art/one.js", "in a directory"), ("dist/app.js", "ignored"), ($"dist/{ArrivingFiles.Name}-1", "ha") })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(repository.WorkTree, path))!);
+            await File.WriteAllTextAsync(Path.Combine(repository.WorkTree, path), content);
+        }
+
+        var before = await repository.TreeFilesAsync(CancellationToken.None);
+        var kept = await repository.RestoreAsync(published, "kept", CancellationToken.None);
+
+        (await repository.TreeFilesAsync(CancellationToken.None)).ShouldBe(await repository.FilesOfAsync(published, CancellationToken.None), ignoreOrder: true);
+        (await repository.FilesOfAsync(kept.Sha, CancellationToken.None)).ShouldBe(before, ignoreOrder: true);
+        kept.Kept.ShouldBeTrue();
+        File.Exists(arriving).ShouldBeTrue();
+        (await repository.HeadAsync(CancellationToken.None)).ShouldBe(published, "what is kept is beside the branch, never on it");
+    }
+
     private static IReadOnlyList<string> Kept(AppRepository repository) =>
     [
         .. new DirectoryInfo(repository.GitDirectory).EnumerateFiles("*", SearchOption.AllDirectories)
