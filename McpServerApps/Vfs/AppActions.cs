@@ -11,7 +11,7 @@ using McpServerApps.Store;
 namespace McpServerApps.Vfs;
 
 // An app's action files, the closed catalog the apps mount runs in an app's directory (as /timers' and
-// /schedules' are): ./publish, ./history, ./rollback and ./check, each answered as a command's exit and
+// /schedules' are): ./publish, ./history, ./rollback, ./diff, ./restore and ./check, each answered as a command's exit and
 // output, never a shell. The mount resolves the app and the action; what each does is here.
 public sealed class AppActions(
     BuiltAppStore store, AppChecks checks, AskModels models, AppErrorLog errors, string appsDomain, int maxScriptBytes)
@@ -19,9 +19,11 @@ public sealed class AppActions(
     public const string Publish = "publish";
     public const string History = "history";
     public const string Rollback = "rollback";
+    public const string Diff = "diff";
+    public const string Restore = "restore";
     public const string Check = "check";
 
-    public static readonly IReadOnlyList<string> Actions = [Publish, History, Rollback, Check];
+    public static readonly IReadOnlyList<string> Actions = [Publish, History, Rollback, Diff, Restore, Check];
 
     // The app's own assertions (`checks/*.js` in its working tree), each run inside the page.
     public const string AssertionsDirectory = "checks";
@@ -32,11 +34,16 @@ public sealed class AppActions(
     // How many files a publish names of each thing it says of the checks.
     private const int MaxNamedFiles = 5;
 
+    // How many differing files are listed, one a line; a tree of thousands may differ whole.
+    private const int MaxListedFiles = 50;
+
     public static string Describe =>
         $"Run an app's action in its directory: ./{Publish} commits the working tree and serves it, answering "
         + "the app's link (refused while a served page loads outside code without an exact version and integrity hash); "
         + $"./{History} [--limit N] lists its commits, the served one marked; ./{Rollback} <rev> "
-        + $"serves an earlier commit without rewriting history; ./{Check} [--viewport WxH]... [--path /route] [--only <file>.js]... [--parallel N] opens "
+        + $"serves an earlier commit without rewriting history, the working files left as they are; ./{Diff} [rev] lists the working files that "
+        + $"differ from the served commit, or from <rev>; ./{Restore} [rev] puts them back to it, what they held kept as a commit ./{History} "
+        + $"marks, and changes nothing served; ./{Check} [--viewport WxH]... [--path /route] [--only <file>.js]... [--parallel N] opens "
         + "the preview in a headless browser as the person (a phone and a desktop unless named), runs each "
         + $"{AssertionsDirectory}/*.js in the page (an async function body: returning passes, throwing fails; with --parallel, N at once, each in "
         + "a fresh page of its own; with --failed in place of --only, those alone that have not passed as they are now; with "
@@ -59,6 +66,9 @@ public sealed class AppActions(
             History => await HistoryAsync(app, cwd, args, ct),
             Rollback when args is [var revision] => await RollbackAsync(app, cwd, revision, caller, ct),
             Rollback => Exec(cwd, "", $"usage: ./{Rollback} <rev> — a commit from ./{History}.", 2),
+            Diff when args.Count <= 1 => await DiffAsync(app, cwd, args.FirstOrDefault(), ct),
+            Restore when args.Count <= 1 => await RestoreAsync(app, cwd, args.FirstOrDefault(), caller, ct),
+            Diff or Restore => Exec(cwd, "", $"usage: ./{action} [rev] — a commit from ./{History}, the served one unless named.", 2),
             Check => await CheckAsync(app, cwd, args, caller, ct),
             _ => Exec(cwd, "", BareAction.NotFound(action, Actions), BareAction.NotFoundExit)
         };
@@ -401,7 +411,7 @@ public sealed class AppActions(
 
         var lines = commits.Select(c =>
             $"{(c.Sha == app.PublishedCommit ? "*" : " ")} {c.Short}  {c.At.UtcDateTime:yyyy-MM-dd HH:mm}Z  {c.Subject}"
-            + (c.Sha == app.PublishedCommit ? "  (served)" : ""));
+            + (c.Sha == app.PublishedCommit ? "  (served)" : c.Kept ? $"  (kept by ./{Restore}, never published)" : ""));
         return Exec(cwd, string.Join("\n", lines) + "\n", "", 0);
     }
 
@@ -414,20 +424,90 @@ public sealed class AppActions(
         {
             if (await store.Repository(app).ResolveAsync(revision, ct) is not { } commit)
             {
-                return (Exec(cwd, "", $"no commit '{revision}' in this app: ./{History} lists them.", 1), null);
+                return (NoSuchCommit(cwd, revision), null);
+            }
+
+            if (commit.Kept)
+            {
+                return (Exec(cwd, "", $"{commit.Short} was never published, so nothing checked that it can be served: "
+                                      + $"./{Restore} {commit.Short} puts the working files to it, and ./{Publish} serves them.", 1), null);
             }
 
             var serving = store.Serving(app, commit.Sha);
             await store.SaveAsync(serving, ct);
             return (Exec(cwd,
-                $"serving {commit.Short} ({commit.Subject}) at {BuiltAppId.Link(app.Slug, app.Id, appsDomain)}; "
-                + $"history is unchanged, and ./{Publish} serves the working tree again\n", "", 0), (BuiltApp?)serving);
+                $"{(commit.Sha == app.PublishedCommit ? "already " : "")}serving {commit.Short} ({commit.Subject}) at "
+                + $"{BuiltAppId.Link(app.Slug, app.Id, appsDomain)}; history is unchanged, and the working files are left as they are: "
+                + $"./{Restore} puts them back to this commit, ./{Publish} serves them\n", "", 0), (BuiltApp?)serving);
         }, () => (FsError.NotFound<FsExecResult>(cwd), null), ct);
 
         return rolled is not null && result is FsResult<FsExecResult>.Ok { Value: var answer }
             ? new FsResult<FsExecResult>.Ok(answer with { Stdout = answer.Stdout + await NoLongerOfferedAsync(rolled, caller, ct) })
             : result;
     }
+
+    private async Task<FsResult<FsExecResult>> DiffAsync(BuiltApp app, string cwd, string? revision, CancellationToken ct)
+    {
+        var (commit, refusal) = await ComparedWithAsync(app, cwd, revision, ct);
+        if (commit is null)
+        {
+            return refusal!;
+        }
+
+        var differences = await store.Repository(app).DifferencesAsync(commit.Sha, ct);
+        return Exec(cwd, differences.Count == 0
+            ? $"the working files match {Named(app, commit)}\n"
+            : $"the working files differ from {Named(app, commit)} in {CheckWords.Count(differences.Count, "file")}:\n{Listed(differences)}", "", 0);
+    }
+
+    // The way back for the files themselves, as a rollback is for what is served. The manifest comes back with them:
+    // whichever commit it is of, it was kept in the tree as any manifest is, whole and by a household's agent.
+    private Task<FsResult<FsExecResult>> RestoreAsync(BuiltApp asked, string cwd, string? revision, Caller caller, CancellationToken ct) =>
+        store.OneAtATimeAsync(asked, async app =>
+        {
+            var (commit, refusal) = await ComparedWithAsync(app, cwd, revision, ct);
+            if (commit is null)
+            {
+                return refusal!;
+            }
+
+            var repository = store.Repository(app);
+            var differences = await repository.DifferencesAsync(commit.Sha, ct);
+            if (differences.Count == 0)
+            {
+                return Exec(cwd, $"the working files match {Named(app, commit)} already: nothing changed\n", "", 0);
+            }
+
+            var held = await repository.RestoreAsync(
+                commit.Sha, $"Working files before a restore to {commit.Short}, from a turn of {caller.AgentId ?? app.BuildingAgent}", ct);
+            return Exec(cwd,
+                $"the working files are back to {Named(app, commit)}, and what is served is unchanged; "
+                + $"{CheckWords.Count(differences.Count, "file")} differed:\n{Listed(differences)}"
+                + $"what they held is {(held.Kept ? $"kept as {held.Short}, never published" : held.Short)}: ./{Restore} {held.Short} brings it back\n", "", 0);
+        }, () => FsError.NotFound<FsExecResult>(cwd), ct);
+
+    // The commit the working files are held against: the one named, or the one served. One or the other of the two.
+    private async Task<(AppCommit? Commit, FsResult<FsExecResult>? Refusal)> ComparedWithAsync(
+        BuiltApp app, string cwd, string? revision, CancellationToken ct)
+    {
+        if ((revision ?? app.PublishedCommit) is not { } asked)
+        {
+            return (null, Exec(cwd, "", $"nothing is published yet, so there is no version to hold the working files against: ./{Publish} makes the first.", 1));
+        }
+
+        return await store.Repository(app).ResolveAsync(asked, ct) is { } commit ? (commit, null) : (null, NoSuchCommit(cwd, asked));
+    }
+
+    private static string Named(BuiltApp app, AppCommit commit) =>
+        commit.Sha == app.PublishedCommit ? $"{commit.Short} (served)" : commit.Short;
+
+    // Each on a line of its own: how the working file differs from the commit's, then its path.
+    private static string Listed(IReadOnlyList<AppFileDifference> differences) =>
+        string.Concat(differences.Take(MaxListedFiles).Select(file => $"{file.Change.ToString().ToLowerInvariant(),-8} {file.Path}\n"))
+        + (differences.Count > MaxListedFiles ? $"and {differences.Count - MaxListedFiles} more\n" : "");
+
+    private static FsResult<FsExecResult> NoSuchCommit(string cwd, string revision) =>
+        Exec(cwd, "", $"no commit '{revision}' in this app: ./{History} lists them.", 1);
 
     // Asked after the rollback, of a commit already served; a model that could not be checked is not said.
     private async Task<string> NoLongerOfferedAsync(BuiltApp rolled, Caller caller, CancellationToken ct) =>

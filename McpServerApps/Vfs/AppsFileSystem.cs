@@ -102,7 +102,7 @@ public sealed partial class AppsFileSystem(
         if (app is null)
         {
             return Fail<FsExecResult>(ToolError.Codes.UnsupportedOperation,
-                $"exec runs an app's actions in its directory, /<slug>: ./{AppActions.Publish}, ./{AppActions.History}, ./{AppActions.Rollback}, ./{AppActions.Check} (got '{path}').");
+                $"exec runs an app's actions in its directory, /<slug>: {string.Join(", ", AppActions.Actions.Select(action => $"./{action}"))} (got '{path}').");
         }
 
         var line = ActionLine.Read(command);

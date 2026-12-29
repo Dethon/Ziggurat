@@ -93,7 +93,10 @@ description-budget: 130
 # published them on their levels and passing tests, the person the first to listen. With how it is rendered, that the
 # two are joined and compared (whoever writes a sound down finds one alone good, the one the person refused too:
 # SoundListener), and that one not played to the model goes to the person (measured 5,744 on 2026-12-28).
-body-budget: 5750
+# 5830 since the working files go back to a published commit (./restore) and are compared with one (./diff): asked on
+# prod for the last published state, an agent ran ./rollback, which touches no file, and said the files matched with
+# nothing to tell it by (measured 5,822 on 2026-12-29).
+body-budget: 5830
 served-by: mcp-apps
 claims:
 # The trigger claim: a request of this kind loads the skill (AppScenarios).
@@ -261,7 +264,8 @@ A check's asks are real and counted, answering within the check's 5 minutes; its
 
 - `./publish` commits the working tree and serves it, answering the link. It refuses an invalid manifest, a missing root, an instructions file missing, empty or over its bound, and unpinned outside code, naming each.
 - An app the household shares as an **app space** is granted only the reads, origins, ask servers and write patterns (as written) an owner approved; the preview is not held to that. When the publish answer names what waits on an owner, tell the person: an owner approves it on the spaces page.
-- `./history [--limit N]` lists commits newest first, the served one marked; `./rollback <rev>` (a hash or `HEAD~1`) serves an earlier one, history kept.
+- `./history [--limit N]` lists commits newest first, the served one marked; `./rollback <rev>` (a hash or `HEAD~1`) serves an earlier one, history kept, and leaves the working files as they are.
+- `./restore [rev]` puts the working files back to the served commit, or to `<rev>`: what "go back to the published version" asks after edits. What they held is kept as a commit it names. `./diff [rev]` lists the files that differ: say that they match only once it does.
 - Rename by moving `/apps/<slug>` to `/apps/<new-slug>`; old links keep working. Delete with `domain__filesystem__remove` on `/apps/<slug>`, refused while it is an app space: an owner removes the space first.
 - A limit (apps, bytes, checks) is refused naming it and its value: tell the person rather than retrying.
 

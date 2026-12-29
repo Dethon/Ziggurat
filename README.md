@@ -291,7 +291,7 @@ land.
 | `mcp-timers`        | `/timers`                 | deployment | Countdown timers per household; they ring on the satellites through voice's tunnel; `./dismiss` silences them |
 | `mcp-sugary`        | `/sugary`, `/watchers`    | deployment | A person's Sugary log as Parquet tables queried with DuckDB SQL (`query`); glucose watches share `/watchers` with the home's |
 | `mcp-idealista`     | —                         | deployment | Real-estate search on Idealista using the household's own key                                                |
-| `mcp-apps`          | `/apps`                   | deployment | A person's built apps, one git repository each: writing `app.json` creates one, `./check` tries it, `./publish`, `./history` and `./rollback` version it; offered once the operator turns the household's `apps` feature on |
+| `mcp-apps`          | `/apps`                   | deployment | A person's built apps, one git repository each: writing `app.json` creates one, `./check` tries it, `./publish`, `./history`, `./rollback`, `./diff` and `./restore` version it; offered once the operator turns the household's `apps` feature on |
 | outpost             | `outpost:<name>`          | any machine | A real machine's own files. See below                                                                        |
 
 **Built apps.** Caddy serves each app at `<slug>-<id>.<apps domain>`, a domain apart from the
