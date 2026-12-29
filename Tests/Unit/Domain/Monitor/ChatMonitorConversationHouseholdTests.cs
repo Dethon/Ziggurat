@@ -4,6 +4,7 @@ using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.WebChat;
+using Domain.Extensions;
 using Domain.Monitor;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -59,6 +60,34 @@ public class ChatMonitorConversationHouseholdTests
         var (factory, _) = await RunAsync(new ChatThreadResolver(store.Object), casaVoice);
 
         factory.Created.ShouldHaveSingleItem().TenantId.ShouldBe("casa");
+    }
+
+    // A side chat is asked about the files the main chat is working on, and its line begins with the main chat's, whose
+    // cached prompt the provider holds under the main chat's session. The store says which that is, never the channel.
+    [Fact]
+    public async Task ASideChatsTurn_WorksInTheMainChatsWorkspace_AndSharesItsProviderSession()
+    {
+        var store = new Mock<IThreadStateStore>();
+        store.Setup(s => s.GetTopicByChatIdAndThreadIdAsync("jonas", 7, 42, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TopicMetadata("t-side", 7, 42, "jonas", "Kitchen", DateTimeOffset.UtcNow, null, TenantId: "home",
+                SideOf: new SideChatOf("t-main", "8:43")));
+        var channel = new FakeChannelConnection { ChannelId = "signalr" };
+        channel.WriteMessage(MonitorTestMocks.CreateChannelMessage(conversationId: "7:42", channelId: "signalr", agentId: "jonas") with
+        {
+            Principal = new Principal("signalr", _fran.UserId, _fran)
+        });
+        var agent = MonitorTestMocks.CreateAgent();
+        var factory = MonitorTestMocks.CreateAgentFactory(agent);
+        channel.Complete();
+
+        await new ChatMonitor(
+            ConnectionSet.Of<IChannelConnection>([channel]), factory, new ChatThreadResolver(store.Object), new RecordingMetricsPublisher(), null,
+            NullLogger<ChatMonitor>.Instance, TestAssertions.Verifier()).Monitor(CancellationToken.None);
+
+        agent.ReceivedMessages.TryDequeue(out var messages).ShouldBeTrue();
+        var context = messages!.ShouldHaveSingleItem().GetConversationContext().ShouldNotBeNull();
+        (context.ConversationId, context.Workspace).ShouldBe(("7:42", new ConversationRef("jonas", "8:43")));
+        factory.Beside.ShouldBe(["8:43"]);
     }
 
     // A household's schedule whose delegation no longer holds runs as nobody, but it is still that

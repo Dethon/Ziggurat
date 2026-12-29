@@ -1,5 +1,6 @@
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
+using WebChat.Client.Models;
 using WebChat.Client.Services.Streaming;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Topics;
@@ -22,12 +23,11 @@ public sealed class ReconnectionEffect : IDisposable
         _subscription = connectionStore.BecameLiveAgain.Subscribe(_ =>
         {
             // What the page shows is as old as the interruption, so it is asked about at once, ahead of the
-            // list: the open conversation, whether or not it shows a reply in flight, and every reply that
-            // is. The history alone is never drawn over the open one: it lacks a turn still running.
-            if (topicsStore.State.SelectedTopic is { } open)
-            {
-                streamResumeService.TryResumeStreamAsync(open, wasAway: true).LogFaults(logger, "stream resume");
-            }
+            // list: the open conversation and the side chat beside it, whether or not they show a reply in
+            // flight, and every reply that is. The history alone is never drawn over an open one: it lacks a
+            // turn still running.
+            new[] { topicsStore.State.SelectedTopic, topicsStore.State.OpenSideChat }.OfType<StoredTopic>().ToList().ForEach(
+                open => streamResumeService.TryResumeStreamAsync(open, wasAway: true).LogFaults(logger, "stream resume"));
 
             TopicPageStreams.ResumeAwaitingTheirWire(topicStreams, streamResumeService, logger);
             CatchUpAsync(topicsStore, sessionService, list).LogFaults(logger, "became live again");
@@ -46,10 +46,8 @@ public sealed class ReconnectionEffect : IDisposable
         // The catch-up above collapsed the list to its first page, which a deep-scrolled open topic is
         // not on. The row is preferred for freshness, but the session restart belongs to the selection:
         // the model held since it was picked still carries the agent, chat and thread it needs.
-        if (topicsStore.State.Find(topicsStore.State.SelectedTopicId) is { } selected)
-        {
-            await sessionService.StartSessionAsync(selected);
-        }
+        await Task.WhenAll(topicsStore.State.OnScreen.Select(topicsStore.State.Find).OfType<StoredTopic>()
+            .Select(sessionService.StartSessionAsync));
     }
 
     public void Dispose()

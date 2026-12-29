@@ -41,15 +41,19 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
         // Addressed to a space this page is not on, or the worker stays quiet as it should.
         await app.DeliverAsync("Two flats fit", "/elsewhere");
         await app.DeliverAsync("Three flats fit your budget", "/elsewhere");
+        // A reply in a side chat opened beside that conversation is told apart, and leads into it.
+        await app.DeliverAsync("Parking is extra", "/elsewhere", side: "side 9");
         await app.DeliverAsync(pushed("It is at -8 °C"));
         await app.DeliverAsync(pushed("It is at -4 °C"));
 
         var shown = await app.ShownAsync();
-        shown.Count.ShouldBe(2);
+        shown.Count.ShouldBe(3);
         var reply = shown.Single(n => n.GetProperty("tag").GetString() == "topic:topic 7");
         reply.GetProperty("title").GetString().ShouldBe("Apartment search");
         reply.GetProperty("body").GetString().ShouldBe("Three flats fit your budget");
         reply.GetProperty("url").GetString().ShouldBe("/elsewhere?agent=jonas&topic=topic%207");
+        shown.Single(n => n.GetProperty("tag").GetString() == "topic:side 9").GetProperty("url").GetString()
+            .ShouldBe("/elsewhere?agent=jonas&topic=topic%207&side=side%209");
         var apps = shown.Single(n => n.GetProperty("tag").GetString() == "app:abc123:topic:topic 7");
         apps.GetProperty("title").GetString().ShouldBe("App · Freezer: Cold again");
         apps.GetProperty("body").GetString().ShouldBe("It is at -4 °C");
@@ -395,7 +399,7 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
             (await answered.Task.WaitAsync(TimeSpan.FromSeconds(30))).ShouldContain("kept");
         }
 
-        public Task DeliverAsync(string body, string url) =>
+        public Task DeliverAsync(string body, string url, string? side = null) =>
             DeliverAsync(JsonSerializer.Serialize(new
             {
                 title = "Apartment search",
@@ -403,7 +407,8 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
                 url,
                 spaceSlug = "default",
                 agentId = "jonas",
-                topicId = "topic 7"
+                topicId = "topic 7",
+                sideTopicId = side
             }));
 
         // One after the worker has handled the last, as pushes come seconds apart: two handed over at once are

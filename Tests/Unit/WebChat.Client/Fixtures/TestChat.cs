@@ -9,6 +9,9 @@ public static class TestChat
         string topicId, long chatId = 10, long threadId = 20, string agentId = "agent-1") =>
         new(topicId, chatId, threadId, agentId, "Topic", DateTimeOffset.UnixEpoch, null);
 
+    public static TopicMetadata SideChat(string topicId, string mainTopicId, long chatId = 30, long threadId = 40) =>
+        Topic(topicId, chatId, threadId) with { SideOf = new SideChatOf(mainTopicId, "10:20") };
+
     public static ChatHistoryMessage HistoryMessage(string messageId, string content) =>
         new(messageId, "assistant", content, null, DateTimeOffset.UnixEpoch);
 

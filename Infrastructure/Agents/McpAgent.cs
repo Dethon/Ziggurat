@@ -87,7 +87,8 @@ public sealed class McpAgent : DisposableAgent
         CallTokens? callTokens = null,
         IOwnServers? ownServers = null,
         Func<CancellationToken, Task<HouseholdAgents>>? household = null,
-        AgentAsBuilt? builtFrom = null)
+        AgentAsBuilt? builtFrom = null,
+        TurnsUnderWay? turns = null)
     {
         _reach = new SessionReach(
             spec.McpServerEndpoints, spec.TenantId, spec.WithheldServers, household, ownServers, outposts, spec.UsesOutposts);
@@ -116,8 +117,9 @@ public sealed class McpAgent : DisposableAgent
         _callTokens = callTokens;
         _history = new RedisChatMessageStore(
             stateStore, metricsPublisher, spec.ConversationId, _loggerFactory?.CreateLogger<RedisChatMessageStore>(),
-            timeProvider);
-        _skills = new SkillsProvider(SkillsOf, skillPreloader, _history.LastProvided, RegistryOf, spec.Payer, spec.AgentId);
+            timeProvider, turns, spec.MainChat?.ToString());
+        _skills = new SkillsProvider(
+            SkillsOf, skillPreloader, _history.LastProvided, RegistryOf, spec.Payer, spec.AgentId, _history.Added);
         _chatClient = chatClient;
         _innerAgent = chatClient.AsAIAgent(new ChatClientAgentOptions
         {

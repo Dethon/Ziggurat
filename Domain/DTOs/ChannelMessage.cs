@@ -26,8 +26,9 @@ public record ChannelMessage
     // the fire arrives and nothing else reads it (ChannelMessageNotification.Delegation).
     public FireDelegation? Delegation { get; init; }
 
-    // The conversation whose sandbox workspace a fire works in: its verified delegation's, set by the
-    // conversation group as it admits the fire. No channel carries it, so no server can name one.
+    // The conversation whose sandbox workspace the turn works in where it is not its own: a fire's verified
+    // delegation's, or a side chat's main chat, set by the conversation group as it admits the turn. No channel
+    // carries it, so no server can name one.
     public ConversationRef? WorkspaceOf { get; init; }
 
     // What the fire's server reported beside what it asks (ChannelMessageNotification.FireReport): the
@@ -83,6 +84,9 @@ public record ChannelMessage
     // agent keeps no turn (ChannelCancelNotification.ReturnedTurnKeys).
     public IReadOnlyList<string>? ReturnedTurnKeys { get; init; }
 
+    // Sent in a side chat, and whether its sender still reads the main chat (ChannelMessageNotification.SideChat).
+    public SideChatNote? SideChat { get; init; }
+
     // Files sent with this message, as references rather than bytes. Where the bytes rest is the
     // channel's own business — an upload store, or the transport that already keeps them — and
     // they are fetched back only on the way to the model (ADR 0020).
@@ -119,6 +123,7 @@ public record ChannelMessage
         ReviewCopy = notification.ReviewCopy,
         TurnKey = notification.TurnKey,
         SentAs = notification.SentAs,
+        SideChat = notification.SideChat,
         Attachments = notification.Attachments
     };
 }

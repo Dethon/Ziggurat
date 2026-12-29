@@ -199,7 +199,9 @@ public sealed partial class ApprovalService
                 "Question for you",
                 (session?.TopicName ?? context.Held?.Name) is { Length: > 0 } name ? $"{question} ({name})" : question,
                 topicId is null ? "/" : $"/{spaceSlug}",
-                topicId is not null && agentId is not null ? new PushTopic(agentId, topicId) : null));
+                topicId is not null && agentId is not null
+                    ? PushTopic.Of(agentId, topicId, session is null ? context.Held : await threadStore.TopicOfAsync(session))
+                    : null));
         }
         catch (Exception ex)
         {

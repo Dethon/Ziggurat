@@ -364,7 +364,9 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
     internal static async Task DrainPendingApprovalsAsync(IPage page)
     {
         var overlay = page.Locator(".approval-modal-overlay");
-        var cancelButton = page.Locator("[data-testid=composer-cancel]");
+
+        // Either conversation's, where a side chat is open.
+        var cancelButton = page.Locator("[data-testid=composer-cancel]").First;
 
         var deadline = DateTime.UtcNow.AddSeconds(90);
         while (DateTime.UtcNow < deadline)

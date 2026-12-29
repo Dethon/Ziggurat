@@ -9,8 +9,9 @@ public sealed class ChatSessionServiceTests
 {
     private static readonly StoredTopic _topic = StoredTopic.FromMetadata(TestChat.Topic("topic-1"));
 
+    // Of each: a side chat and the chat it was opened beside are worked in at once.
     [Fact]
-    public async Task EnsureCurrent_AsksTheHubOnce_AndAgainOnlyForAnotherConversation()
+    public async Task EnsureCurrent_AsksTheHubOnceOfEachConversation()
     {
         await using var client = new ScriptedChatClient();
         var transport = await client.ConnectAsync();
@@ -22,7 +23,7 @@ public sealed class ChatSessionServiceTests
 
         await sessions.EnsureCurrentAsync(StoredTopic.FromMetadata(TestChat.Topic("topic-2")));
         await sessions.EnsureCurrentAsync(_topic);
-        Started(transport).ShouldBe(["topic-1", "topic-2", "topic-1"]);
+        Started(transport).ShouldBe(["topic-1", "topic-2"]);
     }
 
     [Fact]
@@ -46,7 +47,7 @@ public sealed class ChatSessionServiceTests
         var sessions = client.Service<IChatSessionService>();
         await sessions.StartSessionAsync(_topic);
 
-        sessions.ClearSession();
+        sessions.ClearSessions();
         await sessions.EnsureCurrentAsync(_topic);
 
         Started(transport).ShouldBe(["topic-1", "topic-1"]);

@@ -65,7 +65,7 @@
                     @if (_card.MayWaive)
                     {
                         <button class="btn btn-waive" @onclick="HandleWaive" disabled="@_isResponding">
-                            Approve everything in @(_card.TopicId == _openTopicId ? "this" : "that") conversation
+                            Approve everything in @(_onScreen.Contains(_card.TopicId) ? "this" : "that") conversation
                         </button>
                     }
                 }
@@ -87,7 +87,7 @@
 
 @code {
     private ApprovalCard? _card;
-    private string? _openTopicId;
+    private IReadOnlyList<string?> _onScreen = [];
     private bool _isResponding;
 
     protected override void OnInitialized()
@@ -99,7 +99,8 @@
         Subscribe(IdentityStore.StateObservable,
             identity => ApprovalCard.Of(ApprovalStore.State, identity.SignedIn?.UserId),
             card => _card = card);
-        Subscribe(TopicsStore.StateObservable, s => s.SelectedTopicId, topicId => _openTopicId = topicId);
+        Subscribe(TopicsStore.StateObservable, s => (s.SelectedTopicId, SideChatId: s.OpenSideChat?.TopicId),
+            open => _onScreen = [open.SelectedTopicId, open.SideChatId]);
     }
 
     // Closing a card someone else answers, or one already answered, answers nothing.

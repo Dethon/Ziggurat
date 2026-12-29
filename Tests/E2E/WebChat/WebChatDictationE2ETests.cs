@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Shouldly;
 using Tests.E2E.Fixtures;
@@ -21,6 +22,41 @@ public sealed class WebChatDictationE2ETests(WebChatE2EFixture fixture)
     // while the processed path recorded fine through the same wedge, confirmed live on the phone that
     // suffers it. So every open asks for echo cancellation, with no probe, no mid-run swap and no
     // remembered route: one grant per dictation, wedge-immune by default.
+    // Two composers are on the page and one microphone: what is said into a side chat's is its own, and the main chat's
+    // is no longer than it was.
+    [SkippableFact]
+    public async Task SpokenIntoASideChat_TheWordsLandInItsOwnComposer()
+    {
+        Skip.If(string.IsNullOrEmpty(Fixture.WebChatUrl), "WebChat stack not available");
+        Fixture.TranscriptionStatus = 200;
+        Fixture.Transcript = "dicho al margen";
+        var tag = Guid.NewGuid().ToString("N")[..4];
+
+        await OnATouchScreenAsync(async page =>
+        {
+            var side = page.Locator("[data-testid=side-chat]");
+            var answered = new LocatorAssertionsToHaveTextOptions { Timeout = 60_000 };
+            await QueueE2E.SendAsync(page, $"Reply with only the word SPOKEN{tag}. Do not call any tools.");
+            await Assertions.Expect(page.Locator(".chat-message.assistant")).ToHaveTextAsync(new Regex($"SPOKEN{tag}"), answered);
+            await QueueE2E.IdleAsync(page);
+            await QueueE2E.SendAsync(page, "/btw");
+
+            var mic = side.Locator("[data-testid=dictation-mic]");
+            await Assertions.Expect(mic).ToBeEnabledAsync();
+            await page.WaitForFunctionAsync("() => window.dictation._mics.size === 2");
+            await mic.PressAsync("Enter");
+            await WithTraceAsync(page, () => Assertions.Expect(side.Locator("[data-testid=dictation-stop]"))
+                .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 }));
+            await Assertions.Expect(page.Locator(".chat-container [data-testid=dictation-strip]")).ToHaveCountAsync(0);
+            await HoldUntilRecordedAsync(page, FakeMicrophoneAudio.TranscriptionRate, 1_000);
+            await WebChatE2ETests.ClickThroughApprovalsAsync(page, side.Locator("[data-testid=dictation-stop]"));
+
+            await WithTraceAsync(page, () => Assertions.Expect(side.Locator("textarea.chat-input"))
+                .ToHaveValueAsync("dicho al margen", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 }));
+            await Assertions.Expect(page.Locator(".chat-container textarea.chat-input")).ToHaveValueAsync("");
+        }, size: (1440, 900));
+    }
+
     [SkippableFact]
     public async Task HoldingTheMicrophoneAndLettingGo_PutsTheWordsInTheComposerToSend_AndASecondTracesWhatItHeard()
     {

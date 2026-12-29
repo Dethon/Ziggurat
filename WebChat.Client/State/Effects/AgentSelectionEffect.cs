@@ -92,7 +92,7 @@ public sealed class AgentSelectionEffect : IDisposable
             return;
         }
 
-        _sessionService.ClearSession();
+        _sessionService.ClearSessions();
         if (picked)
         {
             await _localStorage.SetAsync(SpaceAgent.PickKeyOf(_spaceStore.State.CurrentSlug), agentId ?? "");

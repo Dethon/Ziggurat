@@ -1,3 +1,4 @@
+using System.Reactive.Linq;
 using Domain.DTOs.WebChat;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.SignalR;
@@ -35,6 +36,7 @@ public sealed class DictationEffect : IDisposable
     private readonly IDisposable _stopRegistration;
     private readonly IDisposable _discardRegistration;
     private readonly IDisposable _leftSubscription;
+    private readonly IDisposable _sideChatSubscription;
     private readonly IDisposable _limitsRegistration;
     private readonly IDisposable _speechRegistration;
     private readonly IDisposable _liveAgainSubscription;
@@ -52,6 +54,7 @@ public sealed class DictationEffect : IDisposable
         ConnectionStore connectionStore,
         AskAcrossRenewal hub,
         OpenConversation openConversation,
+        TopicsStore topicsStore,
         ILogger<DictationEffect> logger)
     {
         _dispatcher = dispatcher;
@@ -72,6 +75,11 @@ public sealed class DictationEffect : IDisposable
         // Words meant for one conversation must never surface in another, so leaving it throws away a dictation
         // still being said, and one whose words are on their way back.
         _leftSubscription = openConversation.Left.Subscribe(_ => DiscardWhatIsUnderWay());
+        _sideChatSubscription = topicsStore.StateObservable
+            .Select(state => state.OpenSideChat?.TopicId)
+            .DistinctUntilChanged()
+            .Where(open => _composerStore.State.Dictation.SideChatId is { } pressedIn && pressedIn != open)
+            .Subscribe(_ => DiscardWhatIsUnderWay());
 
         // The limits need a live connection, so they can land after the first render registered
         // the microphone with the defaults. Changing the cap must never need a client deploy, and
@@ -109,11 +117,15 @@ public sealed class DictationEffect : IDisposable
         }
     }
 
-    public async Task RegisterAsync(ElementReference microphone)
+    // sideChatId: the side chat whose composer the microphone is in, or null for the main chat's.
+    public async Task RegisterAsync(ElementReference microphone, string? sideChatId)
     {
         _self ??= DotNetObjectReference.Create(this);
-        await _bridge.RegisterAsync(microphone, _self, await EnsureLimitsAsync());
+        await _bridge.RegisterAsync(microphone, sideChatId, _self, await EnsureLimitsAsync());
     }
+
+    [JSInvokable]
+    public void Pressed(string? sideChatId) => _dispatcher.Dispatch(new DictationPressed(sideChatId));
 
     // Minted per dictation, not per message: nothing is stored, so there is no slot to count and
     // no conversation to force into existence. The URL is resolved the same way the upload store's
@@ -177,6 +189,7 @@ public sealed class DictationEffect : IDisposable
         _stopRegistration.Dispose();
         _discardRegistration.Dispose();
         _leftSubscription.Dispose();
+        _sideChatSubscription.Dispose();
         _limitsRegistration.Dispose();
         _speechRegistration.Dispose();
         _liveAgainSubscription.Dispose();

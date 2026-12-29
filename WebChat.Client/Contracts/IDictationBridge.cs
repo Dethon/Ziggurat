@@ -11,7 +11,7 @@ namespace WebChat.Client.Contracts;
 public interface IDictationBridge
 {
     Task RegisterAsync(
-        ElementReference microphone, DotNetObjectReference<DictationEffect> callbacks, DictationLimits limits);
+        ElementReference microphone, string? sideChatId, DotNetObjectReference<DictationEffect> callbacks, DictationLimits limits);
 
     // The cap and the floor arrive with the attachment rules, which need a live connection — so
     // they can land after the microphone was registered, and the browser has to be told.

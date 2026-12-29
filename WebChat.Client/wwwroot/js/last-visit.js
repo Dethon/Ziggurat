@@ -53,7 +53,7 @@ window.lastVisit = (() => {
     const CONVERSATION_AREA = '.messages-area';
     const ACCENT = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
     // What is on a screen for a moment and not part of where the person was.
-    const PASSING = '.toast-container > *, .approval-modal-overlay, .alert-modal-overlay, .image-viewer, .held-send';
+    const PASSING = '.toast-container > *, .approval-modal-overlay, .alert-modal-overlay, .image-viewer, .held-send, .side-chat, .selected-words, .side-chats-menu';
 
     // A picture, clip or recording drawn from a ticket, which has run out by the next visit: asked for
     // again from the painted screen, each was refused.

@@ -34,6 +34,11 @@ public sealed partial class RedisThreadStateStore
 
         if (topic is not null)
         {
+            if (topic.SideOf is { } parent)
+            {
+                await _db.SetRemoveAsync(SideChatsKey(tenantId, agentId, parent.TopicId), IndexMember(topic));
+            }
+
             // Only while it still leads here: it may be another household's record of the conversation.
             if (await HolderAsync(agentId, chatId, topic.ThreadId) == (tenantId, topicId))
             {
@@ -44,6 +49,13 @@ public sealed partial class RedisThreadStateStore
             await _db.SortedSetRemoveAsync(ArchivedByHandKey(tenantId, agentId, topic.SpaceSlug), IndexMember(topic));
             await _searchDocuments.DeleteAsync(topic);
         }
+    }
+
+    public async Task<IReadOnlyList<TopicMetadata>> GetSideChatsAsync(string tenantId, string agentId, string topicId)
+    {
+        var members = await _db.SetMembersAsync(SideChatsKey(tenantId, agentId, topicId));
+        var topics = await Task.WhenAll(members.Select(member => ReadIndexedTopicAsync(tenantId, agentId, member.ToString())));
+        return [.. topics.OfType<TopicMetadata>().OrderBy(topic => topic.CreatedAt).ThenBy(topic => topic.TopicId, StringComparer.Ordinal)];
     }
 
     public Task<TopicMetadata?> GetTopicAsync(string tenantId, string agentId, long chatId, string topicId) =>
@@ -197,10 +209,18 @@ public sealed partial class RedisThreadStateStore
 
     private Task IndexAsync(TopicMetadata topic) => PlaceAsync(topic, LastWriteScore(topic));
 
-    private Task PlaceAsync(TopicMetadata topic, RedisValue score)
+    private async Task PlaceAsync(TopicMetadata topic, RedisValue score)
     {
         var household = HouseholdOf(topic);
-        return _db.ScriptEvaluateAsync(
+        if (topic.SideOf is { } parent)
+        {
+            var sides = SideChatsKey(household, topic.AgentId, parent.TopicId);
+            await _db.SetAddAsync(sides, IndexMember(topic));
+            await _db.KeyExpireAsync(sides, _expiration);
+            return;
+        }
+
+        await _db.ScriptEvaluateAsync(
             TopicRecordScripts.Place,
             [
                 TopicKey(household, topic.AgentId, topic.ChatId, topic.TopicId),

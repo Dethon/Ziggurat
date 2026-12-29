@@ -11,8 +11,9 @@ namespace WebChat.Client.Services;
 public sealed class JsDictationBridge(IJSRuntime js) : IDictationBridge
 {
     public Task RegisterAsync(
-        ElementReference microphone, DotNetObjectReference<DictationEffect> callbacks, DictationLimits limits) =>
-        js.InvokeVoidAsync("dictation.register", microphone, callbacks, limits).AsTask();
+        ElementReference microphone, string? sideChatId, DotNetObjectReference<DictationEffect> callbacks,
+        DictationLimits limits) =>
+        js.InvokeVoidAsync("dictation.register", microphone, sideChatId, callbacks, limits).AsTask();
 
     public Task ConfigureAsync(DictationLimits limits) =>
         js.InvokeVoidAsync("dictation.configure", limits).AsTask();

@@ -58,7 +58,10 @@ public record TopicMetadata(
     // Where each person put it in their own list, by account id (TopicPlace); nobody who never moved it is here.
     // Rank is the reader's as handed to them (ReadFor), and never stored.
     IReadOnlyDictionary<string, string>? RankBy = null,
-    string? Rank = null)
+    string? Rank = null,
+
+    // The conversation a side chat was opened beside; null on every other topic.
+    SideChatOf? SideOf = null)
 {
     // The topic as this person reads it: their own position, or the one from before for whoever has none, and
     // where they put it.

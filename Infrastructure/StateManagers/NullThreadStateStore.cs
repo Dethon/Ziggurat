@@ -43,11 +43,16 @@ public sealed class NullThreadStateStore : IThreadStateStore
 
     public Task CopyRunsAsync(AgentKey from, AgentKey to) => Task.CompletedTask;
 
+    public Task BeginAsideAsync(AgentKey main, AgentKey side) => Task.CompletedTask;
+
     public Task<bool> ExistsAsync(string key, CancellationToken ct = default) => Task.FromResult(false);
 
     public Task SaveTopicAsync(TopicMetadata topic) => Task.CompletedTask;
 
     public Task DeleteTopicAsync(string tenantId, string agentId, long chatId, string topicId) => Task.CompletedTask;
+
+    public Task<IReadOnlyList<TopicMetadata>> GetSideChatsAsync(string tenantId, string agentId, string topicId) =>
+        Task.FromResult<IReadOnlyList<TopicMetadata>>([]);
 
     public Task<TopicMetadata?> SetTopicNameAsync(
         string tenantId, string agentId, long chatId, string topicId, string name) => Task.FromResult<TopicMetadata?>(null);

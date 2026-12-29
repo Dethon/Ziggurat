@@ -41,6 +41,7 @@ public sealed class SkillsProvider : AIContextProvider, IDisposable
     private readonly Func<AgentSession?, IReadOnlyList<PromptSkill>> _skillsOf;
     private readonly Func<AgentSession?, IReadOnlyList<ChatMessage>> _historyOf;
     private readonly Func<AgentSession?, IVirtualFileSystemRegistry?> _registryOf;
+    private readonly Action<AgentSession?, IReadOnlyList<ChatMessage>> _preloaded;
     private readonly ISkillPreloader? _preloader;
     private readonly ModelPayer _payer;
     private readonly string? _agentId;
@@ -52,14 +53,15 @@ public sealed class SkillsProvider : AIContextProvider, IDisposable
     // the caller's messages alone, and the history provider has already read the thread this
     // turn, so this reads what it read rather than asking Redis again. The registry is how a
     // preload makes the reads a skill declares, over the session's own mounts; absent, it makes
-    // none.
+    // none. What a preload put in the turn is told to `preloaded` as it does.
     public SkillsProvider(
         Func<AgentSession?, IReadOnlyList<PromptSkill>> skillsOf,
         ISkillPreloader? preloader = null,
         Func<AgentSession?, IReadOnlyList<ChatMessage>>? historyOf = null,
         Func<AgentSession?, IVirtualFileSystemRegistry?>? registryOf = null,
         ModelPayer? payer = null,
-        string? agentId = null)
+        string? agentId = null,
+        Action<AgentSession?, IReadOnlyList<ChatMessage>>? preloaded = null)
     {
         _skillsOf = skillsOf;
         _agentId = agentId;
@@ -70,6 +72,7 @@ public sealed class SkillsProvider : AIContextProvider, IDisposable
         // a worker is "subagent-<id>", and usage billed to it listed the worker apart from its calls.
         _historyOf = historyOf ?? (_ => []);
         _registryOf = registryOf ?? (_ => null);
+        _preloaded = preloaded ?? ((_, _) => { });
         _preloader = preloader;
         _inner = new AgentSkillsProvider(
             new SessionSkillsSource(skillsOf),
@@ -173,9 +176,14 @@ public sealed class SkillsProvider : AIContextProvider, IDisposable
         }
 
         // One prefix per turn, so two skills' call ids differ from a later turn's.
-        return preload.Skills.Count > 0
-            ? SkillLoadTool.AsPreloaded(preload, $"{SkillLoadTool.HostCallMark}{Guid.NewGuid().ToString("N")[..8]}")
-            : null;
+        if (preload.Skills.Count == 0)
+        {
+            return null;
+        }
+
+        var pair = SkillLoadTool.AsPreloaded(preload, $"{SkillLoadTool.HostCallMark}{Guid.NewGuid().ToString("N")[..8]}");
+        _preloaded(context.Session, pair);
+        return pair;
     }
 #pragma warning restore MAAI001
 

@@ -14,7 +14,7 @@ namespace WebChat.Client.State.Effects;
 
 // Words back in the composer of the conversation they were written in: a send's this page could not make, and
 // messages a stop handed back to the person who queued them. The hub hands those over once, to whichever of the
-// person's pages asks first, so a page asks only where it can place them: on the topic it shows.
+// person's pages asks first, so a page asks only where it can place them: on a topic it shows.
 public sealed class ReturnedMessagesEffect : IDisposable
 {
     private readonly Dispatcher _dispatcher;
@@ -44,19 +44,19 @@ public sealed class ReturnedMessagesEffect : IDisposable
         _logger = logger;
         _givenBack = dispatcher.RegisterHandler<WordsGivenBack>(a =>
         {
-            if (a.ConversationGone && a.TopicId != OnScreen)
+            if (a.ConversationGone && !ComposersOnScreen.Contains(a.TopicId))
             {
                 // The files were that conversation's, and no other would take them (TopicRefusals.NotYourFiles).
-                _dispatcher.Dispatch(new ReturnToComposer(OnScreen, WordsAlone(a.Messages)));
+                _dispatcher.Dispatch(new ReturnToComposer(MainComposer, WordsAlone(a.Messages)));
                 return;
             }
 
             Place(a.TopicId, a.Messages);
         });
         _opened = topics.StateObservable
-            .Select(_ => OnScreen)
+            .Select(_ => (Main: MainComposer, Side: topics.State.OpenSideChat?.TopicId))
             .DistinctUntilChanged()
-            .Subscribe(topicId => Place(topicId, []));
+            .Subscribe(_ => ComposersOnScreen.ToList().ForEach(topicId => Place(topicId, [])));
         _returned = dispatcher.RegisterHandler<QueueReturned>(a =>
         {
             // Whichever page takes the words, the one that drew a send as sent takes it off: it was never
@@ -66,7 +66,7 @@ public sealed class ReturnedMessagesEffect : IDisposable
                 _dispatcher.Dispatch(new TakeOffSentMessages(a.TopicId, sent));
             }
 
-            if (_topics.State.SelectedTopicId == a.TopicId)
+            if (_topics.State.IsOnScreen(a.TopicId))
             {
                 TakeAsync(a.TopicId).LogFaults(_logger, nameof(QueueReturned));
             }
@@ -96,8 +96,12 @@ public sealed class ReturnedMessagesEffect : IDisposable
             .Subscribe(_ => TakeUnsharedAsync(unsharedTopicId: null).LogFaults(_logger, "unshared messages"));
     }
 
-    // The conversation whose composer is on screen: "" for one not started yet.
-    private string OnScreen => _topics.State.SelectedTopicId ?? "";
+    // The conversation whose composer is always there, "" for one not started yet; a side chat's is there beside it
+    // while that is open.
+    private string MainComposer => _topics.State.SelectedTopicId ?? "";
+
+    private IReadOnlyList<string> ComposersOnScreen =>
+        [MainComposer, .. new[] { _topics.State.OpenSideChat?.TopicId }.OfType<string>()];
 
     private static IReadOnlyList<ReturnedMessage> WordsAlone(IEnumerable<ReturnedMessage> messages) =>
         [.. messages.Select(m => m with { Attachments = [] })];
@@ -114,7 +118,7 @@ public sealed class ReturnedMessagesEffect : IDisposable
                 return;
             }
 
-            if (topicId != OnScreen)
+            if (!ComposersOnScreen.Contains(topicId))
             {
                 _held[topicId] = waiting;
                 return;
@@ -126,7 +130,7 @@ public sealed class ReturnedMessagesEffect : IDisposable
         _dispatcher.Dispatch(new ReturnToComposer(topicId, waiting));
     }
 
-    // Into whatever composer is on screen, the words alone: the files were added to the unshared topic's
+    // Into the main chat's composer, whichever conversation that is, the words alone: the files were added to the unshared topic's
     // conversation, and no other would take them (TopicRefusals.NotYourFiles). Never that topic's composer.
     private async Task TakeUnsharedAsync(string? unsharedTopicId)
     {

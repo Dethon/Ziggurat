@@ -18,6 +18,7 @@ namespace Tests.Integration.StateManagers;
 //   RedisThreadStateStoreTests.Lifetime.cs     archived by age and by hand, purge and expiry
 //   RedisThreadStateStoreTests.Compactions.cs  the summary a conversation is read through
 //   RedisThreadStateStoreTests.ToolResults.cs  a tool's answer kept as its turn had it
+//   RedisThreadStateStoreTests.SideChats.cs    a side chat, kept under its parent
 [Trait("Category", "Integration")]
 public partial class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixture<RedisFixture>
 {

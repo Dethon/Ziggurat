@@ -1,0 +1,327 @@
+/* Side chat (Components/Chat/SideChatPanel.razor) */
+
+/* Beside the main chat where both have room to be read, over it where they do not: the chat's column on a tablet, the
+   whole screen on a phone. js/side-chat.js tells the two apart by the position, so none is set for the first. */
+.side-chat {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--bg-primary);
+}
+
+.side-chat-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex: 0 0 auto;
+    min-height: 2.75rem;
+    padding: 0.25rem 0.5rem 0.25rem 1rem;
+    border-bottom: 1px solid var(--border-color);
+    background: var(--bg-secondary);
+}
+
+.side-chat-mark {
+    flex: 0 0 auto;
+    color: var(--accent);
+}
+
+.side-chat-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.side-chat-add {
+    flex: 0 0 auto;
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.side-chat-add:hover:not(:disabled) {
+    border-color: var(--accent);
+}
+
+.side-chat-add:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.side-chat-close {
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    border: none;
+    border-radius: 10px;
+    background: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+
+.side-chat-close:hover {
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+}
+
+/* No turn rail and no context meter here to leave room for. */
+.side-chat .messages-area {
+    padding: 1rem;
+}
+
+.side-chat .input-area {
+    padding: 0.875rem 1rem;
+}
+
+.side-chat .input-container {
+    --composer-gap: 0.5rem;
+}
+
+.side-chat-empty {
+    margin: auto;
+    max-width: 18rem;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 0.875rem;
+}
+
+@media (min-width: 1100px) {
+    .side-chat {
+        order: 3;
+        flex: 0 0 clamp(340px, 34vw, 520px);
+        border-left: 1px solid var(--border-color);
+    }
+}
+
+@media (max-width: 1099px) {
+    .chat-layout {
+        position: relative;
+    }
+
+    .side-chat {
+        position: absolute;
+        inset: 0 0 0 320px;
+        z-index: 20;
+        animation: sideChatIn 0.18s ease-out;
+    }
+}
+
+@media (max-width: 767px) {
+    .side-chat {
+        position: fixed;
+        inset: 0;
+        z-index: 60;
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    .side-chat-head {
+        padding-top: calc(0.25rem + env(safe-area-inset-top));
+    }
+}
+
+@keyframes sideChatIn {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* The words selected in an answer (Components/Chat/SelectedWords.razor) */
+
+.selected-words {
+    position: fixed;
+    z-index: 70;
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.4rem 0.75rem;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-lg);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.selected-words:hover {
+    border-color: var(--accent);
+}
+
+/* The open conversation's side chats, in the top bar (Components/SideChatsMenu.razor) */
+
+.side-chats {
+    position: relative;
+    flex: 0 0 auto;
+    display: inline-flex;
+}
+
+.side-chats-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0 0.4rem;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: none;
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 0.65rem;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.side-chats-toggle:hover {
+    color: var(--text-primary);
+}
+
+.side-chats-toggle.on {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+}
+
+.side-chats-waiting {
+    flex: 0 0 auto;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+}
+
+.side-chats-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    z-index: 30;
+    width: min(320px, calc(100vw - 1.5rem));
+    max-height: 60dvh;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 0.5rem;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    box-shadow: var(--shadow-lg);
+    animation: comboDrop 0.14s ease-out;
+}
+
+.side-chats-row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding-right: 0.4rem;
+    border-radius: 10px;
+}
+
+.side-chats-row:hover {
+    background: var(--bg-tertiary);
+}
+
+.side-chats-row.on {
+    background: var(--accent-subtle);
+}
+
+.side-chats-pick {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 0.5rem 0.25rem 0.5rem 0.75rem;
+    border: none;
+    background: none;
+    color: var(--text-primary);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.side-chats-name {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.875rem;
+    font-weight: 500;
+}
+
+.side-chats-time {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+}
+
+.side-chats-delete {
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: none;
+    border-radius: 8px;
+    background: none;
+    color: var(--text-muted);
+    cursor: pointer;
+}
+
+.side-chats-delete:hover {
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+}
+
+.side-chats-new {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 2px;
+    padding: 0.6rem 0.75rem;
+    border: none;
+    border-top: 1px solid var(--border-color);
+    border-radius: 0 0 10px 10px;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+
+.side-chats-new:hover {
+    background: var(--bg-tertiary);
+}
+
+/* A phone's top bar has room for the count alone, and none beside the button for what it opens. */
+@media (max-width: 767px) {
+    .side-chats-menu {
+        position: fixed;
+        top: 4.25rem;
+        left: 0.75rem;
+        right: 0.75rem;
+        width: auto;
+    }
+
+    .side-chats-word {
+        display: none;
+    }
+}

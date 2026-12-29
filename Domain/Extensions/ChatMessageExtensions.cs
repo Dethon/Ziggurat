@@ -38,6 +38,9 @@ public static class ChatMessageExtensions
     private const string SpokenKey = "Spoken";
     private const string CompactionKey = "Compaction";
     private const string SummaryKey = "Summary";
+    private const string InheritedKey = "Inherited";
+    private const string SideChatKey = "SideChat";
+    private const string MainChatsNewsKey = "MainChatsNews";
 
     extension(ChatMessage message)
     {
@@ -144,6 +147,40 @@ public static class ChatMessageExtensions
         {
             message.AdditionalProperties ??= [];
             message.AdditionalProperties[SummaryKey] = true;
+        }
+
+        // A side chat's copy of a message of the main chat it was opened beside (SideChatLine): read by the model, never
+        // shown, counted, searched or rewritten there.
+        public bool IsInherited() =>
+            message.AdditionalProperties?.GetValueOrDefault(InheritedKey) switch
+            {
+                true => true,
+                JsonElement { ValueKind: JsonValueKind.True } => true,
+                _ => false
+            };
+
+        public void MarkInherited()
+        {
+            message.AdditionalProperties ??= [];
+            message.AdditionalProperties[InheritedKey] = true;
+        }
+
+        public void UnmarkInherited() => message.AdditionalProperties?.Remove(InheritedKey);
+
+        // The host's heading over what went on in the main chat between two messages of a side chat (SideChatLine). It
+        // has no words of its own: they are the decoration's.
+        public bool IsMainChatsNews() =>
+            message.AdditionalProperties?.GetValueOrDefault(MainChatsNewsKey) switch
+            {
+                true => true,
+                JsonElement { ValueKind: JsonValueKind.True } => true,
+                _ => false
+            };
+
+        public void MarkMainChatsNews()
+        {
+            message.AdditionalProperties ??= [];
+            message.AdditionalProperties[MainChatsNewsKey] = true;
         }
 
         // The message's own name in its conversation, given as it is stored: how a page addresses one
@@ -425,6 +462,29 @@ public static class ChatMessageExtensions
 
             message.AdditionalProperties ??= [];
             message.AdditionalProperties[MemoryContextKey] = context;
+        }
+
+        // What a message sent in a side chat carries of the main chat, as it stood when it was sent.
+        public SideChatNote? GetSideChat()
+        {
+            var value = message.AdditionalProperties?.GetValueOrDefault(SideChatKey);
+            return value switch
+            {
+                SideChatNote note => note,
+                JsonElement je => je.Deserialize<SideChatNote>(ChannelProtocol.SerializerOptions),
+                _ => null
+            };
+        }
+
+        public void SetSideChat(SideChatNote? note)
+        {
+            if (note is null)
+            {
+                return;
+            }
+
+            message.AdditionalProperties ??= [];
+            message.AdditionalProperties[SideChatKey] = note;
         }
 
         public ConversationContext? GetConversationContext()

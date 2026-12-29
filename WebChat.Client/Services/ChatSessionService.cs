@@ -7,9 +7,9 @@ namespace WebChat.Client.Services;
 public sealed class ChatSessionService(
     IChatLiveConnection liveConnection, ConnectionStore connectionStore) : IChatSessionService
 {
-    // Current on the connection it was started on and no other: the hub holds its sessions in memory, and
-    // the one a page comes back to after a deploy holds none.
-    private (string TopicId, int Epoch)? _current;
+    // By topic, the connection its session was last started on, which is current on no other: the hub holds its
+    // sessions in memory, and the one a page comes back to after a deploy holds none.
+    private readonly Dictionary<string, int> _startedOn = [];
 
     public async Task<SessionStart> StartSessionAsync(StoredTopic topic)
     {
@@ -26,12 +26,14 @@ public sealed class ChatSessionService(
             return SessionStart.Refused;
         }
 
-        _current = (topic.TopicId, epoch);
+        _startedOn[topic.TopicId] = epoch;
         return SessionStart.Started;
     }
 
     public async Task<SessionStart> EnsureCurrentAsync(StoredTopic topic) =>
-        _current == (topic.TopicId, connectionStore.State.Epoch) ? SessionStart.Started : await StartSessionAsync(topic);
+        _startedOn.TryGetValue(topic.TopicId, out var epoch) && epoch == connectionStore.State.Epoch
+            ? SessionStart.Started
+            : await StartSessionAsync(topic);
 
-    public void ClearSession() => _current = null;
+    public void ClearSessions() => _startedOn.Clear();
 }

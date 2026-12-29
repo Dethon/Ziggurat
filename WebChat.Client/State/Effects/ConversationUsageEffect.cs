@@ -46,7 +46,7 @@ public sealed class ConversationUsageEffect : IDisposable
         _topicService = topicService;
         _logger = logger;
         _registrations = new CompositeDisposable(
-            ShownTopicCatchUp.Subscribe(dispatcher, topics, connection, (topicId, moment) => Read(topicId, moment)),
+            ShownTopicCatchUp.Subscribe(dispatcher, topics, connection, ReadIfShown),
             dispatcher.RegisterHandler<ReplyGrew>(grew =>
                 ReadIfAnsweredMore(grew.TopicId, grew.Message, nameof(ReplyGrew))),
             dispatcher.RegisterHandler<StreamCompleted>(ended =>
@@ -97,7 +97,7 @@ public sealed class ConversationUsageEffect : IDisposable
         }
     }
 
-    // A conversation not on screen is asked about when it is opened.
+    // A conversation not on screen is asked about when it is opened. A side chat shows no meter.
     private void ReadIfShown(string topicId, string moment)
     {
         if (_topics.State.SelectedTopicId == topicId)

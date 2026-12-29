@@ -78,7 +78,7 @@ public sealed class AgentSelectionEffectTests : IDisposable
         _dispatcher.Dispatch(new SelectAgent("agent-1"));
 
         _calls.Calls.ShouldBeEmpty();
-        _sessionService.Verify(s => s.ClearSession(), Times.Never);
+        _sessionService.Verify(s => s.ClearSessions(), Times.Never);
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class AgentSelectionEffectTests : IDisposable
         _dispatcher.Dispatch(new SelectAgent("agent-2"));
 
         await Tests.Eventually.Until(() => _topicsStore.State.Topics.Count > 0, "the agent's list to be loaded");
-        _sessionService.Verify(s => s.ClearSession(), Times.Once);
+        _sessionService.Verify(s => s.ClearSessions(), Times.Once);
         _localStorage.Values["selectedAgentId"].ShouldBe("agent-2");
         _topicsStore.State.Topics.Single().TopicId.ShouldBe("topic-2");
 
@@ -138,7 +138,7 @@ public sealed class AgentSelectionEffectTests : IDisposable
         await _effect.HandleAgentChangedAsync("agent-1");
 
         _calls.Calls.ShouldBeEmpty();
-        _sessionService.Verify(s => s.ClearSession(), Times.Never);
+        _sessionService.Verify(s => s.ClearSessions(), Times.Never);
     }
 
     [Fact]

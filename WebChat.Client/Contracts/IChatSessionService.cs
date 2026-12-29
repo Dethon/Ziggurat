@@ -8,11 +8,10 @@ public interface IChatSessionService
     // coming back found open.
     Task<SessionStart> StartSessionAsync(StoredTopic topic);
 
-    // For whatever acts in a conversation: the hub is asked only when the session this connection started
-    // last is not its own.
+    // For whatever acts in a conversation: the hub is asked only when this connection has started it no session.
     Task<SessionStart> EnsureCurrentAsync(StoredTopic topic);
 
-    void ClearSession();
+    void ClearSessions();
 }
 
 // A hub that refused is live and has answered, which is not the news of one that could not be asked

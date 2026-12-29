@@ -56,6 +56,19 @@ public class TopicSearchDocumentsTests(TopicSearchFixture redis) : IClassFixture
         found.Topics.Select(t => t.TopicId).ShouldBe(["t-1"]);
     }
 
+    // A side chat is reached through its parent alone.
+    [Fact]
+    public async Task SearchTopicsAsync_PassesOverASideChat_ByItsNameAndByWhatWasSaidInIt()
+    {
+        var store = NewStore();
+        await store.SaveTopicAsync(Topic("t-aside", 792, "Medlar jelly") with { SideOf = new SideChatOf("t-main", "1:0") });
+        await store.AppendMessagesAsync(
+            new AgentKey("792:0", _agentId).ToString(), [new ChatMessage(ChatRole.User, "bletted medlar")]);
+        await store.SetTopicNameAsync("home", _agentId, 792, "t-aside", "Medlar cheese");
+
+        (await store.SearchTopicsAsync(_agentId, "default", _anyone, "medlar", null, 10)).Topics.ShouldBeEmpty();
+    }
+
     // The way into the archive: once six months of conversations are behind a filter, remembering
     // the title is not how anyone finds them.
     [Fact]

@@ -155,6 +155,10 @@ public sealed partial class ChatHub
             vouching = AdmissionRefusal(session, place, turn) is { } inadmissible
                 ? new NotVouched(inadmissible)
                 : await turns.VouchingAsync(sender.UserId, sender.SessionId, CancellationToken.None);
+            if (vouching is Vouched)
+            {
+                turn = turn with { SideChat = await SideChatOfAsync(session) };
+            }
         }
         catch
         {
@@ -334,7 +338,7 @@ public sealed partial class ChatHub
     // Continue carries on, are the conversation's last only while no other turn runs.
     private string? AdmissionRefusal(ChannelSession session, HeldPlace place, TurnMessage turn) =>
         !place.Opened && !turn.IsTheirWords ? TopicRefusals.ReplyRunning
-        : NamesAnotherConversationsFile(session, turn.Attachments) ? TopicRefusals.NotYourFiles
+        : NamesAnotherConversationsFile(session.Identity, turn.Attachments) ? TopicRefusals.NotYourFiles
         : null;
 
     // A conversation begun with a message its person was signed out of sending: they do not go on in it, so it is
@@ -345,6 +349,8 @@ public sealed partial class ChatHub
         var (household, agentId, chatId) = (SignedIn.TenantId, sender.AgentId, sender.Conversation.ChatId);
         if (await threadStore.GetTopicAsync(household, agentId, chatId, sender.TopicId) is { MessageCount: 0 })
         {
+            // A side chat's line holds the main chat's before a word is said in it.
+            await threadStore.DeleteAsync(new AgentKey(sender.Conversation.ConversationId, agentId));
             await threadStore.DeleteTopicAsync(household, agentId, chatId, sender.TopicId);
         }
     }

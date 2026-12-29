@@ -26,16 +26,19 @@ public sealed record ComposerAttachment
 }
 
 // Where words handed to the composer go: after what is typed there (a fork's words, a send that went
-// nowhere), or before it (a message given back from the queue, which was written first).
+// nowhere), a paragraph below it (a quote), or before it (a message given back from the queue, which was written
+// first).
 public enum TextPlacement
 {
     After,
+    Below,
     Before
 }
 
-// Words handed to the composer from elsewhere, waiting to be put into it. Stamped as a transcript is,
-// so the same words handed twice land twice.
-public sealed record HandedWords(string Text, long Stamp, TextPlacement Placement);
+// Words handed to a composer from elsewhere, waiting to be put into it: a side chat's is on screen beside the main
+// chat's, so they name whose they are, "" for a conversation not started yet. Stamped as a transcript is, so the same
+// words handed twice land twice.
+public sealed record HandedWords(string TopicId, string Text, long Stamp, TextPlacement Placement);
 
 public sealed record ComposerState
 {
@@ -63,9 +66,11 @@ public sealed record ComposerState
     // By topic, the retry that landed in its composer last: sent as it stands, it still says the failed message again.
     public IReadOnlyDictionary<string, ReturnedMessage> RetriesByTopic { get; init; } = new Dictionary<string, ReturnedMessage>();
 
-    // The words of a send waiting for the connection to come back, shown as waiting; null when
-    // nothing is. One at a time: the composer takes no second send until this one has gone or come back.
-    public string? HeldSend { get; init; }
+    // By topic, "" for a conversation not started yet, the words of a send waiting for the connection to come back,
+    // shown as waiting. One at a time each: a composer takes no second send until this one has gone or come back.
+    public IReadOnlyDictionary<string, string> HeldSends { get; init; } = new Dictionary<string, string>();
+
+    public string? HeldFor(string? topicId) => HeldSends.GetValueOrDefault(topicId ?? "");
 
     public IReadOnlyList<ComposerAttachment> For(string? topicId) =>
         topicId is null ? [] : AttachmentsByTopic.GetValueOrDefault(topicId, []);

@@ -141,7 +141,7 @@ public sealed class HistoryEditEffect : IDisposable
             _dispatcher.Dispatch(new SelectTopic(fork.TopicId));
             if (forked.Value.ComposerText is { Length: > 0 } text)
             {
-                _dispatcher.Dispatch(new OfferComposerText(text));
+                _dispatcher.Dispatch(new OfferComposerText(fork.TopicId, text));
             }
         }
         catch (HubException refused)

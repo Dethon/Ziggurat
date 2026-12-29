@@ -93,12 +93,13 @@ public sealed class WebPushNotificationServiceTests
     [InlineData(false)]
     public async Task APush_SaysWhetherItTellsOfAFinishedReply(bool reply)
     {
-        var notice = new PushNotice("Plum jam", "Two jars set", "/default", new PushTopic("jonas", "topic 7"), reply);
+        var notice = new PushNotice("Plum jam", "Two jars set", "/default", new PushTopic("jonas", "topic 7", "side 9"), reply);
 
         await _sut.SendToPersonAsync(new Account("home", "laura"), "default", notice);
 
         var payload = JsonDocument.Parse(_payloads.ShouldHaveSingleItem()).RootElement;
         payload.GetProperty("topicId").GetString().ShouldBe("topic 7");
+        payload.GetProperty("sideTopicId").GetString().ShouldBe("side 9");
         payload.GetProperty("reply").GetBoolean().ShouldBe(reply);
     }
 

@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.DTOs.WebChat;
@@ -32,6 +33,31 @@ public sealed record TopicsState
 
     public const string NewConversationName = "New conversation";
 
+    // The side chats of each main chat this page was told of, the last written to first, by the main chat's id. They
+    // are in no list of topics, the archive and a search among them.
+    public IReadOnlyDictionary<string, IReadOnlyList<StoredTopic>> SideChats { get; init; } =
+        ReadOnlyDictionary<string, IReadOnlyList<StoredTopic>>.Empty;
+
+    // The side chat opened beside each main chat and not closed since, by the main chat's id.
+    public IReadOnlyDictionary<string, string> OpenedBeside { get; init; } = ReadOnlyDictionary<string, string>.Empty;
+
+    public IReadOnlyList<StoredTopic> SideChatsOf(string? topicId) =>
+        topicId is null ? [] : SideChats.GetValueOrDefault(topicId, []);
+
+    // The one on screen, which is its main chat's: it is away while another conversation is open.
+    public StoredTopic? OpenSideChat =>
+        SelectedTopicId is { } main && OpenedBeside.GetValueOrDefault(main) is { } side
+            ? SideChatsOf(main).FirstOrDefault(t => t.TopicId == side)
+            : null;
+
+    // The open conversation and the side chat beside it are both read, caught up and written in: whatever asks whether
+    // a topic is being looked at asks here, and only what is the open conversation's alone asks for SelectedTopicId.
+    public bool IsOnScreen(string? topicId) =>
+        topicId is not null && (topicId == SelectedTopicId || topicId == OpenSideChat?.TopicId);
+
+    public IReadOnlyList<string> OnScreen =>
+        [.. new[] { SelectedTopicId, OpenSideChat?.TopicId }.OfType<string>()];
+
     public IReadOnlyList<AgentCatalogEntry> Agents { get; init; } = [];
     public string? SelectedAgentId { get; init; }
     // Which list is being read, the ordinary one or the archive. Where a topic is archived by its age
@@ -59,11 +85,13 @@ public sealed record TopicsState
     public bool Lists(StoredTopic topic) => Viewer is null || Viewer.Lists(topic.ToMetadata(), Filter);
 
     // A topic this page knows: its row, or the open one, whose row may be in another list than the one
-    // being read — archived, filtered out, or left behind by a search. An open conversation is worked in
-    // whichever list is beside it, so whatever acts on a topic by its id asks here and never Topics.
+    // being read — archived, filtered out, or left behind by a search — or a side chat, which has none. An
+    // open conversation is worked in whichever list is beside it, so whatever acts on a topic by its id asks
+    // here and never Topics.
     public StoredTopic? Find(string? topicId) =>
         Topics.FirstOrDefault(t => t.TopicId == topicId)
-        ?? (SelectedTopic?.TopicId == topicId ? SelectedTopic : null);
+        ?? (SelectedTopic?.TopicId == topicId ? SelectedTopic : null)
+        ?? SideChats.Values.SelectMany(sides => sides).FirstOrDefault(t => t.TopicId == topicId);
 
     private bool IsSearch => !string.IsNullOrWhiteSpace(SearchQuery);
 

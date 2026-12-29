@@ -1,0 +1,94 @@
+@inherits StoreSubscriberComponent
+@using WebChat.Client.Helpers
+@implements IAsyncDisposable
+@inject TopicsStore TopicsStore
+@inject IDispatcher Dispatcher
+@inject IJSRuntime Js
+@inject SideChatPage Page
+
+@* The button beside words selected in an answer (js/side-chat.js finds them): asked about on the side, or, selected in
+   the side chat, taken to the main one. The press is kept from ending the selection it is about. *@
+@if (_selected is { } selected && _mainTopicId is not null)
+{
+    <button type="button" class="selected-words" data-testid="selected-words"
+            style="@($"left:{selected.Left}px;top:{selected.Top}px")"
+            @onpointerdown:preventDefault @onmousedown:preventDefault
+            @onclick="() => Take(selected)">
+        <Icon Glyph="Icons.SideChat" Size="14" />
+        @(selected.Aside ? "Add to chat" : "Ask in side chat")
+    </button>
+}
+
+@code {
+    private sealed record Selection(string Words, bool Aside, int Left, int Top);
+
+    private string? _mainTopicId;
+    private string? _sideChatId;
+    private Selection? _selected;
+    private DotNetObjectReference<SelectedWords>? _self;
+
+    protected override void OnInitialized() =>
+        Subscribe(TopicsStore.StateObservable, s => (s.SelectedTopicId, SideChatId: s.OpenSideChat?.TopicId), open =>
+        {
+            _mainTopicId = open.SelectedTopicId;
+            _sideChatId = open.SideChatId;
+        });
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            await Js.InvokeVoidAsync("sideChat.watchSelection", _self);
+        }
+    }
+
+    [JSInvokable]
+    public void Selected(string words, bool aside, int left, int top)
+    {
+        _selected = new Selection(words, aside, left, top);
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public void Unselected()
+    {
+        _selected = null;
+        StateHasChanged();
+    }
+
+    private async Task Take(Selection selected)
+    {
+        _selected = null;
+        await Js.InvokeVoidAsync("sideChat.endSelection");
+        if (_mainTopicId is not { } mainTopicId)
+        {
+            return;
+        }
+
+        if (selected.Aside)
+        {
+            Page.AddToChat(mainTopicId, selected.Words);
+        }
+        else if (_sideChatId is { } sideChatId)
+        {
+            Dispatcher.Dispatch(new OfferComposerText(sideChatId, SideChatWords.Quoted(selected.Words), TextPlacement.Below));
+        }
+        else
+        {
+            Dispatcher.Dispatch(new StartSideChat(mainTopicId, Quote: SideChatWords.Quoted(selected.Words)));
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        base.Dispose();
+        try
+        {
+            await Js.InvokeVoidAsync("sideChat.unwatchSelection");
+        }
+        catch (JSException) { /* the page is going away */ }
+
+        _self?.Dispose();
+    }
+}

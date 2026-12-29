@@ -34,6 +34,9 @@ paths:
 - **Push** for a private topic goes only to its owner, and only the stale subscription as it was read is removed (`RemoveUnchangedAsync`): a non-atomic version lost phones.
 - Read position is per person (user's decision, 2026-11-05), and only a page being looked at reads.
 - **The ordinary list is in each person's own order, set by hand** (`TopicPlace`; user's decision, 2026-12-28): no write moves a row.
+- **A side chat is a topic under its main chat (`SideOf`)**, in no list, archive or search and deleted with it (user's decision, 2026-12-29). Its news goes out as `OnSideChatChanged`: an installed page would list it.
+- **A side chat's turn reads its main chat's messages, never a summary of them** (user's decision, 2026-12-29): the agent copies them into the side chat's line, marked inherited, a running turn's from its own memory (`TurnsUnderWay`), so both must run in one agent process. The hub says only whether the sender still sees the main chat (`ReadsMain`).
+- **A page has two conversations on screen**: what asks whether one is being looked at asks `TopicsState.IsOnScreen`, and words, held sends and the microphone name the composer they are for.
 - Review copies: ownership comes from the turn's `Principal`; the asking channel never names where the copy goes (ADR 0046).
 
 ## The line and the page

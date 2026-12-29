@@ -321,12 +321,33 @@ public sealed class AgentSpecProjectionTests
         ProjectIn(_agentDefinition, "conv-2", "home", opening).RoutingSessionId.ShouldBe("jack:conv-2");
     }
 
+    // A side chat's line begins with the main chat's, so the cached prompt is the main chat's session's.
+    [Fact]
+    public void ForAgent_ASideChat_IsRoutedAsTheMainChatIs()
+    {
+        var now = DateTimeOffset.Parse("2026-11-18T10:00:00Z");
+
+        ProjectIn(_agentDefinition, "side", "home", now, beside: "main").RoutingSessionId
+            .ShouldBe(ProjectIn(_agentDefinition, "main", "home", now).RoutingSessionId);
+    }
+
+    // Its main chat's messages are read from the history that one's own agent keeps.
+    [Fact]
+    public void ForAgent_ASideChat_ReadsTheHistoryItsMainChatKeeps()
+    {
+        var now = DateTimeOffset.Parse("2026-11-18T10:00:00Z");
+        var main = ProjectIn(_agentDefinition, "main", "home", now);
+
+        main.MainChat.ShouldBeNull();
+        ProjectIn(_agentDefinition, "side", "home", now, beside: "main").MainChat.ToString().ShouldBe(main.OwnHistory);
+    }
+
     private static AgentSpec ProjectIn(
-        AgentDefinition definition, string conversationId, string tenantId, DateTimeOffset now) =>
+        AgentDefinition definition, string conversationId, string tenantId, DateTimeOffset now, string? beside = null) =>
         AgentSpecProjection.ForAgent(
             definition, new AgentKey(conversationId, "jack"), "fran", _openRouter, _patchable,
             lemonadeHostAddress: null, _credentials, new DeploymentEndpoints(definition.McpServerEndpoints),
-            logger: null, tenantId: tenantId, clock: new FakeTimeProvider(now));
+            logger: null, tenantId: tenantId, clock: new FakeTimeProvider(now), besideConversationId: beside);
 
     private static object?[] Row(
         string field, Func<AgentSpec, object?> read, object? forAgent, object? forSubAgent) =>

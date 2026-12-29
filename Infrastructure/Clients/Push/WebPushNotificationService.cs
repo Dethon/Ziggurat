@@ -44,6 +44,7 @@ public sealed class WebPushNotificationService(
             spaceSlug,
             agentId = notice.Topic?.AgentId,
             topicId = notice.Topic?.TopicId,
+            sideTopicId = notice.Topic?.SideTopicId,
             alertId = notice.AlertId,
             reply = notice.Reply
         });

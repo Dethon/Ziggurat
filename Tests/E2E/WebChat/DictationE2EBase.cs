@@ -130,9 +130,9 @@ public abstract class DictationE2EBase
         // Visible is not yet listening. The browser gets the microphone element from .NET's first
         // render, one interop call after the button is on screen, and a press that lands in between
         // reaches no handler at all — the case simply does nothing and fails on whatever it asserted
-        // next. Registration sets _mic, so that is the thing to wait for.
+        // next. Registration keeps the element in _mics, so that is the thing to wait for.
         await page.WaitForFunctionAsync(
-            "() => window.dictation && window.dictation._mic",
+            "() => window.dictation && window.dictation._mics.size > 0",
             null,
             new PageWaitForFunctionOptions { Timeout = 30_000 });
     }
@@ -171,7 +171,7 @@ public abstract class DictationE2EBase
             () => {
                 const mic = document.querySelector('[data-testid=dictation-mic]');
                 const d = window.dictation;
-                return !!(mic && !mic.disabled && d && d._mic === mic && !d._unavailable);
+                return !!(mic && !mic.disabled && d && d._mics.has(mic) && !d._unavailable);
             }
             """,
             null,

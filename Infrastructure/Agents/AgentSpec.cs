@@ -92,6 +92,10 @@ public sealed record AgentSpec
     // for a worker whose run nothing keeps.
     public string? OwnHistory { get; init; }
 
+    // The main chat's conversation, where this agent's is a side chat: its messages are read ahead of the side
+    // chat's own, from the history kept under this key (RedisChatMessageStore).
+    public AgentKey? MainChat { get; init; }
+
     // Asked per turn rather than copied here: part of the list is discovered while the agent
     // runs, so a spec holding the ids would refuse a model that appeared after it was built.
     public required IPatchableModelSource PatchableModels { get; init; }

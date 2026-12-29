@@ -38,7 +38,8 @@ public static class HistoryEntries
             : null;
     }
 
-    private static string Fingerprint(ChatMessage message)
+    // What a message with no name of its own is known by, wherever it stands.
+    public static string Fingerprint(ChatMessage message)
     {
         var said = $"{message.Role.Value}\n{message.GetTimestamp()?.ToUnixTimeMilliseconds()}\n{message.Text}";
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(said)))[..16];

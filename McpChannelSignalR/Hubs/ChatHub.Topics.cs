@@ -68,6 +68,7 @@ public sealed partial class ChatHub
             TenantId = SignedIn.TenantId,
             Shared = false,
             OwnerName = TurnSender,
+            SideOf = null,
 
             // Its place in every list until somebody moves it, so no browser's clock decides it.
             CreatedAt = beginnings.Next()
@@ -96,6 +97,7 @@ public sealed partial class ChatHub
         var stored = await threadStore.GetTopicAsync(SignedIn.TenantId, agentId, chatId, topicId)
                      ?? throw new HubException(NoSuchConversation);
         RequireSees(stored);
+        RequireNoSideChat(stored);
         if (!Viewer.Owns(stored))
         {
             throw new HubException("Only the person whose conversation this is can share it or stop sharing it.");
@@ -133,6 +135,7 @@ public sealed partial class ChatHub
         var stored = await threadStore.GetTopicAsync(SignedIn.TenantId, agentId, chatId, topicId)
                      ?? throw new HubException(NoSuchConversation);
         RequireMayRenameOrDelete(stored);
+        RequireNoSideChat(stored);
         if (archived && streamService.IsStreaming(topicId))
         {
             throw new HubException(TopicRefusals.ReplyRunning);
@@ -243,17 +246,28 @@ public sealed partial class ChatHub
         }
 
         var spaceSlug = stored is not null ? HeardIn(stored.SpaceSlug) : CurrentSpaceSlug ?? SpaceConfig.DefaultSlug;
-        var notification = new TopicChangedNotification(TopicChangeType.Deleted, topicId, SpaceSlug: spaceSlug);
 
         // Already gone: announced again. With no topic to say whose it is, only the conversation its own
         // id names is this caller's to delete.
         if (stored is null && !IsItsOwnConversation(topicId, chatId, threadId))
         {
-            await hubSender.SendToGroupAsync(TopicAudience.Space(SignedIn.TenantId, spaceSlug), "OnTopicChanged", notification);
+            await TellGoneAsync(topicId, stored, spaceSlug);
             return;
         }
 
-        var identity = new ConversationIdentity(chatId, threadId);
+        await RemoveAsync(agentId, topicId, new ConversationIdentity(chatId, threadId), stored, spaceSlug);
+
+        // After the topic is gone, so that a side chat being opened beside it either is among these or finds it gone
+        // (StartSideChat). One at a time: a conversation's end is several calls that keep an order.
+        foreach (var side in await threadStore.GetSideChatsAsync(SignedIn.TenantId, agentId, topicId))
+        {
+            await RemoveAsync(agentId, side.TopicId, new ConversationIdentity(side.ChatId, side.ThreadId), side, spaceSlug);
+        }
+    }
+
+    private async Task RemoveAsync(
+        string agentId, string topicId, ConversationIdentity identity, TopicMetadata? stored, string spaceSlug)
+    {
         await notificationEmitter.EmitCancelAsync(new ChannelCancelNotification
         {
             ConversationId = identity.ConversationId,
@@ -266,7 +280,7 @@ public sealed partial class ChatHub
         await approvalService.CancelPendingForTopicAsync(topicId);
 
         await threadStore.DeleteAsync(new AgentKey(identity.ConversationId, agentId));
-        await threadStore.DeleteTopicAsync(SignedIn.TenantId, agentId, chatId, topicId);
+        await threadStore.DeleteTopicAsync(SignedIn.TenantId, agentId, identity.ChatId, topicId);
 
         attachmentService.DeleteConversation(identity.ConversationId);
 
@@ -279,10 +293,16 @@ public sealed partial class ChatHub
             ConversationGone = true
         });
 
-        // To every page that may hold the row: paging only fetches backwards, so nothing else takes it
-        // away. Repeating it for a gone topic makes delete idempotent.
-        await (stored is null
-            ? hubSender.SendToGroupAsync(TopicAudience.Space(SignedIn.TenantId, spaceSlug), "OnTopicChanged", notification)
-            : hubSender.SendToTopicAsync(stored, spaceSlug, "OnTopicChanged", notification));
+        await TellGoneAsync(topicId, stored, spaceSlug);
+    }
+
+    // To every page that may hold the row: paging only fetches backwards, so nothing else takes it
+    // away. Repeating it for a gone topic makes delete idempotent.
+    private Task TellGoneAsync(string topicId, TopicMetadata? stored, string spaceSlug)
+    {
+        var gone = new TopicChangedNotification(TopicChangeType.Deleted, topicId, SpaceSlug: spaceSlug);
+        return stored is null
+            ? hubSender.SendToGroupAsync(TopicAudience.Space(SignedIn.TenantId, spaceSlug), "OnTopicChanged", gone)
+            : hubSender.SendToTopicAsync(stored, spaceSlug, "OnTopicChanged", gone);
     }
 }

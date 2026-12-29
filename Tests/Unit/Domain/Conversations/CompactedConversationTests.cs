@@ -1,6 +1,7 @@
 using Domain.Agents;
 using Domain.Conversations;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 using Domain.Extensions;
 using Domain.Prompts;
 using Infrastructure.Agents.ChatClients;
@@ -90,7 +91,7 @@ public class CompactedConversationTests
     // recall block a message is decorated with was the memory of its moment, and is left out; who said
     // it and when is kept.
     [Fact]
-    public void ThePersonsWords_AreTheHostsCopiesOfWhatWasSaid_WithoutTheRecallBlock()
+    public void ThePersonsWords_AreTheHostsCopiesOfWhatWasSaid_WithoutTheRecallBlockOrASideChatsNote()
     {
         var said = Person("make it blue");
         said.SetModel("openai/gpt-6.3-astra");
@@ -99,10 +100,19 @@ public class CompactedConversationTests
         {
             UserId = "household", Summary = "Brief communicator", LastUpdated = new DateTimeOffset(2026, 1, 3, 0, 0, 0, TimeSpan.Zero)
         }));
-        List<ChatMessage> line = [TurnDecoration.Apply(said, TimeZoneInfo.Utc), new(ChatRole.Assistant, "ok"), Person("go"), Calls("c1"), Results("c1")];
+        said.SetSideChat(new SideChatNote(ReadsMain: true, Replying: true, UnderWay: "assistant: Three failed."));
+        var heading = new ChatMessage(ChatRole.User, []);
+        heading.MarkMainChatsNews();
+        List<ChatMessage> line =
+        [
+            TurnDecoration.Apply(said, TimeZoneInfo.Utc), new(ChatRole.Assistant, "ok"), TurnDecoration.Apply(heading, TimeZoneInfo.Utc),
+            Person("go"), Calls("c1"), Results("c1")
+        ];
 
-        var kept = CompactedConversation.AsRead(line, ConversationCompaction.AfterCall("c1", "what was done"))[0];
+        var read = CompactedConversation.AsRead(line, ConversationCompaction.AfterCall("c1", "what was done"));
 
+        read.ShouldNotContain(m => m.Text == SideChatPrompt.News);
+        var kept = read[0];
         kept.Text.ShouldBe("Message from household:\nmake it blue");
         kept.AdditionalProperties.ShouldBeNull();
     }

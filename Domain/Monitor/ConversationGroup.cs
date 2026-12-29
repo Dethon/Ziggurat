@@ -5,6 +5,7 @@ using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
+using Domain.DTOs.WebChat;
 using Domain.Extensions;
 using Domain.Security;
 using Domain.Security.Signing;
@@ -75,6 +76,9 @@ internal sealed partial class ConversationGroup(
 
     // The household this conversation is, once a turn named one or its topic said.
     private string? _household;
+
+    // The main chat this conversation is a side chat of, once its topic said.
+    private SideChatOf? _sideOf;
 
     // A turn the group has taken: the message as the agent believes it, and the identity that verified it,
     // which the turn acts for to its end. Null identity: a fire no delegation stands behind.

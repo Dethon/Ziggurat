@@ -1,3 +1,4 @@
+using Domain.Agents;
 using Domain.DTOs;
 using Domain.DTOs.WebChat;
 using Domain.Extensions;
@@ -141,12 +142,18 @@ public static class CompactedConversation
         return kept;
     }
 
-    // What a message says as it was sent, who said it and when included, but not the recall block it
-    // was decorated with: the memory of its moment, read again with every later message.
+    // What a message says as it was sent, who said it and when included, but not the recall block or the
+    // side chat's note it was decorated with: the memory and the main chat of its moment, read again with
+    // every later message.
     private static string Said(ChatMessage message)
     {
-        var recall = message.GetMemoryContext() is { } memory ? RecallBlock.Render(memory) : null;
-        return string.Concat(message.Contents.OfType<TextContent>().Select(t => t.Text).Where(text => text != recall));
+        string?[] decorations =
+        [
+            message.GetMemoryContext() is { } memory ? RecallBlock.Render(memory) : null,
+            message.GetSideChat() is { } note ? TurnDecoration.SideChatBlock(note) : null,
+            message.IsMainChatsNews() ? SideChatPrompt.News : null
+        ];
+        return string.Concat(message.Contents.OfType<TextContent>().Select(t => t.Text).Where(text => !decorations.Contains(text)));
     }
 
     // Its start, which says what it was, and its end, which is usually what was asked.

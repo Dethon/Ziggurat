@@ -96,6 +96,10 @@ public record ChannelMessageNotification
     // the history from the same words said before. Populated by the SignalR channel alone.
     public string? SentAs { get; init; }
 
+    // The message was sent in a side chat, and whether its sender still reads the main chat it was opened beside, which
+    // is the hub's to say. Populated by the SignalR channel alone; the agent adds the rest (SideChatNote).
+    public SideChatNote? SideChat { get; init; }
+
     // Files sent with this message, as references rather than bytes. Part of the shared protocol
     // and deliberately transport-neutral, which SignalR and Telegram both populate — one from an
     // upload store of its own, the other from Telegram's own hold on the file (ADR 0022).

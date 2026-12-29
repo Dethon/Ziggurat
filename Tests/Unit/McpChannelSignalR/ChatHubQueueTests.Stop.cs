@@ -310,6 +310,7 @@ public sealed partial class ChatHubQueueTests
         _store.Setup(s => s.GetTopicAsync("home", "jack", 7, TopicId))
             .ReturnsAsync(new TopicMetadata(TopicId, 7, 42, "jack", "Chat", DateTimeOffset.UtcNow, null,
                 OwnerId: "fran", TenantId: "home", Shared: true));
+        _store.Setup(s => s.GetSideChatsAsync("home", "jack", TopicId)).ReturnsAsync([]);
         var fran = HubFor(new SignedInCaller());
         var marta = HubFor(CallerAs("marta", "session-2"), "Marta");
         var wire = Read(fran.SendMessage(TopicId, "first", "c-1", null, null, CancellationToken.None));

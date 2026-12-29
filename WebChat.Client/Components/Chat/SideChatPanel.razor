@@ -1,0 +1,54 @@
+@inherits StoreSubscriberComponent
+@using WebChat.Client.Helpers
+@inject TopicsStore TopicsStore
+@inject MessagesStore MessagesStore
+@inject IDispatcher Dispatcher
+@inject SideChatPage Page
+
+@* A side chat beside the main chat it is kept under: the same conversation a person reads and writes in anywhere, with
+   what is the main chat's alone (the turn rail, the context meter, voice mode) left to it. *@
+<section class="side-chat" aria-label="Side chat" data-testid="side-chat">
+    <div class="side-chat-head">
+        <Icon Glyph="Icons.SideChat" Size="16" Class="side-chat-mark" />
+        <span class="side-chat-name" title="@_topic?.Name">@_topic?.Name</span>
+        <button type="button" class="side-chat-add" data-testid="side-chat-add"
+                title="Put the last answer in the main chat's box, for you to send"
+                disabled="@(_lastAnswer is null)"
+                @onclick="AddToChat">
+            Add to chat
+        </button>
+        <button type="button" class="side-chat-close" data-testid="side-chat-close"
+                aria-label="Close side chat" title="Close side chat" @onclick="Close">
+            <Icon Glyph="Icons.CloseStroked" Size="16" />
+        </button>
+    </div>
+    <MessageList SideChatId="@SideChatId" />
+    <div class="input-area">
+        <ChatInput SideChatId="@SideChatId" />
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string SideChatId { get; set; } = "";
+    [Parameter, EditorRequired] public string MainTopicId { get; set; } = "";
+
+    private StoredTopic? _topic;
+    private string? _lastAnswer;
+
+    protected override void OnInitialized()
+    {
+        Subscribe(TopicsStore.StateObservable, s => s.Find(SideChatId), topic => _topic = topic);
+        Subscribe(MessagesStore.StateObservable, s => s.For(SideChatId).Messages,
+            messages => _lastAnswer = SideChatWords.LastAnswer(TurnLayout.Rows(messages, false)));
+    }
+
+    private void AddToChat()
+    {
+        if (_lastAnswer is { } answer)
+        {
+            Page.AddToChat(MainTopicId, answer);
+        }
+    }
+
+    private void Close() => Dispatcher.Dispatch(new CloseSideChat(MainTopicId));
+}

@@ -59,6 +59,7 @@ internal sealed partial class ConversationGroup
                     return null;
                 }
 
+                turn = InTheMainChatsWorkspace(turn);
                 if ((await StandingRefusalAsync([identity.TenantId], identity)
                      ?? await FeatureRefusalAsync(x.Channel.ChannelId, x.Message, identity.TenantId)) is not { } refusal)
                 {
@@ -178,7 +179,11 @@ internal sealed partial class ConversationGroup
 
         try
         {
-            _household ??= await threadResolver.HouseholdOfAsync(agentKey, _groupCt) ?? household;
+            if (_household is null)
+            {
+                var topic = await threadResolver.TopicOfAsync(agentKey, _groupCt);
+                (_household, _sideOf) = (topic?.TenantId ?? household, topic?.SideOf);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !_groupCt.IsCancellationRequested)
         {
@@ -205,6 +210,20 @@ internal sealed partial class ConversationGroup
         });
         await TellRefusedAsync(x.Channel, x.Message, RefusedTurnAnswer);
         return true;
+    }
+
+    // A side chat is asked about what the main chat is working on, so its files are that one's: in use for as
+    // long as this group lives. The topic says which it is, as the store has it, never the channel.
+    private AdmittedTurn InTheMainChatsWorkspace(AdmittedTurn turn)
+    {
+        if (_sideOf is not { } main || agentKey.AgentId is not { } agentId)
+        {
+            return turn;
+        }
+
+        var workspace = new ConversationRef(agentId, main.ConversationId);
+        threadResolver.WorkingIn(agentKey, workspace);
+        return turn with { Message = turn.Message with { WorkspaceOf = workspace } };
     }
 
     // Sugary turned off withholds its server (and the estimator's rules) from every agent, so its turns are

@@ -134,7 +134,7 @@ public sealed class ComposerDictationTests
         await using var client = await StartAsync();
 
         client.Dispatcher.Dispatch(new DictationTranscribed("lo dictado"));
-        client.Dispatcher.Dispatch(new OfferComposerText("lo ofrecido"));
+        client.Dispatcher.Dispatch(new OfferComposerText("topic-1", "lo ofrecido"));
 
         client.Composer.State.Dictation.Transcript!.Text.ShouldBe("lo dictado");
         client.Composer.State.Handed.ShouldNotBeNull().Placement.ShouldBe(TextPlacement.After);
@@ -144,6 +144,65 @@ public sealed class ComposerDictationTests
         client.Composer.State.Dictation.Transcript!.Text.ShouldBe("lo dictado");
         client.Composer.State.Handed.ShouldNotBeNull().Text.ShouldBe("lo devuelto");
         client.Composer.State.Handed.Placement.ShouldBe(TextPlacement.Before);
+    }
+
+    // Once in the box they are the person's to change: a composer drawn anew must not put them in again.
+    [Fact]
+    public async Task WordsTakenByTheComposer_AreHandedToNobodyAgain()
+    {
+        await using var client = await StartAsync();
+        client.Dispatcher.Dispatch(new DictationTranscribed("lo dictado"));
+        client.Dispatcher.Dispatch(new OfferComposerText("topic-1", "lo ofrecido"));
+        var later = client.Composer.State.Handed!.Stamp + 1;
+
+        client.Dispatcher.Dispatch(new ComposerTookWords(later));
+        client.Composer.State.Handed.ShouldNotBeNull();
+
+        client.Dispatcher.Dispatch(new ComposerTookWords(client.Composer.State.Handed.Stamp));
+        client.Dispatcher.Dispatch(new ComposerTookWords(client.Composer.State.Dictation.Transcript!.Stamp));
+
+        client.Composer.State.Handed.ShouldBeNull();
+        client.Composer.State.Dictation.Transcript.ShouldBeNull();
+    }
+
+    // The microphone is one, and a side chat's composer has it too: whatever comes of a press is that composer's.
+    [Fact]
+    public async Task PressedInASideChatsComposer_TheDictationIsThatOnes()
+    {
+        await using var client = await StartAsync();
+        var dictation = client.Service<DictationEffect>();
+
+        dictation.Pressed("side-1");
+        dictation.Started();
+        (client.Composer.State.Dictation.SideChatId, client.Composer.State.Dictation.Status)
+            .ShouldBe(("side-1", DictationStatus.Recording));
+        client.Composer.State.Dictation.In(null).Status.ShouldBe(DictationStatus.Idle);
+        client.Composer.State.Dictation.In("side-1").Status.ShouldBe(DictationStatus.Recording);
+
+        dictation.Transcribed("de lado");
+        client.Composer.State.Dictation.In(null).Transcript.ShouldBeNull();
+        client.Composer.State.Dictation.In("side-1").Transcript!.Text.ShouldBe("de lado");
+
+        dictation.Pressed(null);
+        client.Composer.State.Dictation.SideChatId.ShouldBeNull();
+    }
+
+    // Words said for a side chat that is off the screen have no composer to land in.
+    [Theory]
+    [InlineData("side-1", 1)]
+    [InlineData(null, 0)]
+    public async Task TheSideChatClosed_DiscardsTheDictationThatWasItsOwn(string? pressedIn, int discarded)
+    {
+        await using var client = await StartAsync();
+        client.Dispatcher.Dispatch(new AddTopic(StoredTopic.FromMetadata(TestChat.SideChat("side-1", "topic-1"))));
+        client.Dispatcher.Dispatch(new OpenSideChat("topic-1", "side-1"));
+        var dictation = client.Service<DictationEffect>();
+        dictation.Pressed(pressedIn);
+        dictation.Started();
+
+        client.Dispatcher.Dispatch(new CloseSideChat("topic-1"));
+
+        client.Dictation.Discards.ShouldBe(discarded);
     }
 
     // The browser mints the ticket and posts the audio; the ticket is minted here because only
@@ -205,7 +264,7 @@ public sealed class ComposerDictationTests
     {
         await using var client = await StartAsync();
 
-        await client.Service<DictationEffect>().RegisterAsync(default);
+        await client.Service<DictationEffect>().RegisterAsync(default, null);
 
         client.Dictation.Limits.ShouldNotBeNull();
         client.Dictation.Limits!.MaxMs.ShouldBe(120_000);
@@ -219,7 +278,7 @@ public sealed class ComposerDictationTests
     public async Task LimitsThatArriveAfterTheMicrophoneWasRegistered_StillReachTheBrowser()
     {
         await using var client = await StartAsync();
-        await client.Service<DictationEffect>().RegisterAsync(default);
+        await client.Service<DictationEffect>().RegisterAsync(default, null);
 
         client.Dispatcher.Dispatch(new AttachmentLimitsLoaded(
             new AttachmentLimits(1024, 1, [], MaxDictationMs: 4_000, MinDictationMs: 250)));

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Domain.Contracts;
 using Domain.Conversations;
 using Domain.DTOs.Channel;
+using Domain.DTOs.WebChat;
 using Microsoft.Extensions.AI;
 
 namespace Domain.Agents;
@@ -18,8 +19,8 @@ public sealed class ChatThreadResolver(IThreadStateStore? threadStateStore = nul
 
     public IEnumerable<AgentKey> AgentKeys => _contexts.Keys;
 
-    // The workspace a group's fire works in where it is not its own conversation's: the one its
-    // schedule or watch was written in (ConversationContext.WorkspaceOf).
+    // The workspace a group works in where it is not its own conversation's: the one a fire's schedule or
+    // watch was written in, or the main chat's of a side chat (ConversationContext.WorkspaceOf).
     private readonly ConcurrentDictionary<AgentKey, ConversationRef> _workingIn = [];
 
     // A context under the key has finished ending: its group is done and nothing of it still runs.
@@ -35,20 +36,12 @@ public sealed class ChatThreadResolver(IThreadStateStore? threadStateStore = nul
         _contexts.Keys.Concat(_ending.Keys).Any(live => live.ConversationId == conversation.ConversationId)
         || _workingIn.Values.Contains(conversation);
 
-    // The household a conversation's topic records, where the agent keeps one over it (an id shaped as a
-    // topic's, ConversationIdentity): a conversation is that household's, and no other household's
-    // server may join it or have its history read. None for a conversation no topic holds.
-    public async Task<string?> HouseholdOfAsync(AgentKey key, CancellationToken ct)
-    {
-        if (threadStateStore is null || ConversationIdentity.Parse(key.ConversationId) is not { } id)
-        {
-            return null;
-        }
-
-        var topic = await threadStateStore.GetTopicByChatIdAndThreadIdAsync(
-            key.AgentId ?? "default", id.ChatId, id.ThreadId, ct);
-        return topic?.TenantId;
-    }
+    // The topic kept over a conversation, where its id is shaped as one's (ConversationIdentity). It says whose
+    // the conversation is: no other household's server may join it or have its history read.
+    public Task<TopicMetadata?> TopicOfAsync(AgentKey key, CancellationToken ct) =>
+        threadStateStore is not null && ConversationIdentity.Parse(key.ConversationId) is { } id
+            ? threadStateStore.GetTopicByChatIdAndThreadIdAsync(key.AgentId ?? "default", id.ChatId, id.ThreadId, ct)
+            : Task.FromResult<TopicMetadata?>(null);
 
     public ChatThreadContext Resolve(AgentKey key)
     {

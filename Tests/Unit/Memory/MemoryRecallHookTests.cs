@@ -518,12 +518,17 @@ public class MemoryRecallHookTests
         var currentMessage = new ChatMessage(ChatRole.User, "and surf?");
         var session = CreateSessionWithStateKey("state-window");
 
+        // In a side chat, the host's heading over its main chat's news takes none of the person's places.
+        var heading = new ChatMessage(ChatRole.User, []);
+        heading.MarkMainChatsNews();
+
         var persisted = new ChatMessage[]
         {
             new(ChatRole.User, "beaches near Lisbon?"),
             new(ChatRole.Assistant, "Cascais, Guincho..."),
             new(ChatRole.User, "which has the best surf?"),
             new(ChatRole.Assistant, "Guincho is famous..."),
+            heading,
             new(ChatRole.User, "and for beginners?")
         };
         _threadStateStore.Setup(s => s.GetMessageCountAsync("state-window")).ReturnsAsync((long)persisted.Length);

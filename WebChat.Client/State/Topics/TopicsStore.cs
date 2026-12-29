@@ -43,7 +43,20 @@ public record SearchTopics(string Query) : IAction;
 public record RefreshTopicList : IAction;
 
 // Begun: the topic just made of the new conversation on screen, by its first words or a file.
-public record SelectTopic(string? TopicId, bool Begun = false) : IAction;
+// SideChatId: the side chat to open with it, once the hub has said what side chats it has.
+public record SelectTopic(string? TopicId, bool Begun = false, string? SideChatId = null) : IAction;
+
+// The command: open a side chat beside a conversation. words: what it is asked at once. quote: what waits unsent in its
+// composer. typed: what stood in the main chat's composer, whose files go along; it is put back there if none was opened.
+public record StartSideChat(string TopicId, string? Words = null, string? Quote = null, string? Typed = null) : IAction;
+
+// All the side chats a conversation has.
+public record SideChatsLoaded(string TopicId, IReadOnlyList<StoredTopic> SideChats) : IAction;
+
+// By the main chat's id.
+public record OpenSideChat(string TopicId, string SideChatId) : IAction;
+
+public record CloseSideChat(string TopicId) : IAction;
 
 public record AddTopic(StoredTopic Topic) : IAction;
 
@@ -175,17 +188,34 @@ public sealed class TopicsStore : IDisposable
             IsLoading = true
         },
 
+        // A side chat is kept under its main chat, whatever the list being read.
+        AddTopic { Topic.SideOf: { } beside } a => WithSideChat(state, beside.TopicId, a.Topic),
+
+        UpdateTopic { Topic.SideOf: { } beside } a =>
+            WithSideChat(state, beside.TopicId, KeepingAStandInName(state, a.Topic)),
+
+        SideChatsLoaded a => state with
+        {
+            SideChats = state.SideChats.With(
+                a.TopicId, LastWrittenFirst(a.SideChats.Select(side => KeepingAStandInName(state, side))))
+        },
+
+        OpenSideChat a => state with { OpenedBeside = state.OpenedBeside.With(a.TopicId, a.SideChatId) },
+
+        CloseSideChat a when state.OpenedBeside.ContainsKey(a.TopicId) =>
+            state with { OpenedBeside = state.OpenedBeside.Without(a.TopicId) },
+
         AddTopic a => state with
         {
             Paging = state.Lists(a.Topic) ? state.Paging.Insert(a.Topic) : state.Paging
         },
 
-        // A row's mark that its name is still the file's is the client's alone, so news of the topic
+        // A row's mark that its name is still a stand-in is the client's alone, so news of the topic
         // under the same name keeps it: the hub telling every page a topic was read replaced the row
         // and left a conversation started by a file named after the file for good.
         // A row the list no longer shows is let go, and nothing else: the person still sees the
         // topic, so one open on screen stays open, as it was last told.
-        UpdateTopic a => Updated(state, KeepingNameFromFile(state, a.Topic)),
+        UpdateTopic a => Updated(state, KeepingAStandInName(state, a.Topic)),
 
         SignedIn a => state with { Viewer = a.Person.Viewer },
 
@@ -194,6 +224,12 @@ public sealed class TopicsStore : IDisposable
 
         TopicRemoved a => state with
         {
+            SideChats = state.SideChats
+                .Where(held => held.Key != a.TopicId)
+                .ToDictionary(held => held.Key, held => (IReadOnlyList<StoredTopic>)[.. held.Value.Where(t => t.TopicId != a.TopicId)]),
+            OpenedBeside = state.OpenedBeside
+                .Where(opened => opened.Key != a.TopicId && opened.Value != a.TopicId)
+                .ToDictionary(),
             Paging = state.Paging.Remove(a.TopicId),
             Removals = state.Removals.With(a.TopicId),
             SelectedTopicId = state.SelectedTopicId == a.TopicId ? null : state.SelectedTopicId,
@@ -262,6 +298,16 @@ public sealed class TopicsStore : IDisposable
         _ => state
     };
 
+    private static TopicsState WithSideChat(TopicsState state, string mainTopicId, StoredTopic side) => state with
+    {
+        SideChats = state.SideChats.With(
+            mainTopicId,
+            LastWrittenFirst([side, .. state.SideChatsOf(mainTopicId).Where(t => t.TopicId != side.TopicId)]))
+    };
+
+    private static IReadOnlyList<StoredTopic> LastWrittenFirst(IEnumerable<StoredTopic> topics) =>
+        [.. topics.OrderByDescending(t => t.LastWriteAt)];
+
     private static TopicsState InAnotherSpace(TopicsState state, string slug) =>
         state.SelectedTopic is { } open && open.SpaceSlug != slug
             ? state with { SelectionRestored = false, SelectedTopicId = null, SelectedTopic = null }
@@ -282,17 +328,17 @@ public sealed class TopicsStore : IDisposable
         };
     }
 
-    private static StoredTopic KeepingNameFromFile(TopicsState state, StoredTopic topic)
+    private static StoredTopic KeepingAStandInName(TopicsState state, StoredTopic topic)
     {
-        if (topic.NameFromFile
-            || state.Find(topic.TopicId) is not { NameFromFile: true } held
+        if (topic.NameIsAStandIn
+            || state.Find(topic.TopicId) is not { NameIsAStandIn: true } held
             || held.Name != topic.Name)
         {
             return topic;
         }
 
         var kept = StoredTopic.FromMetadata(topic.ToMetadata());
-        kept.NameFromFile = true;
+        kept.NameIsAStandIn = true;
         return kept;
     }
 }

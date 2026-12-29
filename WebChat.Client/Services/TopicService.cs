@@ -90,6 +90,15 @@ public sealed class TopicService(IChatLiveConnection liveConnection) : ITopicSer
     public Task<HubResult<ForkedTopic>> ForkAsync(string agentId, string topicId, long chatId, string entryId) =>
         liveConnection.InvokeAsync<ForkedTopic>("Fork", agentId, topicId, chatId, entryId);
 
+    public Task<HubResult<StartedSideChat>> StartSideChatAsync(
+        string agentId, string topicId, long chatId, string sideTopicId, string name,
+        IReadOnlyList<AttachmentReference> files) =>
+        liveConnection.InvokeAsync<StartedSideChat>(
+            "StartSideChat", agentId, topicId, chatId, sideTopicId, name, files);
+
+    public Task<HubResult<TopicPage>> GetSideChatsAsync(string agentId, string topicId, long chatId) =>
+        liveConnection.InvokeAsync<TopicPage>("GetSideChats", agentId, topicId, chatId);
+
     public Task<HubResult<Nothing>> SwitchVersionAsync(
         string agentId, string topicId, long chatId, string slot, int index, string? lastSeen) =>
         liveConnection.InvokeAsync("SwitchVersion", agentId, topicId, chatId, slot, index, lastSeen);

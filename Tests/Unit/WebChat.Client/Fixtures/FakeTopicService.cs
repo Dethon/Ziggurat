@@ -82,6 +82,13 @@ public sealed class FakeTopicService(CallRecorder? recorder = null) : ITopicServ
 
     public List<(string AgentId, string TopicId, long ChatId, string EntryId)> Forked { get; } = [];
 
+    public Task<HubResult<StartedSideChat>> StartSideChatAsync(
+        string agentId, string topicId, long chatId, string sideTopicId, string name,
+        IReadOnlyList<AttachmentReference> files) => Task.FromResult(HubResult<StartedSideChat>.NotLive);
+
+    public Task<HubResult<TopicPage>> GetSideChatsAsync(string agentId, string topicId, long chatId) =>
+        Task.FromResult(HubResult<TopicPage>.NotLive);
+
     public Task<HubResult<ForkedTopic>> ForkAsync(string agentId, string topicId, long chatId, string entryId)
     {
         Forked.Add((agentId, topicId, chatId, entryId));

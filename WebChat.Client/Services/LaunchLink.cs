@@ -32,7 +32,7 @@ public sealed class LaunchLink(NavigationManager navigation) : ILaunchLink
 
         return query.GetValueOrDefault("agent") is { Length: > 0 } agent
                && query.GetValueOrDefault("topic") is { Length: > 0 } topic
-            ? new LaunchTopic(agent, topic)
+            ? new LaunchTopic(agent, topic, query.GetValueOrDefault("side") is { Length: > 0 } side ? side : null)
             : null;
     }
 }

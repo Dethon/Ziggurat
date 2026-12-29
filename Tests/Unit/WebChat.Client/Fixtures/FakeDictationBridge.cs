@@ -16,7 +16,8 @@ public sealed class FakeDictationBridge : IDictationBridge
     public int Discards { get; private set; }
 
     public Task RegisterAsync(
-        ElementReference microphone, DotNetObjectReference<DictationEffect> callbacks, DictationLimits limits)
+        ElementReference microphone, string? sideChatId, DotNetObjectReference<DictationEffect> callbacks,
+        DictationLimits limits)
     {
         Registered = true;
         Limits = limits;

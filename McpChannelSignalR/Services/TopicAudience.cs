@@ -47,10 +47,15 @@ internal static class TopicAudience
         null => []
     };
 
+    // An installed page puts whatever topic it is told of in its list, so a side chat's own news goes under a name such
+    // a page does not know. What is told of any conversation (a reply starting, an approval) keeps its name.
+    private static string MethodFor(TopicMetadata? topic, string methodName) =>
+        topic is { SideOf: not null } && methodName == "OnTopicChanged" ? "OnSideChatChanged" : methodName;
+
     // A topic the store does not hold — gone already, or never saved — names no household whose space
     // could hear of it; the hub tells its own caller's household of a delete like that itself.
     public static Task SendToTopicAsync(
         this IHubNotificationSender sender, TopicMetadata? topic, string spaceSlug, string methodName,
         object notification) =>
-        Task.WhenAll(Of(topic, spaceSlug).Select(group => sender.SendToGroupAsync(group, methodName, notification)));
+        Task.WhenAll(Of(topic, spaceSlug).Select(group => sender.SendToGroupAsync(group, MethodFor(topic, methodName), notification)));
 }

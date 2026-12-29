@@ -71,11 +71,14 @@ public class StoredTopic
     // The model and effort picked for this conversation (TopicMetadata.ConfigPatch); null is the agent's own.
     public AgentConfigPatch? ConfigPatch { get; set; }
 
-    // True while the name is the stand-in a conversation started by a file was given: the file's
-    // own name, because at that moment nothing had been typed. The first message with text takes
-    // the name over. Not part of the metadata, so it never survives a reload — by then the
+    // True while the name is a stand-in, given before anything had been typed: the file's own for a
+    // conversation started by one, a side chat's for one opened with nothing to ask. The first message
+    // with text takes the name over. Not part of the metadata, so it never survives a reload — by then the
     // conversation has its real name and messages of its own.
-    public bool NameFromFile { get; set; }
+    public bool NameIsAStandIn { get; set; }
+
+    // The conversation this one was opened beside, for a side chat: it is kept under it and listed nowhere else.
+    public SideChatOf? SideOf { get; set; }
 
     // A copy carrying a new read position, so the row clears its badge without waiting on the
     // round trip that makes it true on the server.
@@ -111,7 +114,8 @@ public class StoredTopic
             Mirrored = metadata.Mirrored,
             ArchivedByHand = metadata.ArchivedByHand,
             ConfigPatch = metadata.ConfigPatch,
-            Rank = metadata.Rank
+            Rank = metadata.Rank,
+            SideOf = metadata.SideOf
         };
     }
 
@@ -136,6 +140,7 @@ public class StoredTopic
             Mirrored: Mirrored,
             ArchivedByHand: ArchivedByHand,
             ConfigPatch: ConfigPatch,
-            Rank: Rank);
+            Rank: Rank,
+            SideOf: SideOf);
     }
 }

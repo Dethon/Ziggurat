@@ -18,6 +18,14 @@ public sealed class LaunchLinkTests
         link.Topic.ShouldBe(new LaunchTopic("jonas", "t+1"));
     }
 
+    [Fact]
+    public void AnAddressNamingASideChat_IsReadWithTheConversationItIsBeside()
+    {
+        var link = new LaunchLink(new FakeNavigationManager("http://localhost/kitchen?agent=jonas&topic=t1&side=s%2B1"));
+
+        link.Topic.ShouldBe(new LaunchTopic("jonas", "t1", "s+1"));
+    }
+
     [Theory]
     [InlineData("http://localhost/")]
     [InlineData("http://localhost/kitchen?topic=t1")]

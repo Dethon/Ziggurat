@@ -43,6 +43,11 @@ public interface IThreadStateStore
     // workers did, and its agent can continue a run the copied line names.
     Task CopyRunsAsync(AgentKey from, AgentKey to);
 
+    // Begins a side chat's conversation with everything the main chat's holds (SideChatLine): its line, its workers'
+    // runs and the summary it is read through. Nothing of it is a write to the side chat's topic, and a side chat
+    // already begun is left as it is.
+    Task BeginAsideAsync(AgentKey main, AgentKey side);
+
     // The line with the versions put aside beside it (HistoryRewrite).
     Task<ConversationHistory> GetConversationAsync(string key);
 
@@ -103,6 +108,10 @@ public interface IThreadStateStore
     // of it since the caller read it. One that is there is changed a field at a time, by the four below.
     Task SaveTopicAsync(TopicMetadata topic);
     Task DeleteTopicAsync(string tenantId, string agentId, long chatId, string topicId);
+
+    // The side chats opened beside a topic (TopicMetadata.SideOf), whoever's they are, in the order they were opened.
+    // No list, archive or search holds one. Deleting the topic leaves them: whoever deletes it deletes them too.
+    Task<IReadOnlyList<TopicMetadata>> GetSideChatsAsync(string tenantId, string agentId, string topicId);
 
     // Its name, and whether its household's people see it. No writes to the conversation either: a rename must not
     // push the purge horizon back, or search returns a topic whose transcript expired months before its record.

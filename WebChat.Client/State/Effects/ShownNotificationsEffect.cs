@@ -33,20 +33,19 @@ public sealed class ShownNotificationsEffect : IDisposable
         _registrations = new CompositeDisposable(
             dispatcher.RegisterHandler<SelectTopic>(action =>
             {
-                if (action.TopicId is { } opened)
+                if (action.TopicId is not null)
                 {
-                    shown.CloseForAsync(opened).LogFaults(logger, nameof(SelectTopic));
+                    closeForWhatIsOnScreen(nameof(SelectTopic));
                 }
             }),
-            dispatcher.RegisterHandler<PageVisible>(_ =>
-            {
-                if (topicsStore.State.SelectedTopicId is { } onScreen)
-                {
-                    shown.CloseForAsync(onScreen).LogFaults(logger, nameof(PageVisible));
-                }
-            }),
+            dispatcher.RegisterHandler<OpenSideChat>(action =>
+                shown.CloseForAsync(action.SideChatId).LogFaults(logger, nameof(OpenSideChat))),
+            dispatcher.RegisterHandler<PageVisible>(_ => closeForWhatIsOnScreen(nameof(PageVisible))),
             dispatcher.RegisterHandler<TopicsLoaded>(action => HandedOver(action.Topics)),
             dispatcher.RegisterHandler<UpdateTopic>(action => HandedOver([action.Topic])));
+
+        void closeForWhatIsOnScreen(string moment) =>
+            topicsStore.State.OnScreen.ToList().ForEach(topic => shown.CloseForAsync(topic).LogFaults(logger, moment));
     }
 
     // The top of a list read again comes a row at a time: the rows of one turn are asked about together.

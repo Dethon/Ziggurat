@@ -52,6 +52,7 @@ public sealed class TopicSelectionEffect : IDisposable
         _pageVisibility = pageVisibility;
         _logger = logger;
 
+        // A side chat is opened as a conversation is, by itself or with the one it is beside.
         // A conversation is read by a page that is looked at. One on screen that nobody was looking at is
         // read as the page is seen again, and one a phone woke on, which opens nothing, as its connection
         // comes back: the hub was told nothing while the page was away.
@@ -60,21 +61,25 @@ public sealed class TopicSelectionEffect : IDisposable
             {
                 if (action.TopicId is not null)
                 {
-                    HandleSelectTopicAsync(action.TopicId).LogFaults(_logger, nameof(SelectTopic));
+                    _topicsStore.State.OnScreen.ToList().ForEach(
+                        topic => HandleSelectTopicAsync(topic).LogFaults(_logger, nameof(SelectTopic)));
                 }
             }),
-            dispatcher.RegisterHandler<PageVisible>(_ => ReadTheConversationOnScreen(nameof(PageVisible))),
+            dispatcher.RegisterHandler<OpenSideChat>(action =>
+            {
+                if (_topicsStore.State.IsOnScreen(action.SideChatId))
+                {
+                    HandleSelectTopicAsync(action.SideChatId).LogFaults(_logger, nameof(OpenSideChat));
+                }
+            }),
+            dispatcher.RegisterHandler<PageVisible>(_ => ReadWhatIsOnScreen(nameof(PageVisible))),
             connectionStore.BecameLiveAgain.Subscribe(
-                _ => ReadTheConversationOnScreen(nameof(ConnectionStore.BecameLiveAgain))));
+                _ => ReadWhatIsOnScreen(nameof(ConnectionStore.BecameLiveAgain))));
     }
 
-    private void ReadTheConversationOnScreen(string because)
-    {
-        if (_topicsStore.State.SelectedTopicId is { } onScreen && _topicsStore.State.Find(onScreen) is { } topic)
-        {
-            MarkTopicAsReadAsync(topic).LogFaults(_logger, because);
-        }
-    }
+    private void ReadWhatIsOnScreen(string because) =>
+        _topicsStore.State.OnScreen.Select(_topicsStore.State.Find).OfType<StoredTopic>().ToList().ForEach(
+            topic => MarkTopicAsReadAsync(topic).LogFaults(_logger, because));
 
     public async Task HandleSelectTopicAsync(string topicId)
     {

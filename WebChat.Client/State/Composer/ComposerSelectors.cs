@@ -69,7 +69,8 @@ public static class ComposerSelectors
     public static string Place(string? existing, HandedWords words) => words.Placement switch
     {
         TextPlacement.Before when !string.IsNullOrWhiteSpace(existing) => $"{words.Text}{ReturnedSeparator}{existing}",
-        TextPlacement.Before => words.Text,
+        TextPlacement.Below when !string.IsNullOrWhiteSpace(existing) => $"{existing.TrimEnd()}{ReturnedSeparator}{words.Text}",
+        TextPlacement.Before or TextPlacement.Below => words.Text,
         _ => Append(existing, words.Text)
     };
 }

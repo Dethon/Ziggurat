@@ -26,6 +26,7 @@ Launcher, daemon and action helper: `sandbox-runtime/CLAUDE.md`; commit and cach
 - **Every call names its conversation, as a required value at each step**; one naming none is refused, never served from a shared place.
 - **A conversation's workspace is its own; the home is everybody's.** Commands get it bind-mounted or do not run; file tools run in the server, which can enter every workspace, so `SandboxFileSystem`'s view rewrites the name and refuses a path that physically lands in another's. **An operation the disk root gains must be taken by the view.**
 - **A fire works where its schedule or watch was written** (user's decision, 2026-12-05), and **only the agent's signature says where** (`Delegation.Workspace`): a watch's metadata is editable in the home. It shares its writer's workspace, never its `/tmp`.
+- **A side chat works in its main chat's workspace** (user's decision, 2026-12-29): files and commands go by `ConversationContext.Workspace`, never the conversation's own id.
 - **What is kept of a conversation goes when the agent says it is gone** (`KeptConversationSweep`), never by the sandbox's own judgment. **Whatever cannot be asked keeps everything.**
 - `/var/tmp`, `/dev/shm` and the network are still every conversation's.
 

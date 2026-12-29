@@ -1,12 +1,14 @@
+using Domain.DTOs.Channel;
 using Domain.Extensions;
 using Domain.Memory;
+using Domain.Prompts;
 using Microsoft.Extensions.AI;
 
 namespace Domain.Agents;
 
 // Everything prepended to a user turn on its way to the model that the user did not type: who
 // sent it, from where, through which satellite, the local time, the alert they just dismissed,
-// and the recall block. All of it lives here rather than in whichever client sends the turn —
+// what a side chat is told of the main chat, and the recall block. All of it lives here rather than in whichever client sends the turn —
 // see docs/adr/0009-user-turn-decoration-lives-in-one-domain-function.md.
 //
 // A client decides when a turn is decorated and never what the decoration says. It has to be a
@@ -24,8 +26,8 @@ public static class TurnDecoration
             return decorated;
         }
 
-        // Prepended in reverse of how the model reads them: the recall block comes out first,
-        // then the sender and timestamp prefix, then what the user typed.
+        // Prepended in reverse of how the model reads them: a side chat's note comes out first, then the
+        // recall block, then the sender and timestamp prefix, then what the user typed.
         var prefix = BuildPrefix(decorated, localTimeZone);
         if (prefix is not null)
         {
@@ -39,8 +41,20 @@ public static class TurnDecoration
                 .ToList();
         }
 
+        if (decorated.IsMainChatsNews())
+        {
+            decorated.Contents = [new TextContent(SideChatPrompt.News)];
+        }
+
+        if (decorated.GetSideChat() is { } sideChat)
+        {
+            decorated.Contents = decorated.Contents.Prepend(new TextContent(SideChatBlock(sideChat))).ToList();
+        }
+
         return decorated;
     }
+
+    public static string SideChatBlock(SideChatNote note) => $"{SideChatPrompt.Note(note)}\n";
 
     private static string? BuildPrefix(ChatMessage message, TimeZoneInfo localTimeZone)
     {

@@ -12,6 +12,9 @@
 
 window.dictation = {
     _ref: null,
+    // Each composer's microphone button, with the side chat it is for, or null for the main chat's. One of them
+    // records at a time: _mic is the one pressed last.
+    _mics: new Map(),
     _mic: null,
     // The cap and the floor are always .NET's: register hands them over before any listener
     // exists (falling back to AttachmentLimits' named defaults there), so no number is compiled
@@ -43,12 +46,13 @@ window.dictation = {
         if (limits) this._limits = limits;
     },
 
-    register: function (mic, ref, limits) {
-        if (this._mic === mic && this._ref) {
+    register: function (mic, sideChatId, ref, limits) {
+        if (this._mics.has(mic)) {
             this._limits = limits || this._limits;
             return;
         }
-        this._mic = mic;
+        for (const gone of [...this._mics.keys()].filter(m => !m.isConnected)) this._mics.delete(gone);
+        this._mics.set(mic, sideChatId ?? null);
         this._ref = ref;
         this._limits = limits || this._limits;
         this._note('registered', this._tracing ? 'tracing' : '');
@@ -75,11 +79,12 @@ window.dictation = {
 
     dispose: function () {
         this._discard();
-        if (this._mic) {
-            this._mic.removeEventListener('pointerdown', this._onDown);
-            this._mic.removeEventListener('keydown', this._onKeyDown);
-            this._mic.removeEventListener('click', this._onClick);
+        for (const mic of this._mics.keys()) {
+            mic.removeEventListener('pointerdown', this._onDown);
+            mic.removeEventListener('keydown', this._onKeyDown);
+            mic.removeEventListener('click', this._onClick);
         }
+        this._mics.clear();
         document.removeEventListener('keydown', this._onEscape);
         document.removeEventListener('visibilitychange', this._onVisibility);
         this._mic = null;
@@ -102,6 +107,7 @@ window.dictation = {
         d._lastPointerAt = performance.now();
         if (d._unavailable || d._run) return;
         if (e.button !== undefined && e.button !== 0) return;
+        d._mic = e.currentTarget;
         d._mic.setPointerCapture && d._mic.setPointerCapture(e.pointerId);
         d._start(false, { x: e.clientX, y: e.clientY, pointerId: e.pointerId, at: e.timeStamp });
         document.addEventListener('pointermove', d._onMove, { passive: false });
@@ -172,6 +178,7 @@ window.dictation = {
         if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
         e.preventDefault();
         if (d._unavailable || d._run) return;
+        d._mic = e.currentTarget;
         d._start(true, null);
     },
 
@@ -183,6 +190,7 @@ window.dictation = {
         if (e.detail !== 0) return;
         if (performance.now() - d._lastPointerAt < 700) return;
         if (d._unavailable || d._run) return;
+        d._mic = e.currentTarget;
         d._start(true, null);
     },
 
@@ -220,6 +228,7 @@ window.dictation = {
             meterAt: 0
         };
         this._run = run;
+        this._invoke('Pressed', this._mics.get(this._mic) ?? null);
         this._note('press', latched ? 'latched' : 'held');
         this._keepAwake(run);
         // Minted while the microphone opens rather than after it: the two round trips overlap, and

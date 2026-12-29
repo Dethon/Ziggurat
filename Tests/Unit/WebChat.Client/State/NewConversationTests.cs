@@ -49,7 +49,7 @@ public sealed class NewConversationTests
         var started = await client.Service<NewConversation>().StartWithWordsAsync(words, client.Service<OpenConversation>().Shown);
 
         var topic = started.ShouldBeOfType<ConversationStart.Started>().Topic;
-        (topic.Name, topic.NameFromFile).ShouldBe((name, false));
+        (topic.Name, topic.NameIsAStandIn).ShouldBe((name, false));
     }
 
     // Marked as the file's, so the first words typed take the name over.
@@ -61,7 +61,7 @@ public sealed class NewConversationTests
         var started = await client.Service<NewConversation>().StartWithFileAsync("notes.txt", client.Service<OpenConversation>().Shown);
 
         var topic = started.ShouldBeOfType<ConversationStart.Started>().Topic;
-        (topic.Name, topic.NameFromFile).ShouldBe(("notes.txt", true));
+        (topic.Name, topic.NameIsAStandIn).ShouldBe(("notes.txt", true));
     }
 
     // Started while the list shows another person's, it is the starter's own: the list moves to theirs, once

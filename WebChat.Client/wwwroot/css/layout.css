@@ -95,6 +95,7 @@
 .header-conversation-time {
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.65rem;
+    white-space: nowrap;
     color: var(--text-muted);
 }
 
@@ -110,6 +111,7 @@
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
+    font-family: inherit;
     font-size: 0.65rem;
     color: var(--text-muted);
     background: none;

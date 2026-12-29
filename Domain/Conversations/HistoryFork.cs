@@ -8,7 +8,8 @@ public sealed record Fork(IReadOnlyList<ChatMessage> Messages, string? ComposerT
 
 // A fork from a reply copies the line through the end of that reply's turn; from a person's message,
 // up to just before it, its words handed back to be sent again differently. The copy is a conversation
-// of its own, so every message of it is named afresh; no version is copied.
+// of its own, so every message of it is named afresh, and one forked from a side chat holds the main chat's
+// messages as its own; no version is copied.
 public static class HistoryFork
 {
     public static Fork? Of(IReadOnlyList<ChatMessage> messages, string entryId)
@@ -31,6 +32,7 @@ public static class HistoryFork
         [.. messages.Select(m =>
         {
             var copy = m.Copied();
+            copy.UnmarkInherited();
             copy.SetEntryId(Guid.NewGuid().ToString("N"));
             return copy;
         })];

@@ -74,7 +74,7 @@ internal static class ChatHistoryProjection
                 continue;
             }
 
-            calling.AddRange(message.Contents.OfType<FunctionCallContent>().Select(c => BareToolName(c.Name)));
+            calling.AddRange(message.Contents.OfType<FunctionCallContent>().Select(c => ToolSteps.BareName(c.Name)));
             callingId = message.Contents.OfType<FunctionCallContent>().Any() ? message.MessageId : callingId;
             if (!saysSomething(message) && !standsForAWordlessReply(message))
             {
@@ -218,10 +218,6 @@ internal static class ChatHistoryProjection
 
         return continued;
     }
-
-    // mcp__timers__timer_set is timer_set to a person.
-    private static string BareToolName(string name) =>
-        name.LastIndexOf("__", StringComparison.Ordinal) is var at and >= 0 ? name[(at + 2)..] : name;
 
     // On the first bubble after the slot; one inside a reply on that reply's own, beside the slot the reply itself is a
     // version at (VersionsWithin). A slot ending the line (a reroll stopped or failed) draws a NoReply line; one inside

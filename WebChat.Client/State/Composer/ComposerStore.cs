@@ -33,7 +33,10 @@ public record RemoveAttachment(string TopicId, string LocalId) : IAction;
 public record ClearAttachments(string TopicId, IReadOnlyList<string> LocalIds) : IAction;
 
 // What the browser reports as a dictation runs. It owns the microphone, the encoder, the gesture
-// thresholds and the upload, and calls in only at decisions.
+// thresholds and the upload, and calls in only at decisions. Pressed says first which composer it is in: a side
+// chat's, or with none the main chat's.
+public record DictationPressed(string? SideChatId) : IAction;
+
 public record DictationStarted : IAction;
 
 public record DictationLatched : IAction;
@@ -43,9 +46,13 @@ public record DictationEnded : IAction;
 
 public record DictationTranscribed(string Text) : IAction;
 
-// Words handed to the composer from elsewhere — a fork's, from the message it was forked from — which
-// land in the box as a transcript does, for the person to send.
-public record OfferComposerText(string Text) : IAction;
+// Words handed to a conversation's composer from elsewhere — a fork's, from the message it was forked from; what was
+// selected in the main chat, for a side chat — which land in the box as a transcript does, for the person to send.
+public record OfferComposerText(string TopicId, string Text, TextPlacement Placement = TextPlacement.After) : IAction;
+
+// A composer put the handed words, or the transcript, under this stamp in its box: they are the person's from there
+// on, and no composer drawn later puts them in again.
+public record ComposerTookWords(long Stamp) : IAction;
 
 // Words that went nowhere, a send's or a queued message's, for the composer of the conversation they were written in:
 // they wait for it to be on screen (ReturnedMessagesEffect), since the one box is whichever conversation's is open.
@@ -76,9 +83,9 @@ public record StopDictation : IAction;
 public record DiscardDictation : IAction;
 
 // A send made while not live, waiting for the connection, and its wait over either way.
-public record SendHeld(string Message) : IAction;
+public record SendHeld(string TopicId, string Message) : IAction;
 
-public record SendHoldEnded : IAction;
+public record SendHoldEnded(string TopicId) : IAction;
 
 public sealed class ComposerStore : IDisposable
 {
@@ -102,9 +109,11 @@ public sealed class ComposerStore : IDisposable
 
         SpeechAvailabilityLoaded a => state with { Speech = a.Has },
 
-        SendHeld a => state with { HeldSend = a.Message },
+        SendHeld a => state with { HeldSends = state.HeldSends.With(a.TopicId, a.Message) },
 
-        SendHoldEnded => state with { HeldSend = null },
+        SendHoldEnded a => state with { HeldSends = state.HeldSends.Without(a.TopicId) },
+
+        DictationPressed a => state with { Dictation = state.Dictation with { SideChatId = a.SideChatId } },
 
         // A new dictation clears whatever the last one left on screen: a refusal about a recording
         // that no longer exists is noise the moment a new one starts.
@@ -126,7 +135,17 @@ public sealed class ComposerStore : IDisposable
             }
         },
 
-        OfferComposerText a => state with { Handed = new HandedWords(a.Text, Stamp(), TextPlacement.After) },
+        OfferComposerText a => state with
+        {
+            Handed = new HandedWords(a.TopicId, a.Text, Stamp(), a.Placement)
+        },
+
+        ComposerTookWords a when state.Handed?.Stamp == a.Stamp => state with { Handed = null },
+
+        ComposerTookWords a when state.Dictation.Transcript?.Stamp == a.Stamp => state with
+        {
+            Dictation = state.Dictation with { Transcript = null }
+        },
 
         ReturnToComposer a => Returned(state, a),
 
@@ -219,7 +238,7 @@ public sealed class ComposerStore : IDisposable
         return state with
         {
             AttachmentsByTopic = state.AttachmentsByTopic.With(returned.TopicId, files),
-            Handed = text.Length == 0 ? state.Handed : new HandedWords(text, Stamp(), TextPlacement.Before),
+            Handed = text.Length == 0 ? state.Handed : new HandedWords(returned.TopicId, text, Stamp(), TextPlacement.Before),
             RetriesByTopic = returned.Messages.LastOrDefault(m => m.RetryOf is not null) is { } retry
                 ? state.RetriesByTopic.With(returned.TopicId, retry)
                 : state.RetriesByTopic

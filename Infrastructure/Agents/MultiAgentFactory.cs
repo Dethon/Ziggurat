@@ -30,6 +30,9 @@ public sealed class MultiAgentFactory(
 {
     private readonly McpPromptCache _promptCache = new(TimeProvider.System, TimeSpan.FromSeconds(60));
 
+    // One for every agent built here: a side chat's reads what the main chat's is running.
+    private readonly TurnsUnderWay _turns = new();
+
     private readonly ILogger? _logger = loggerFactory?.CreateLogger<MultiAgentFactory>();
 
     // Which Lemonade box each household's turns run on: its own, the deployment's for the home, or none.
@@ -65,7 +68,7 @@ public sealed class MultiAgentFactory(
     public async Task<DisposableAgent> CreateAsync(
         AgentKey agentKey, string userId, string? agentId, IToolApprovalHandler approvalHandler, Account? account = null,
         string? tenantId = null, CancellationToken ct = default, string? channelId = null,
-        bool asksItsPerson = true)
+        bool asksItsPerson = true, string? besideConversationId = null)
     {
         // The household the turn is for runs its own agents (a turn acting for nobody runs the home's).
         // A person's custom agents are registered under their account — household and person — so a
@@ -110,7 +113,7 @@ public sealed class MultiAgentFactory(
         var lemonade = _lemonadeHosts.For(household.HouseholdId ?? householdId, home: household.Configuration is null or { IsHome: true });
         var spec = AgentSpecProjection.ForAgent(
             definition, agentKey, userId, openRouterConfig, Whitelist(lemonade, payer), lemonade?.Options.Address,
-            _credentials, deployment, _logger, householdId, household) with
+            _credentials, deployment, _logger, householdId, household, besideConversationId: besideConversationId) with
         { Lemonade = lemonade };
 
         return Build(spec, approvalHandler, household.AsBuilt(definition.Id), asksItsPerson);
@@ -154,7 +157,8 @@ public sealed class MultiAgentFactory(
             turnZone: TimeZones.Named(spec.TimeZone),
             lemonade: spec.Lemonade,
             plan: spec.Plan,
-            history: spec.OwnHistory);
+            history: spec.OwnHistory,
+            mainConversationId: spec.MainChat?.ConversationId);
 
         // Composed from the spec this build is already running against, so the parent's values
         // reach the projection with no second source of truth for any of them.
@@ -251,7 +255,8 @@ public sealed class MultiAgentFactory(
             ct => definitionProvider.ForHouseholdAsync(spec.TenantId, ct),
             // A conversation asks before each later turn whether its household still defines the
             // agent so, and builds it again if not; a worker is never asked.
-            builtFrom);
+            builtFrom,
+            _turns);
     }
 
     // Everything file_read needs to show the model a picture, resolved where the spec and the
@@ -332,7 +337,7 @@ public sealed class MultiAgentFactory(
         string? sessionId = null, ProviderRouting? providerRouting = null,
         HttpMessageHandler? transportHandler = null, HttpMessageHandler? lemonadeTransportHandler = null,
         ModelKey? key = null, string? keyHousehold = null, TimeZoneInfo? turnZone = null, LemonadeHost? lemonade = null,
-        ChatGptPlan? plan = null, string? history = null)
+        ChatGptPlan? plan = null, string? history = null, string? mainConversationId = null)
     {
         var effectivePublisher = publisher ?? metricsPublisher;
         var effectiveContext = maxContextTokens ?? openRouterConfig.MaxContextTokens;
@@ -344,7 +349,11 @@ public sealed class MultiAgentFactory(
         // them back, so both ends have to be handed the one store or neither works. What a model may
         // be shown rides along, because the send must not put an image or a video part in front of a
         // patched model that cannot take it — the wire rejects the whole request.
-        var readImageStore = serviceProvider?.GetService<IReadImageStore>();
+        var readImageStore = (serviceProvider?.GetService<IReadImageStore>(), mainConversationId) switch
+        {
+            ({ } images, { } main) => new BesideReadImageStore(images, main),
+            var (images, _) => images
+        };
 
         var payer = new ModelPayer(keyHousehold, key, plan);
         var funds = FundsOf(payer);
