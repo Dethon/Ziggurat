@@ -19,8 +19,8 @@ namespace Tests.E2E.WebChat;
 [Trait("Category", "E2E")]
 public partial class HouseholdAdminE2ETests(WebChatE2EFixture fixture)
 {
-    // From the chat, an owner opens the admin area and saves the household's settings (its name, put back
-    // after). The household's agents are what its turns run, so this then adds one of its own from a
+    // From the chat, an owner opens the admin area, on a phone from the menu behind their picture, and saves the
+    // household's settings (its name, put back after). The household's agents are what its turns run, so this then adds one of its own from a
     // template, names it, restores the name it replaced and removes it, leaving the household's agents as
     // they were, and removes it through the API should the page not get that far. What a rename does to a
     // turn is the admin API's seam (HouseholdAgentsAdminTests).
@@ -39,6 +39,7 @@ public partial class HouseholdAdminE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(page.Locator(".signed-in-person"))
                 .ToHaveAttributeAsync("title", owner, new LocatorAssertionsToHaveAttributeOptions { Timeout = 60_000 });
 
+            await FromTheMenuOnAPhoneAsync(page);
             await page.GetByLabel("Household settings").ClickAsync();
 
             await Assertions.Expect(page).ToHaveURLAsync(new Regex("/admin/settings$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
@@ -113,6 +114,31 @@ public partial class HouseholdAdminE2ETests(WebChatE2EFixture fixture)
         {
             await RemoveAgentsNamedAsync(page, tag);
         }
+    }
+
+    // The three buttons a phone's top bar has no room for, and back to the chat at the size the page had.
+    private static async Task FromTheMenuOnAPhoneAsync(IPage page)
+    {
+        var size = page.ViewportSize!;
+        await page.SetViewportSizeAsync(390, 844);
+        var toggle = page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Account and settings" });
+        var menu = page.Locator(".person-menu-list");
+        await Assertions.Expect(page.Locator(".header-controls")).ToBeHiddenAsync();
+
+        await toggle.ClickAsync();
+        await Assertions.Expect(menu.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Your account" })).ToBeVisibleAsync();
+        var theme = await page.EvaluateAsync<string>("() => themeManager.getTheme()");
+        await menu.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = theme == "dark" ? "Light theme" : "Dark theme" }).ClickAsync();
+        await Assertions.Expect(page.Locator("html")).ToHaveAttributeAsync("data-theme", theme == "dark" ? "light" : "dark");
+        await Assertions.Expect(menu).ToHaveCountAsync(0);
+
+        await toggle.ClickAsync();
+        await menu.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Household settings" }).ClickAsync();
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/admin/settings$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
+
+        await page.Locator(".admin-back").ClickAsync();
+        await page.SetViewportSizeAsync(size.Width, size.Height);
+        await Assertions.Expect(page.Locator(".person-menu")).ToBeHiddenAsync();
     }
 
     [SkippableFact]

@@ -353,18 +353,6 @@ a.admin-link-button {
     padding-left: 1.25rem;
 }
 
-@media (max-width: 480px) {
-    .admin-entry {
-        width: 36px;
-        height: 36px;
-    }
-
-    .admin-entry svg {
-        width: 18px;
-        height: 18px;
-    }
-}
-
 /* The Lemonade box's way in: at an address or through the tenant kit. */
 .admin-choice {
     border: 0;

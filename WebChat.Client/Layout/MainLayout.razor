@@ -22,20 +22,23 @@
                 <span class="status-dot @_status.CssClass()"></span>
                 @_status.Label()
             </div>
-            <AdminEntry />
-            <SignedInBadge />
-            <button class="theme-toggle" @onclick="ToggleTheme" title="Toggle theme">
-                @if (_isDarkTheme)
-                {
-                    <!-- Sun icon for dark mode (click to switch to light) -->
-                    <Icon Glyph="Icons.Sun" />
-                }
-                else
-                {
-                    <!-- Moon icon for light mode (click to switch to dark) -->
-                    <Icon Glyph="Icons.Moon" />
-                }
-            </button>
+            <div class="header-controls">
+                <AdminEntry />
+                <SignedInBadge />
+                <button class="theme-toggle" @onclick="ToggleTheme" title="Toggle theme">
+                    @if (_isDarkTheme)
+                    {
+                        <!-- Sun icon for dark mode (click to switch to light) -->
+                        <Icon Glyph="Icons.Sun" />
+                    }
+                    else
+                    {
+                        <!-- Moon icon for light mode (click to switch to dark) -->
+                        <Icon Glyph="Icons.Moon" />
+                    }
+                </button>
+            </div>
+            <PersonMenu DarkTheme="_isDarkTheme" OnToggleTheme="ToggleTheme" />
         </div>
     </header>
 

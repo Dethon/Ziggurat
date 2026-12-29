@@ -1,0 +1,80 @@
+@inherits StoreSubscriberComponent
+@using WebChat.Client.Helpers
+@inject UserIdentityStore Store
+@inject IAccountService Accounts
+@inject NavigationManager Navigation
+@inject IJSRuntime Js
+
+@* What the desktop's top bar has a button each for, behind the person's picture: a phone's bar has room for one,
+   and the conversation's name and line need the rest. Drawn at every width, shown on a phone (hearth.css). *@
+<div class="person-menu" @ref="_root">
+    <button type="button" class="person-menu-toggle" aria-label="Account and settings" title="Account and settings"
+            aria-haspopup="true" aria-expanded="@_open.ToString().ToLowerInvariant()"
+            disabled="@(_person is null)" @onclick="() => _open = !_open">
+        @if (_person is not null)
+        {
+            <AvatarImage UserId="@_person.DisplayName" AvatarUrl="@_person.AvatarUrl" Size="32" />
+        }
+    </button>
+
+    @if (_open && _person is not null)
+    {
+        <div class="person-menu-list">
+            <div class="person-menu-name">@_person.DisplayName</div>
+            <button type="button" class="person-menu-item" @onclick="Accounts.OpenAccount">
+                <Icon Glyph="Icons.PersonStroked" Size="18" />
+                Your account
+            </button>
+            @if (_person.IsOwner)
+            {
+                <a class="person-menu-item" href="@AdminArea.Home" @onclick="OpenHousehold" @onclick:preventDefault>
+                    <Icon Glyph="Icons.HouseStroked" Size="18" />
+                    Household settings
+                </a>
+            }
+            <button type="button" class="person-menu-item" @onclick="ToggleThemeAsync">
+                <Icon Glyph="@(DarkTheme ? Icons.Sun : Icons.Moon)" Size="18" />
+                @(DarkTheme ? "Light theme" : "Dark theme")
+            </button>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public bool DarkTheme { get; set; }
+    [Parameter, EditorRequired] public EventCallback OnToggleTheme { get; set; }
+
+    private SignedInPerson? _person;
+    private bool _open;
+    private ElementReference _root;
+    private OutsidePressWatcher? _watcher;
+
+    private OutsidePressWatcher Watcher => _watcher ??= new OutsidePressWatcher(Js, () =>
+    {
+        _open = false;
+        StateHasChanged();
+    });
+
+    protected override void OnInitialized() =>
+        Subscribe(Store.StateObservable, state => state.SignedIn, person => _person = person);
+
+    protected override Task OnAfterRenderAsync(bool firstRender) => Watcher.SyncAsync(_open, _root);
+
+    private void OpenHousehold()
+    {
+        _open = false;
+        AdminArea.Enter(Navigation, AdminArea.Home);
+    }
+
+    private Task ToggleThemeAsync()
+    {
+        _open = false;
+        return OnToggleTheme.InvokeAsync();
+    }
+
+    public override void Dispose()
+    {
+        _watcher?.Dispose();
+        base.Dispose();
+    }
+}

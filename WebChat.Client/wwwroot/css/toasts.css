@@ -1,6 +1,7 @@
 /* Signed-in Person */
 
-.signed-in-person {
+.signed-in-person,
+.person-menu-toggle {
     width: 36px;
     height: 36px;
     border-radius: 50%;
@@ -19,12 +20,15 @@
 }
 
 .signed-in-person:hover:not(:disabled),
-.signed-in-person:focus-visible {
+.signed-in-person:focus-visible,
+.person-menu-toggle:hover:not(:disabled),
+.person-menu-toggle:focus-visible {
     border-color: var(--accent);
     outline: none;
 }
 
-.signed-in-person:disabled {
+.signed-in-person:disabled,
+.person-menu-toggle:disabled {
     cursor: default;
 }
 
