@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json.Nodes;
 using Domain.Agents;
+using Domain.Apps;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Tunnel;
@@ -553,6 +554,17 @@ public class AgentAppSettingsTests
 
         listening.ShouldBe(new SoundListeningSettings { Model = "openai/gpt-6.3-astra", MaxOutputTokens = 8000, TimeoutSeconds = 120 });
         settings.PatchableModels.Select(m => m.Id).ShouldContain(listening.Model);
+    }
+
+    // An app's builder who misspells the model copies the one its refusal shows, and an app that names a model
+    // nobody offers is answered on the agent's own, with a line in the log alone.
+    [Fact]
+    public void TheModelARefusedAppIsShown_IsOneOffered()
+    {
+        var problem = AppManifest.Parse("""{"name":"A","accentColor":"#abc","description":"B","model":"nameless"}""")
+            .ShouldBeOfType<AppManifestParse.Refused>().Problems.ShouldHaveSingleItem();
+
+        BoundConfig().Get<AgentSettings>()!.PatchableModels.ShouldContain(m => problem.Contains($"such as {m.Id}:"));
     }
 
     // The size each model's conversations are summarised at, read as the clients read it. Unset, or
