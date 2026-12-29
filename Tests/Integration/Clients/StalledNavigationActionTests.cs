@@ -65,12 +65,12 @@ internal static class StalledSite
 
     public static async Task WithPageAsync(
         IsolatedSessionBrowserFixture fixture, Action onExport, Func<PlaywrightWebBrowser, string, string, Task> test,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null, TimeSpan? deadline = null)
     {
         var site = $"https://stalled-{Guid.NewGuid():N}.test";
         var never = new TaskCompletionSource();
         await using var browser = new PlaywrightWebBrowser(
-            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint!), gestureNavigationDeadline: Deadline,
+            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint!), gestureNavigationDeadline: deadline ?? Deadline,
             // Playwright holds a click for the page it asked for, so this is waited out too, and not the thirty seconds.
             gestureDeadline: TimeSpan.FromSeconds(10),
             clock: clock);

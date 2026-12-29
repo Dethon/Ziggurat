@@ -10,7 +10,7 @@ namespace Tests.Integration.Infrastructure.Mcp;
 public class McpClientManagerDialTests
 {
     [Fact]
-    public async Task CreateAsync_WhereNothingIsListening_GivesUpWithoutWaitingOutTheSdkDefault()
+    public async Task CreateAsync_WhereNothingIsListening_GivesUpOnceItsOwnTimeIsUp_AndNotTheSdksDefault()
     {
         // A tool server that is down is dialled on the way into a session, so what this costs is
         // paid by the turn that is waiting for it. The SDK's own initialization timeout is a
@@ -20,9 +20,10 @@ public class McpClientManagerDialTests
 
         await Should.ThrowAsync<Exception>(() => McpClientManager.CreateAsync(
             "test", "user", "test agent", [McpServerEndpoint.Configured("http://localhost:1/mcp")],
-            new McpClientHandlers(), ct: CancellationToken.None));
+            new McpClientHandlers(), ct: CancellationToken.None, initializationTimeout: TimeSpan.FromMilliseconds(500)));
 
         dialing.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(30));
+        McpClientManager.ShippedInitializationTimeout.ShouldBe(TimeSpan.FromSeconds(10));
     }
 
     // A call to a dialled server lasts as long as its caller lets it: an approval waits for a

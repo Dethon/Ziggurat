@@ -15,6 +15,9 @@ using Domain.Tools.SubAgents;
 using Infrastructure.Agents;
 using Infrastructure.Agents.ChatClients;
 using Mcp.Hosting;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
@@ -37,13 +40,13 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
     private const string Home = "fedcba9876543210fedcba9876543210";
     private const string HouseholdKey = "household-key";
 
-    // Nothing answers here: a session that dialled it would fail to build, and the turn with it. Not
-    // DeadEnd's address: a dial hung up on is tried again with a backoff (fourteen seconds of it), where
-    // one left unanswered is given up at the handshake's ten.
+    // Nothing answers here: a session that dialled it would fail to build, and the turn with it.
     private const string UnansweredScheduling = "http://127.0.0.1:9/mcp";
 
     // A Saturday in UTC, the host's zone here, that is still the Saturday in New York.
     private static readonly DateTimeOffset _now = new(2026, 10, 31, 15, 0, 0, TimeSpan.Zero);
+
+    private string _scheduling = UnansweredScheduling;
 
     private readonly FakeHouseholds _households = new();
     private readonly KeyReports _reports = new();
@@ -207,17 +210,34 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
         Tools(_model.Requests[^1]).ShouldContain(tool => tool.Contains("subagents"));
     }
 
-    // The other half of the server's withholding: left on, the same unanswered address is dialled, and
-    // the session that needed it fails before the model is asked anything.
+    // The other half of the server's withholding: left on, its address is dialled, and the session that needed it
+    // fails before the model is asked anything. What is there answers as no such server does, which fails the dial at
+    // once: one refused is dialled again after a while, and one unanswered is waited for.
     [Fact]
     public async Task AFeatureLeftOn_DialsItsServer()
     {
-        var jonas = new AgentDefinition { Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [UnansweredScheduling] };
+        var dialled = 0;
+        var (port, app) = await TestPort.StartWebAsync(port =>
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+            var built = builder.Build();
+            built.MapFallback(() =>
+            {
+                Interlocked.Increment(ref dialled);
+                return Results.Text("no server of tools");
+            });
+            return built;
+        });
+        await using var scheduling = app;
+        _scheduling = $"http://127.0.0.1:{port}/mcp";
+        var jonas = new AgentDefinition { Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [_scheduling] };
         _households.Add(Household, isHome: false, Settings(),
             new AgentsSection { Agents = [new HouseholdAgent { Id = "jonas", Definition = jonas }] });
 
         await Should.ThrowAsync<Exception>(() => TurnAsync("jonas", Household));
 
+        dialled.ShouldBePositive();
         _model.Requests.ShouldBeEmpty();
     }
 
@@ -876,7 +896,7 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
     }
 
     private AgentDefinitionProvider Definitions() =>
-        new(new HouseholdAgentSource(_households, new SharedServers { Scheduling = UnansweredScheduling }), new CustomAgentRegistry());
+        new(new HouseholdAgentSource(_households, new SharedServers { Scheduling = _scheduling }), new CustomAgentRegistry());
 
     private static HouseholdSettings Settings() => new() { Name = "Casa", TimeZone = "UTC" };
 

@@ -11,6 +11,10 @@ namespace Tests.Integration.Clients;
 [Collection(PlaywrightCollections.IsolatedSessionsC)]
 public class StaleLeavingMarkTests(IsolatedSessionBrowserFixture fixture)
 {
+    // What an action held by the mark would wait out, far past what one takes on a busy machine: over eight seconds,
+    // with two suites at once.
+    private static readonly TimeSpan _heldFor = TimeSpan.FromSeconds(30);
+
     // The page starts a download by its own script, between two calls: it says it is leaving, and stays.
     [Trait("Category", "External")]
     [SkippableFact]
@@ -30,7 +34,7 @@ public class StaleLeavingMarkTests(IsolatedSessionBrowserFixture fixture)
 
             pressed.Status.ShouldBe(WebActionStatus.Success, pressed.ErrorMessage);
             pressed.Snapshot.ShouldNotBeNull().ShouldContain("Pressed");
-            watch.Elapsed.ShouldBeLessThan(StalledSite.Deadline * 2);
-        });
+            watch.Elapsed.ShouldBeLessThan(_heldFor);
+        }, deadline: _heldFor);
     }
 }
