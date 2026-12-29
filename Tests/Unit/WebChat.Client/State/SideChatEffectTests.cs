@@ -178,7 +178,7 @@ public sealed class SideChatEffectTests
     {
         await using var client = new ScriptedChatClient();
         var transport = await client.ConnectAsync();
-        client.Dispatcher.Dispatch(new TopicsLoaded([Main("main-1"), Main("main-2")]));
+        client.Dispatcher.Dispatch(new TopicsLoaded([MainChat("main-1"), MainChat("main-2")]));
         client.Dispatcher.Dispatch(new SelectTopic("main-1"));
         client.Dispatcher.Dispatch(new AddTopic(Side("side-1")));
         client.Dispatcher.Dispatch(new OpenSideChat("main-1", "side-1"));
@@ -239,7 +239,7 @@ public sealed class SideChatEffectTests
         await using var client = new ScriptedChatClient();
         var transport = await client.ConnectAsync();
         transport.Answer("GetSideChats", new TopicPage([TestChat.SideChat("side-1", "main-1")], null));
-        client.Dispatcher.Dispatch(new TopicsLoaded([Main("main-1")]));
+        client.Dispatcher.Dispatch(new TopicsLoaded([MainChat("main-1")]));
 
         client.Dispatcher.Dispatch(new SelectTopic("main-1", SideChatId: "side-1"));
 
@@ -276,7 +276,7 @@ public sealed class SideChatEffectTests
 
     private static void Open(ScriptedChatClient client, string topicId)
     {
-        client.Dispatcher.Dispatch(new TopicsLoaded([Main(topicId)]));
+        client.Dispatcher.Dispatch(new TopicsLoaded([MainChat(topicId)]));
         client.Dispatcher.Dispatch(new SelectTopic(topicId));
     }
 
@@ -289,7 +289,7 @@ public sealed class SideChatEffectTests
     private static IEnumerable<object?> AskedAfter(FakeHubConnection transport) =>
         transport.Calls.Where(c => c.MethodName == "GetStreamState").Select(c => c.Arguments[0]);
 
-    private static StoredTopic Main(string topicId) => StoredTopic.FromMetadata(TestChat.Topic(topicId));
+    private static StoredTopic MainChat(string topicId) => StoredTopic.FromMetadata(TestChat.Topic(topicId));
 
     private static StoredTopic Side(string topicId, int held = 0) =>
         StoredTopic.FromMetadata(TestChat.SideChat(topicId, "main-1") with { MessageCount = held });
