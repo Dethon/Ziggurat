@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Shouldly;
+using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.AppsRunner;
 
@@ -190,4 +191,44 @@ public class AppsRunnerEndingTests(AppsRunnerContainer runner)
         (await refused.EndAsync())["outcome"]!.GetValue<string>().ShouldBe("done");
         refused.Logs.ShouldBe(["permission_denied not granted"]);
     }
+
+    // A process given up on as it says it is ready is one that did not start, and another is started: sent the
+    // script, it was found killed, and an app's author was told that the script had run out of memory.
+    [Fact]
+    public async Task AProcessGivenUpOnAsItSaysItIsReady_IsNotSentTheScript()
+    {
+        using var files = HostMountDirectory.Claim("apps-runner-files");
+        await File.WriteAllTextAsync(Path.Combine(files.Path, "stalled.mjs"), StalledAtItsFirstStart);
+        var stalled = new AppsRunnerContainer { Files = files.Path, StartedFrom = "stalled.mjs" };
+        try
+        {
+            await stalled.InitializeAsync();
+
+            var (end, run) = await ScriptRun.ToItsEndAsync(stalled.Address, "console.log('ran');");
+
+            end["outcome"]!.GetValue<string>().ShouldBe("done", end.ToJsonString());
+            run.Logs.ShouldBe(["ran"]);
+        }
+        finally
+        {
+            await stalled.DisposeAsync();
+        }
+    }
+
+    // The launcher on a machine that stands still as it gives up on its first process: by the time it does, that one
+    // has said it is ready. The one timer that long is a start's.
+    private const string StalledAtItsFirstStart =
+        """
+        const later = globalThis.setTimeout;
+        let stalled = false;
+        globalThis.setTimeout = (run, ms, ...args) => {
+          if (stalled || !(ms > 4000 && ms <= 5000)) return later(run, ms, ...args);
+          stalled = true;
+          return later(() => {
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2500);
+            run(...args);
+          }, 0);
+        };
+        await import("/runner/launcher.mjs");
+        """;
 }
