@@ -79,12 +79,15 @@ public sealed class WebFilesFileSystemTests : IDisposable
 
         var sent = mine.WriteChunksAsync("a.bin", InParts(bytes), true, true, CancellationToken.None);
 
-        if (!fits)
+        if (fits)
+        {
+            await sent;
+        }
+        else
         {
             (await Should.ThrowAsync<FileSystemOperationException>(sent)).Error.ErrorCode.ShouldBe(ToolError.Codes.QuotaExceeded);
         }
 
-        await Task.WhenAny(sent);
         new FileInfo(Path.Combine(_areas.For("jonas:mine").Directory, "a.bin")).Length.ShouldBe(fits ? bytes : 600);
     }
 
