@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Domain.DTOs.Admin;
 using Domain.DTOs.Household;
 using Microsoft.Playwright;
+using Shouldly;
 using Tests.E2E.Fixtures;
 
 namespace Tests.E2E.WebChat;
@@ -35,19 +36,18 @@ public class HouseholdSpacesE2ETests(WebChatE2EFixture fixture)
             try
             {
                 await OpenSpacesAsync(page);
-                // An app space's reach is what the owner approves, its writes too.
-                await Assertions.Expect(page.Locator(".admin-lede").First)
-                    .ToContainTextAsync("reading, writing and talking to no more than an owner approved");
-                await page.Locator("input[name=newSpaceSlug]").FillAsync(slug);
+                // The address follows the name until its owner writes one.
                 await page.Locator("input[name=newSpaceName]").FillAsync(added);
+                await Assertions.Expect(page.Locator("input[name=newSpaceSlug]")).ToHaveValueAsync($"attic-{tag}");
+                await page.Locator("input[name=newSpaceSlug]").FillAsync(slug);
                 await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Add space" }).ClickAsync();
-                var space = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = slug, Exact = true });
+                var space = await OwnersPage.OpenRowAsync(page, added);
                 await space.Locator("input[name=accentColor]").FillAsync("#2a9d8f");
                 await space.Locator("select[name=defaultAgent]").SelectOptionAsync("test-agent");
                 await SaveAsync(page);
 
                 await OpenSpacesAsync(page);
-                space = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = added });
+                space = await OwnersPage.OpenRowAsync(page, added);
                 await Assertions.Expect(space.Locator("input[name=accentColor]")).ToHaveValueAsync("#2a9d8f");
                 await space.Locator("input[name=spaceName]").FillAsync(renamed);
                 await space.Locator("input[name=accentColor]").FillAsync("#8338ec");
@@ -57,7 +57,7 @@ public class HouseholdSpacesE2ETests(WebChatE2EFixture fixture)
                 await ExpectSpaceAsync(page, slug, renamed, "#8338ec", "Vision Agent");
 
                 await OpenSpacesAsync(page);
-                space = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = renamed });
+                space = await OwnersPage.OpenRowAsync(page, renamed);
                 await space.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Remove" }).ClickAsync();
                 await Assertions.Expect(space).ToHaveCountAsync(0);
                 await SaveAsync(page);
@@ -89,10 +89,19 @@ public class HouseholdSpacesE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(page.GetByRole(AriaRole.Checkbox, new PageGetByRoleOptions { Name = "Memory" })).ToBeVisibleAsync();
             // A checkbox is named by its label and its hint together, so Apps is the one whose name begins so.
             await Assertions.Expect(page.GetByRole(AriaRole.Checkbox, new PageGetByRoleOptions { NameRegex = new Regex("^Apps ") })).ToBeDisabledAsync();
-            await Assertions.Expect(page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save" })).ToBeEnabledAsync();
+            // Saving is offered with something to save, and so is going back to what is saved.
+            var save = page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save changes" });
+            await Assertions.Expect(save).ToHaveCountAsync(0);
+            var memory = page.GetByRole(AriaRole.Checkbox, new PageGetByRoleOptions { NameRegex = new Regex("^Memory ") });
+            var on = await memory.IsCheckedAsync();
+            await memory.ClickAsync();
+            await Assertions.Expect(save).ToBeEnabledAsync();
+            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Discard" }).ClickAsync();
+            await Assertions.Expect(save).ToHaveCountAsync(0);
+            (await memory.IsCheckedAsync()).ShouldBe(on);
 
             await OwnersPage.OpenAsync(fixture, page, "Agents");
-            var agent = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = "Vision Agent", Exact = true });
+            var agent = await OwnersPage.OpenRowAsync(page, "Vision Agent");
             await agent.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Remove", Exact = true })
                 .ClickAsync(new LocatorClickOptions { Timeout = 60_000 });
             var question = agent.GetByRole(AriaRole.Group, new LocatorGetByRoleOptions { Name = "Remove Vision Agent" });
@@ -113,7 +122,7 @@ public class HouseholdSpacesE2ETests(WebChatE2EFixture fixture)
 
     private static async Task SaveAsync(IPage page)
     {
-        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save spaces" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save changes" }).ClickAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
     }
 

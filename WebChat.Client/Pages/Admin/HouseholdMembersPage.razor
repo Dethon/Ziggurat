@@ -11,178 +11,213 @@
 <PageTitle>Household members</PageTitle>
 
 <section class="admin-section" aria-labelledby="admin-members-heading">
-    <h1 id="admin-members-heading">Members</h1>
-    <p class="admin-lede">
-        Who is in the household, who manages it and who sees every conversation. A disabled member keeps
-        everything of theirs, but cannot sign in, is not recognised on Telegram or by voice, and their
-        schedules and glucose watches do not run until you re-enable them: a one-time schedule of theirs due
-        meanwhile never runs, and a recurring one carries on from its next time. A watch they set on the home still
-        announces and switches things, since Home Assistant runs it itself.
-    </p>
-
-    @if (_state.Notice is { } notice)
-    {
-        <AdminNoticeView Notice="notice" />
-    }
-
-    @if (_state.Minted is { } minted)
-    {
-        <div class="admin-minted" role="region" aria-label="New link">
-            <p>@minted.What, good once until @AdminTime.Of(minted.Link.ExpiresAt). Send it to them: it is not shown again.</p>
-            <p><a class="admin-minted-link" data-member-link href="@minted.Link.Url">@minted.Link.Url</a></p>
-            @if (minted.Link.TelegramLink is { } telegramLink)
-            {
-                <p>Or, for someone who only uses Telegram, open it there: <a data-telegram-link href="@telegramLink">@telegramLink</a></p>
-            }
-            else if (minted.Link.TelegramStart is { } telegramStart)
-            {
-                <p>Or, for someone who only uses Telegram, send the deployment's bot <code data-telegram-start>@telegramStart</code> from it.</p>
-            }
-        </div>
-    }
+    <AdminPageHeader Id="admin-members-heading" Title="Members">
+        Who is in the household, who manages it, and what each of them uses.
+    </AdminPageHeader>
 
     @if (_state.Members is { } members)
     {
-        @foreach (var member in members.Members)
-        {
-            var draft = Draft(member);
-            <article class="admin-member" aria-label="@member.DisplayName">
-                <header class="admin-agent-header">
-                    <h2>@member.DisplayName</h2>
-                    <span class="admin-agent-meta">
-                        @(member.Role == AdminMember.Owner ? "Owner" : "Member")@(member.IsOperator ? " · runs the deployment" : "")
+        <div class="admin-rows">
+            @foreach (var member in members.Members)
+            {
+                var draft = _drafts.For(member);
+                var edited = _drafts.EditOf(member) is not null;
+                <AdminRow @key="member.Id" Name="@member.DisplayName" Open="@(_open == member.Id)"
+                          OpenChanged="open => _open = open ? member.Id : null">
+                    <Lead><AvatarImage UserId="@member.DisplayName" Size="36" /></Lead>
+                    <Badges>
+                        @if (member.Role == AdminMember.Owner)
+                        {
+                            <span class="admin-badge">Owner</span>
+                        }
+                        @if (member.IsOperator)
+                        {
+                            <span class="admin-badge">Runs the deployment</span>
+                        }
                         @if (member.Disabled)
                         {
-                            <span class="admin-member-disabled"> · disabled</span>
+                            <span class="admin-badge admin-badge-warning">Disabled</span>
                         }
-                    </span>
-                </header>
-                <form class="admin-form" @onsubmit="() => Save(member)">
-                    <label class="admin-field">
-                        <span class="admin-field-label">Role</span>
-                        @* The operator's is theirs alone to change. *@
-                        <select name="role" @bind="draft.Role" disabled="@(member.IsOperator && member.Id != Identity.State.SignedIn?.UserId)">
+                        @if (edited)
+                        {
+                            <span class="admin-badge admin-badge-accent">Not saved</span>
+                        }
+                    </Badges>
+                    <About>@Uses(member)</About>
+                    <ChildContent>
+                        <form class="admin-form" @onsubmit="() => Save(member)">
+                            <div class="admin-settings">
+                                <label class="admin-setting">
+                                    <span class="admin-setting-text">
+                                        <span class="admin-field-label">Role</span>
+                                        <span class="admin-field-hint">An owner manages the household from these pages.</span>
+                                    </span>
+                                    @* The operator's is theirs alone to change. *@
+                                    <span class="admin-select">
+                                        <select name="role" @bind="draft.Role" disabled="@(member.IsOperator && member.Id != Identity.State.SignedIn?.UserId)">
+                                            <option value="@AdminMember.Member">Member</option>
+                                            <option value="@AdminMember.Owner">Owner</option>
+                                        </select>
+                                        <Icon Glyph="Icons.ChevronRight" Size="16" />
+                                    </span>
+                                </label>
+                                @* An owner's stays on: the admin area is in the chat client. *@
+                                @if (draft.Role == AdminMember.Owner || member.IsOperator)
+                                {
+                                    <label class="admin-toggle admin-toggle-fixed">
+                                        <span class="admin-setting-text">
+                                            <span class="admin-field-label">Uses WebChat and Telegram</span>
+                                            <span class="admin-field-hint">Every owner does.</span>
+                                        </span>
+                                        <input type="checkbox" class="admin-switch" name="usesWebChat" checked disabled />
+                                    </label>
+                                }
+                                else
+                                {
+                                    <label class="admin-toggle">
+                                        <span class="admin-setting-text">
+                                            <span class="admin-field-label">Uses WebChat and Telegram</span>
+                                        </span>
+                                        <input type="checkbox" class="admin-switch" name="usesWebChat" @bind="draft.UsesWebChat" />
+                                    </label>
+                                }
+                                <label class="admin-toggle">
+                                    <span class="admin-setting-text">
+                                        <span class="admin-field-label">Uses Sugary</span>
+                                    </span>
+                                    <input type="checkbox" class="admin-switch" name="usesSugary" @bind="draft.UsesSugary" />
+                                </label>
+                                <label class="admin-toggle">
+                                    <span class="admin-setting-text">
+                                        <span class="admin-field-label">Sees all conversations</span>
+                                        <span class="admin-field-hint">Everyone's, not only their own and the shared ones.</span>
+                                    </span>
+                                    <input type="checkbox" class="admin-switch" name="seesAll" @bind="draft.SeesAll" />
+                                </label>
+                                <label class="admin-toggle">
+                                    <span class="admin-setting-text">
+                                        <span class="admin-field-label">Reads everyone's Sugary log</span>
+                                        <span class="admin-field-hint">In the app, and through their agent.</span>
+                                    </span>
+                                    <input type="checkbox" class="admin-switch" name="readsSugaryLogs" @bind="draft.ReadsSugaryLogs" />
+                                </label>
+                            </div>
+                            @if (_state.Minted is { } recovery && _recovering == member.Id)
+                            {
+                                <MintedLinkView Minted="recovery" />
+                            }
+                            @if (_confirming == member.Id)
+                            {
+                                <AdminConfirm Label="@($"Disable {member.DisplayName}")" Keep="Keep them" Confirm="@($"Disable {member.DisplayName}")"
+                                              OnKeep="() => _confirming = null" OnConfirm="() => Disable(member.Id)">
+                                    <p><strong>Disable @member.DisplayName?</strong> Nothing of theirs is deleted, and you can re-enable them.</p>
+                                    <ul>
+                                        <li>They are signed out everywhere, and are not recognised on Telegram or by voice.</li>
+                                        <li>
+                                            Their schedules and glucose watches stop. A recurring schedule carries on once they are back;
+                                            a one-time schedule of theirs due meanwhile never runs.
+                                        </li>
+                                        <li>What they set to watch the home goes on: Home Assistant runs it.</li>
+                                    </ul>
+                                </AdminConfirm>
+                            }
+                            else
+                            {
+                                <div class="admin-actions">
+                                    @if (member.Disabled)
+                                    {
+                                        <button type="button" class="admin-secondary" disabled="@_state.Saving"
+                                                @onclick="() => Dispatcher.Dispatch(new EnableHouseholdMember(member.Id))">Re-enable</button>
+                                    }
+                                    else if (!member.IsOperator)
+                                    {
+                                        <button type="button" class="admin-danger" @onclick="() => _confirming = member.Id">Disable</button>
+                                        <button type="button" class="admin-secondary" disabled="@_state.Saving"
+                                                title="A link that lets them make a new passkey" @onclick="() => Recover(member)">Recovery link</button>
+                                    }
+                                    <button type="submit" class="admin-save" disabled="@(_state.Saving || !edited)">@(_state.Saving ? "Saving" : "Save")</button>
+                                </div>
+                            }
+                        </form>
+                    </ChildContent>
+                </AdminRow>
+            }
+        </div>
+
+        <form class="admin-form admin-card" @onsubmit="Invite" aria-labelledby="admin-invite-heading">
+            <div class="admin-card-heading">
+                <h2 id="admin-invite-heading">Invite someone</h2>
+                <p class="admin-field-hint">
+                    You get a link to send them. It works once, for a week, in a browser or in Telegram.
+                </p>
+            </div>
+            <div class="admin-inline">
+                <label class="admin-field">
+                    <span class="admin-field-label">Display name</span>
+                    <input name="inviteName" @bind="_inviteName" @bind:event="oninput" maxlength="@MemberInvite.DisplayNameLength" autocomplete="off" />
+                </label>
+                <label class="admin-field admin-field-short">
+                    <span class="admin-field-label">Role</span>
+                    <span class="admin-select">
+                        <select name="inviteRole" @bind="_inviteRole">
                             <option value="@AdminMember.Member">Member</option>
                             <option value="@AdminMember.Owner">Owner</option>
                         </select>
-                    </label>
-                    <label class="admin-check">
-                        <input type="checkbox" name="seesAll" @bind="draft.SeesAll" />
-                        <span>Sees all conversations</span>
-                    </label>
-                    <label class="admin-check">
-                        @* An owner's stays on: the admin area is in the chat client. *@
-                        @if (draft.Role == AdminMember.Owner || member.IsOperator)
-                        {
-                            <input type="checkbox" name="usesWebChat" checked disabled />
-                            <span>Uses WebChat and Telegram, as every owner does</span>
-                        }
-                        else
-                        {
-                            <input type="checkbox" name="usesWebChat" @bind="draft.UsesWebChat" />
-                            <span>Uses WebChat and Telegram</span>
-                        }
-                    </label>
-                    <label class="admin-check">
-                        <input type="checkbox" name="usesSugary" @bind="draft.UsesSugary" />
-                        <span>Uses Sugary</span>
-                    </label>
-                    <label class="admin-check">
-                        <input type="checkbox" name="readsSugaryLogs" @bind="draft.ReadsSugaryLogs" />
-                        <span>Reads everyone's Sugary log</span>
-                    </label>
-                    <div class="admin-actions">
-                        @if (!member.IsOperator && !member.Disabled)
-                        {
-                            <button type="button" class="admin-secondary" disabled="@_state.Saving"
-                                    @onclick="() => Recover(member)">Recovery link</button>
-                        }
-                        @if (member.Disabled)
-                        {
-                            <button type="button" class="admin-secondary" disabled="@_state.Saving"
-                                    @onclick="() => Enable(member.Id)">Re-enable</button>
-                        }
-                        else if (!member.IsOperator)
-                        {
-                            <button type="button" class="admin-secondary" @onclick="() => _confirming = member.Id">Disable</button>
-                        }
-                        <button type="submit" class="admin-save" disabled="@_state.Saving">@(_state.Saving ? "Saving" : "Save")</button>
-                    </div>
-                </form>
-
-                @if (_confirming == member.Id)
-                {
-                    <div class="admin-confirm" role="group" aria-label="Disable @member.DisplayName">
-                        <p>
-                            Disable @member.DisplayName? They are signed out everywhere, and cannot sign in, use Telegram or be
-                            recognised by voice until you re-enable them. Nothing of theirs is deleted.
-                        </p>
-                        <div class="admin-actions">
-                            <button type="button" class="admin-secondary" @onclick="() => _confirming = null">Keep them</button>
-                            <button type="button" class="admin-save" @onclick="() => Disable(member.Id)">Disable @member.DisplayName</button>
-                        </div>
-                    </div>
-                }
-            </article>
-        }
-
-        <form class="admin-form admin-agent-add" @onsubmit="Invite" aria-labelledby="admin-invite-heading">
-            <h2 id="admin-invite-heading">Invite someone</h2>
-            <p class="admin-field-hint">
-                The link works once, for a week, and creates them with the name and role you give here — by passkey
-                in a browser, or in Telegram.
-            </p>
-            <label class="admin-field">
-                <span class="admin-field-label">Display name</span>
-                <input name="inviteName" @bind="_inviteName" @bind:event="oninput" maxlength="@MemberInvite.DisplayNameLength" autocomplete="off" />
-            </label>
-            <label class="admin-field">
-                <span class="admin-field-label">Role</span>
-                <select name="inviteRole" @bind="_inviteRole">
-                    <option value="@AdminMember.Member">Member</option>
-                    <option value="@AdminMember.Owner">Owner</option>
-                </select>
-            </label>
-            <div class="admin-actions">
-                <button type="submit" class="admin-save" disabled="@_state.Saving">Create invite</button>
+                        <Icon Glyph="Icons.ChevronRight" Size="16" />
+                    </span>
+                </label>
+                <button type="submit" class="admin-save" disabled="@(_state.Saving || string.IsNullOrWhiteSpace(_inviteName))">Create invite</button>
             </div>
+            @if (_state.Minted is { } invite && _recovering is null)
+            {
+                <MintedLinkView Minted="invite" />
+            }
         </form>
 
-        <section class="admin-form" aria-labelledby="admin-telegram-groups-heading">
-            <h2 id="admin-telegram-groups-heading">Telegram groups</h2>
-            <p class="admin-field-hint">
-                In a group bound to the household, its linked members' messages to the bot are their own turns. The bot
-                answers nobody in a group that is not.
-            </p>
-            @if (_state.GroupCode is { } groupCode)
-            {
-                <div class="admin-minted" role="region" aria-label="New group code">
-                    <p>Add the bot to the group, then send this there. It works once, until @AdminTime.Of(groupCode.ExpiresAt), and is not shown again.</p>
-                    <p><code>@groupCode.Bind</code></p>
+        <section class="admin-form admin-card" aria-labelledby="admin-telegram-groups-heading">
+            <div class="admin-card-heading admin-card-heading-with-action">
+                <div>
+                    <h2 id="admin-telegram-groups-heading">Telegram groups</h2>
+                    <p class="admin-field-hint">
+                        The bot answers the household's linked members in a group bound to it, and nobody in one that is not.
+                    </p>
                 </div>
-            }
-            <div class="admin-actions">
-                <button type="button" class="admin-save" disabled="@_state.Saving"
+                <button type="button" class="admin-secondary" disabled="@_state.Saving"
                         @onclick="() => Dispatcher.Dispatch(new MintTelegramGroupCode())">Bind a Telegram group</button>
             </div>
+            @if (_state.GroupCode is { } groupCode)
+            {
+                <AdminMinted Label="New group code">
+                    <p>Add the bot to the group, then send this there. It works once, until @AdminTime.Of(groupCode.ExpiresAt), and is not shown again.</p>
+                    <CopyLine Value="@groupCode.Bind"><code>@groupCode.Bind</code></CopyLine>
+                </AdminMinted>
+            }
         </section>
+        <AdminDock Notice="_state.Notice" Unsaved="@members.Members.Any(member => _drafts.EditOf(member) is not null)" />
     }
-    else if (_state.Notice is null)
+    else if (_state.Notice is { } notice)
     {
-        <p class="admin-status">Loading the household's members</p>
+        <AdminNoticeView Notice="notice" OnRetry="() => Dispatcher.Dispatch(new LoadHouseholdMembers())" />
+    }
+    else
+    {
+        <AdminLoading>Loading the household's members</AdminLoading>
     }
 </section>
 
 @code {
     private HouseholdMembersState _state = HouseholdMembersState.Initial;
     private readonly MemberDrafts _drafts = new();
+    private string? _open;
     private string? _confirming;
+    // Whose change was sent last, and whose recovery link was asked for last (none: the link is an invite's).
+    private string? _sent;
+    private string? _recovering;
     private string _inviteName = "";
     private string _inviteRole = AdminMember.Member;
 
     protected override void OnInitialized()
     {
-        Subscribe(Store.StateObservable, state => state, state => _state = state);
         // The fields take what the admin API answered — on opening and after every change — and are the
         // owner's to edit in between.
         Subscribe(Store.StateObservable, state => state.Members, members =>
@@ -197,28 +232,42 @@
             _confirming = null;
         });
         // A refused change changed nothing: its fields go back to what is saved.
-        Subscribe(Store.StateObservable, state => state.Notice, _ => _drafts.Answered(_state));
+        Subscribe(Store.StateObservable, state => state.Notice, _ => _drafts.Answered(Store.State, _sent));
         Subscribe(Store.StateObservable, state => state.Minted, minted =>
         {
-            if (minted is not null)
+            if (minted is not null && _recovering is null)
             {
                 _inviteName = "";
             }
         });
+        // Last: what is on the page is compared with it as it is drawn.
+        Subscribe(Store.StateObservable, state => state, state => _state = state);
         Dispatcher.Dispatch(new LoadHouseholdMembers());
     }
 
-    private MemberDraft Draft(AdminMember member) => _drafts.For(member);
+    private static string Uses(AdminMember member) =>
+        string.Join(" · ", new[]
+        {
+            member.UsesWebChat || member.Role == AdminMember.Owner ? "WebChat and Telegram" : null,
+            member.UsesSugary ? "Sugary" : null,
+            member.SeesAll ? "Sees all conversations" : null,
+            member.ReadsSugaryLogs ? "Reads every Sugary log" : null
+        }.OfType<string>()) is { Length: > 0 } uses ? uses : "Uses nothing yet";
 
     private void Save(AdminMember member)
     {
         if (_drafts.EditOf(member) is { } edit)
         {
+            _sent = member.Id;
             Dispatcher.Dispatch(new SaveHouseholdMember(member.Id, edit));
         }
     }
 
-    private void Recover(AdminMember member) => Dispatcher.Dispatch(new MintMemberRecovery(member.Id, member.DisplayName));
+    private void Recover(AdminMember member)
+    {
+        _recovering = member.Id;
+        Dispatcher.Dispatch(new MintMemberRecovery(member.Id, member.DisplayName));
+    }
 
     // The question closes once answered, refused or not (the last owner stays enabled).
     private void Disable(string userId)
@@ -227,8 +276,9 @@
         Dispatcher.Dispatch(new DisableHouseholdMember(userId));
     }
 
-    private void Enable(string userId) => Dispatcher.Dispatch(new EnableHouseholdMember(userId));
-
-    private void Invite() => Dispatcher.Dispatch(new InviteHouseholdMember(new MemberInvite(_inviteName.Trim(), _inviteRole)));
-
+    private void Invite()
+    {
+        _recovering = null;
+        Dispatcher.Dispatch(new InviteHouseholdMember(new MemberInvite(_inviteName.Trim(), _inviteRole)));
+    }
 }

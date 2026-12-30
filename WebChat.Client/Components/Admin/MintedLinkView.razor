@@ -1,0 +1,21 @@
+@using WebChat.Client.State.Admin
+
+@* An invite's or a recovery's link, beside the button that asked for it. *@
+<AdminMinted Label="New link">
+    <p>@Minted.What, good once until @AdminTime.Of(Minted.Link.ExpiresAt). Send it to them: it is not shown again.</p>
+    <CopyLine Value="@Minted.Link.Url"><a data-member-link href="@Minted.Link.Url">@Minted.Link.Url</a></CopyLine>
+    @if (Minted.Link.TelegramLink is { } telegramLink)
+    {
+        <p>For someone who only uses Telegram, this one opens there:</p>
+        <CopyLine Value="@telegramLink"><a data-telegram-link href="@telegramLink">@telegramLink</a></CopyLine>
+    }
+    else if (Minted.Link.TelegramStart is { } telegramStart)
+    {
+        <p>Someone who only uses Telegram sends this to the deployment's bot:</p>
+        <CopyLine Value="@telegramStart"><code data-telegram-start>@telegramStart</code></CopyLine>
+    }
+</AdminMinted>
+
+@code {
+    [Parameter, EditorRequired] public MintedMemberLink Minted { get; set; } = default!;
+}

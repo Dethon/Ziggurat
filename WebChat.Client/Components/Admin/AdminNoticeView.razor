@@ -1,21 +1,39 @@
 @using WebChat.Client.State.Admin
 
 @* What an admin page says after asking the admin API, drawn the same way on every page: a saved
-   change as a status, anything else as an alert, with the rules' problems listed. *@
+   change as a status, which fades once read, anything else as an alert, with the rules' problems listed. *@
 <div class="admin-notice admin-notice-@Notice.Kind.ToString().ToLowerInvariant()"
      role="@(Notice.Kind == AdminNoticeKind.Saved ? "status" : "alert")">
-    <p>@Notice.Message</p>
-    @if (Notice.Problems is { Count: > 0 } problems)
+    <Icon Glyph="@(Notice.Kind == AdminNoticeKind.Saved ? Icons.CheckStroked : Icons.AlertCircle)" Size="18" />
+    <div class="admin-notice-text">
+        <p>@Notice.Message</p>
+        @if (Notice.Problems is { Count: > 0 } problems)
+        {
+            <ul>
+                @foreach (var problem in problems)
+                {
+                    <li>@problem</li>
+                }
+            </ul>
+        }
+    </div>
+    @if (OnRetry.HasDelegate && Notice.Kind == AdminNoticeKind.Unavailable)
     {
-        <ul>
-            @foreach (var problem in problems)
-            {
-                <li>@problem</li>
-            }
-        </ul>
+        <button type="button" class="admin-secondary admin-small" @onclick="OnRetry">Try again</button>
+    }
+    @if (OnClose.HasDelegate && Notice.Kind != AdminNoticeKind.Saved)
+    {
+        <button type="button" class="admin-icon-button" aria-label="Close" @onclick="OnClose">
+            <Icon Glyph="Icons.CloseStroked" Size="16" />
+        </button>
     }
 </div>
 
 @code {
     [Parameter, EditorRequired] public AdminNotice Notice { get; set; } = default!;
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    // Given where the page itself could not be read: installed on a phone, the client has no reload of its own.
+    [Parameter] public EventCallback OnRetry { get; set; }
 }

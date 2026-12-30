@@ -53,7 +53,7 @@ public partial class HouseholdAdminE2ETests(WebChatE2EFixture fixture)
             await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save" }).ClickAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
 
-            await OwnersPage.OpenAsync(fixture, page, "Settings");
+            await OwnersPage.OpenAsync(fixture, page, "General");
             await Assertions.Expect(name).ToHaveValueAsync($"Casa {tag}", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 });
             await Assertions.Expect(zone).ToHaveValueAsync(originalZone);
 
@@ -72,8 +72,7 @@ public partial class HouseholdAdminE2ETests(WebChatE2EFixture fixture)
             await page.Locator("input[name=newAgentName]").FillAsync(added);
             await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Add agent" }).ClickAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
-            var agent = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = added });
-            await Assertions.Expect(agent).ToBeVisibleAsync();
+            var agent = await OwnersPage.OpenRowAsync(page, added);
             // Any of the household's agents may be the one that answers aloud: the page offers it. Marking
             // one would change the home's voice turns, which this collection never does (admin API tests).
             await Assertions.Expect(page.Locator($"select[name=voiceAgent] option:text-is('{added}')")).ToHaveCountAsync(1);
@@ -81,7 +80,7 @@ public partial class HouseholdAdminE2ETests(WebChatE2EFixture fixture)
 
             await agent.Locator("input[name=agentName]").FillAsync(renamed);
             await agent.Locator("textarea[name=customInstructions]").FillAsync("Answer with a recipe.");
-            await agent.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save" }).ClickAsync();
+            await agent.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save", Exact = true }).ClickAsync();
             var chef = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = renamed });
             await Assertions.Expect(chef).ToBeVisibleAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
@@ -97,7 +96,7 @@ public partial class HouseholdAdminE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = added })).ToBeVisibleAsync();
 
             await OwnersPage.OpenAsync(fixture, page, "Agents");
-            agent = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = added });
+            agent = await OwnersPage.OpenRowAsync(page, added);
             await Assertions.Expect(agent.Locator("input[name=agentName]"))
                 .ToHaveValueAsync(added, new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 });
             await Assertions.Expect(agent.Locator("textarea[name=customInstructions]")).ToHaveValueAsync("");

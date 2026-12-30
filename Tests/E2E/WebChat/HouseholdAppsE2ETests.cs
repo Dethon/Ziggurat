@@ -21,7 +21,7 @@ public class HouseholdAppsE2ETests(WebChatE2EFixture fixture)
 {
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 
-    private const string HouseholdLimit = "Asks per day, each app, whole household";
+    private const string HouseholdLimit = "Asks a day, for every app";
 
     [SkippableFact]
     public async Task AnOwner_SetsTheHouseholdsLimit_AndFindsItSaved()
@@ -38,7 +38,7 @@ public class HouseholdAppsE2ETests(WebChatE2EFixture fixture)
                 var field = page.GetByRole(AriaRole.Spinbutton, new PageGetByRoleOptions { Name = HouseholdLimit });
                 await Assertions.Expect(field).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
                 await field.FillAsync(limit);
-                await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save limits" }).ClickAsync();
+                await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save changes" }).ClickAsync();
                 await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
 
                 await OwnersPage.OpenAsync(fixture, page, "Apps");
@@ -52,8 +52,8 @@ public class HouseholdAppsE2ETests(WebChatE2EFixture fixture)
         }, elsewhere: true);
     }
 
-    // The asks and the storage limits are a form each, on one page: in both a published app's limit is set and
-    // one kept for an app no longer listed is removed, against answers routed in place of the admin API's.
+    // An app is one row with a limit of each kind, saved together: of both a published app's is set and one kept
+    // for an app no longer listed is removed, against answers routed in place of the admin API's.
     [SkippableFact]
     public async Task AnOwner_SetsAnAppsOwnLimits_OfAsksAndOfStorage_AndRemovesOneKeptForAnAppNoLongerListed()
     {
@@ -72,29 +72,28 @@ public class HouseholdAppsE2ETests(WebChatE2EFixture fixture)
                 new AppStorageSection { Apps = new Dictionary<string, int> { ["d4e5f6"] = 2048, ["g7h8i9"] = 100 } }, published));
 
             await OwnersPage.OpenAsync(fixture, page, "Apps");
-            var storage = page.GetByRole(AriaRole.Form, new PageGetByRoleOptions { Name = "The household's app storage limits" });
-            var asks = page.GetByRole(AriaRole.Form, new PageGetByRoleOptions { Name = "The household's app limits" });
-            static ILocator limitOf(ILocator form, string app) =>
-                form.GetByRole(AriaRole.Article, new LocatorGetByRoleOptions { Name = app }).GetByRole(AriaRole.Spinbutton);
+            const string asks = "Asks a day", storage = "Storage, MiB";
+            ILocator rowOf(string app) => page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = app });
+            ILocator limitOf(string kind, string app) => rowOf(app).GetByRole(AriaRole.Spinbutton, new LocatorGetByRoleOptions { Name = kind });
 
             await Assertions.Expect(limitOf(asks, "Glucose today")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
             await Assertions.Expect(page.GetByRole(AriaRole.Spinbutton, new PageGetByRoleOptions { Name = HouseholdLimit })).ToHaveValueAsync("50");
-            await Assertions.Expect(asks.GetByRole(AriaRole.Article, new LocatorGetByRoleOptions { Name = "Glucose today" })).ToContainTextAsync("Made by Ana");
-            await Assertions.Expect(asks.GetByRole(AriaRole.Article, new LocatorGetByRoleOptions { Name = "Carbs" })).ToContainTextAsync("Made by a former member");
+            await Assertions.Expect(rowOf("Glucose today")).ToContainTextAsync("Made by Ana");
+            await Assertions.Expect(rowOf("Carbs")).ToContainTextAsync("Made by a former member");
             await Assertions.Expect(limitOf(asks, "Carbs")).ToHaveValueAsync("5");
             await Assertions.Expect(limitOf(asks, "g7h8i9")).ToHaveValueAsync("2");
             await Assertions.Expect(limitOf(storage, "Carbs")).ToHaveValueAsync("2048");
 
-            foreach (var (form, limit, save) in new[] { (asks, "0", "Save limits"), (storage, "4096", "Save storage limits") })
+            foreach (var (kind, limit) in new[] { (asks, "0"), (storage, "4096") })
             {
-                await Assertions.Expect(limitOf(form, "g7h8i9")).ToBeDisabledAsync();
-                await limitOf(form, "Glucose today").FillAsync(limit);
-                await Assertions.Expect(limitOf(form, "Glucose today")).ToHaveValueAsync(limit);
-                await form.GetByRole(AriaRole.Article, new LocatorGetByRoleOptions { Name = "g7h8i9" })
-                    .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Remove its limit" }).ClickAsync();
-                await Assertions.Expect(limitOf(form, "g7h8i9")).ToHaveValueAsync("");
-                await form.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = save }).ClickAsync();
+                await Assertions.Expect(limitOf(kind, "g7h8i9")).ToBeDisabledAsync();
+                await limitOf(kind, "Glucose today").FillAsync(limit);
+                await Assertions.Expect(limitOf(kind, "Glucose today")).ToHaveValueAsync(limit);
+                await rowOf("g7h8i9").GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = $"Remove its limit: {kind}" }).ClickAsync();
+                await Assertions.Expect(limitOf(kind, "g7h8i9")).ToHaveValueAsync("");
             }
+
+            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save changes" }).ClickAsync();
 
             var body = await asksSaved.WaitAsync(TimeSpan.FromSeconds(30));
             Caps(body).ShouldBe([("a1b2c3", 0), ("d4e5f6", 5)]);
@@ -131,8 +130,7 @@ public class HouseholdAppsE2ETests(WebChatE2EFixture fixture)
             });
 
             await OwnersPage.OpenAsync(fixture, page, "Agents");
-            await page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = "Chef" })
-                .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Remove", Exact = true })
+            await (await OwnersPage.OpenRowAsync(page, "Chef")).GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Remove", Exact = true })
                 .ClickAsync(new LocatorClickOptions { Timeout = 60_000 });
             var question = page.GetByRole(AriaRole.Group, new PageGetByRoleOptions { Name = "Remove Chef" });
             var confirm = question.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Remove Chef" });

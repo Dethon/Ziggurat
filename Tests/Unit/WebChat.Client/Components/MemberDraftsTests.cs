@@ -25,7 +25,7 @@ public class MemberDraftsTests
         drafts.Answered(new HouseholdMembersState
         {
             Members = Members, Notice = new AdminNotice(AdminNoticeKind.Refused, "The household's last owner stays an enabled owner.")
-        });
+        }, _ines.Id);
 
         drafts.For(_ines).Role.ShouldBe(AdminMember.Owner);
     }
@@ -37,7 +37,7 @@ public class MemberDraftsTests
         drafts.Reset(Members);
         drafts.For(_ines).SeesAll = true;
 
-        drafts.Answered(new HouseholdMembersState { Members = Members });
+        drafts.Answered(new HouseholdMembersState { Members = Members }, _ines.Id);
 
         drafts.For(_ines).SeesAll.ShouldBeTrue();
     }
@@ -88,5 +88,46 @@ public class MemberDraftsTests
         drafts.For(_carlos).SeesAll = false;
 
         drafts.EditOf(_carlos).ShouldBeNull();
+    }
+
+    // Rows are saved one at a time and one is open at a time, so an edit left in a closed row must outlive the
+    // others' saves, or the page drops it with nobody looking at it.
+    [Fact]
+    public void SavingOneMember_KeepsTheEditWaitingOnAnother_AndARefusalPutsBackItsOwnAlone()
+    {
+        var drafts = new MemberDrafts();
+        drafts.Reset(new AdminMembers([_ines, _carlos]));
+        drafts.For(_ines).SeesAll = true;
+        drafts.For(_carlos).UsesSugary = true;
+
+        var saved = _carlos with { UsesSugary = true };
+        drafts.Reset(new AdminMembers([_ines, saved]));
+
+        drafts.EditOf(saved).ShouldBeNull();
+        drafts.EditOf(_ines).ShouldBe(new MemberEdit(SeesAll: true));
+
+        drafts.For(saved).Role = AdminMember.Owner;
+        drafts.Answered(new HouseholdMembersState
+        {
+            Members = new AdminMembers([_ines, saved]), Notice = new AdminNotice(AdminNoticeKind.Refused, "No.")
+        }, saved.Id);
+
+        drafts.EditOf(saved).ShouldBeNull();
+        drafts.EditOf(_ines).ShouldBe(new MemberEdit(SeesAll: true));
+    }
+
+    // Another owner changed the member meanwhile: the row shows what is saved now, not an edit made over what was.
+    [Fact]
+    public void AMemberSomebodyElseChangedMeanwhile_IsShownAsSavedNow()
+    {
+        var drafts = new MemberDrafts();
+        drafts.Reset(new AdminMembers([_carlos]));
+        drafts.For(_carlos).SeesAll = true;
+
+        var changed = _carlos with { Role = AdminMember.Owner };
+        drafts.Reset(new AdminMembers([changed]));
+
+        drafts.For(changed).Role.ShouldBe(AdminMember.Owner);
+        drafts.EditOf(changed).ShouldBeNull();
     }
 }

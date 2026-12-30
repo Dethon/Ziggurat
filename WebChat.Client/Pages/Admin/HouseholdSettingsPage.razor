@@ -6,63 +6,83 @@
 @using WebChat.Client.State.Admin
 @inject HouseholdSettingsStore Store
 @inject IDispatcher Dispatcher
+@inject TimeProvider Time
 
 <PageTitle>Household settings</PageTitle>
 
 <section class="admin-section" aria-labelledby="admin-settings-heading">
-    <h1 id="admin-settings-heading">Settings</h1>
-    <p class="admin-lede">
-        The household's name, the time zone its dates and schedules are read in, the language its agents answer in,
-        and how long one turn of theirs may keep calling tools.
-    </p>
+    <AdminPageHeader Id="admin-settings-heading" Title="General">What the household is called, and how its agents tell the time and answer.</AdminPageHeader>
 
     @if (_state.Settings is null)
     {
         @if (_state.Notice is { } notice)
         {
-            <AdminNoticeView Notice="notice" />
+            <AdminNoticeView Notice="notice" OnRetry="() => Dispatcher.Dispatch(new LoadHouseholdSettings())" />
         }
         else
         {
-            <p class="admin-status">Loading the household's settings</p>
+            <AdminLoading>Loading the household's settings</AdminLoading>
         }
     }
     else
     {
         <form class="admin-form" @onsubmit="Save">
-            <label class="admin-field">
-                <span class="admin-field-label">Name</span>
-                <input name="name" @bind="_name" @bind:event="oninput" maxlength="@HouseholdSettings.NameLength" autocomplete="off" />
-            </label>
-            <label class="admin-field">
-                <span class="admin-field-label">Time zone</span>
-                <input name="timeZone" @bind="_timeZone" @bind:event="oninput" placeholder="Europe/Madrid"
-                       spellcheck="false" autocomplete="off" />
-                <span class="admin-field-hint">An IANA zone, such as Europe/Madrid or America/New_York.</span>
-            </label>
-            <label class="admin-field">
-                <span class="admin-field-label">Language</span>
-                <input name="language" @bind="_language" @bind:event="oninput" placeholder="es"
-                       spellcheck="false" autocomplete="off" />
-                <span class="admin-field-hint">
-                    A tag such as es or en-GB. Left empty, the agents answer in each conversation's own language.
-                </span>
-            </label>
-            <label class="admin-field">
-                <span class="admin-field-label">Tool rounds per turn</span>
-                <input name="maxToolRounds" type="number" inputmode="numeric" min="1" max="@HouseholdSettings.MaxToolRoundsLimit"
-                       @bind="_maxToolRounds" @bind:event="oninput" placeholder="No limit" autocomplete="off" />
-                <span class="admin-field-hint">
-                    How many times one turn may call tools before it has to stop. Left empty, a turn runs until its work is done.
-                </span>
-            </label>
-            <div class="admin-actions">
-                <button type="submit" class="admin-save" disabled="@_state.Saving">@(_state.Saving ? "Saving" : "Save")</button>
+            <div class="admin-card admin-settings">
+                <label class="admin-setting">
+                    <span class="admin-setting-text">
+                        <span class="admin-field-label">Name</span>
+                    </span>
+                    <input name="name" @bind="_name" @bind:event="oninput" maxlength="@HouseholdSettings.NameLength" autocomplete="off" />
+                </label>
+                <label class="admin-setting">
+                    <span class="admin-setting-text">
+                        <span class="admin-field-label">Time zone</span>
+                        <span class="admin-field-hint" data-zone-now>
+                            @(AdminTime.NowIn(_timeZone.Trim(), Time.GetUtcNow()) is { } now
+                                ? $"It is {now} there now."
+                                : "No time zone goes by this name. Type a city to find it, such as Madrid.")
+                        </span>
+                    </span>
+                    <input name="timeZone" @bind="_timeZone" @bind:event="oninput" list="admin-time-zones"
+                           spellcheck="false" autocomplete="off" />
+                </label>
+                <datalist id="admin-time-zones">
+                    @foreach (var zone in _zones)
+                    {
+                        <option value="@zone"></option>
+                    }
+                </datalist>
             </div>
-            @if (_state.Notice is { } notice)
-            {
-                <AdminNoticeView Notice="notice" />
-            }
+            <div class="admin-card admin-settings">
+                <label class="admin-setting">
+                    <span class="admin-setting-text">
+                        <span class="admin-field-label">Language</span>
+                        <span class="admin-field-hint">What the agents answer in, whatever they are written to in.</span>
+                    </span>
+                    <span class="admin-select">
+                        <select name="language" @bind="_language">
+                            <option value="">The conversation's own</option>
+                            @foreach (var (tag, name) in HouseholdLanguages.With(_state.Settings.Language))
+                            {
+                                <option value="@tag">@name</option>
+                            }
+                        </select>
+                        <Icon Glyph="Icons.ChevronRight" Size="16" />
+                    </span>
+                </label>
+                <label class="admin-setting">
+                    <span class="admin-setting-text">
+                        <span class="admin-field-label">Tool rounds per turn</span>
+                        <span class="admin-field-hint">
+                            How many times one turn may call tools before it has to stop. Empty, it runs until its work is done.
+                        </span>
+                    </span>
+                    <input name="maxToolRounds" type="number" inputmode="numeric" min="1" max="@HouseholdSettings.MaxToolRoundsLimit"
+                           @bind="_maxToolRounds" @bind:event="oninput" placeholder="No limit" autocomplete="off" />
+                </label>
+            </div>
+            <AdminDock Notice="_state.Notice" Unsaved="@(Edited != _state.Settings)" Saving="_state.Saving"
+                       OnDiscard="() => Show(_state.Settings)" />
         </form>
     }
 </section>
@@ -74,27 +94,37 @@
     private string _language = "";
     private int? _maxToolRounds;
 
+    // The zones the save knows, by the names it takes: a city apiece, without the runtime's bare offsets.
+    private static readonly IReadOnlyList<string> _zones =
+        [.. TimeZoneInfo.GetSystemTimeZones().Select(zone => zone.Id).Where(id => id.Contains('/') && !id.StartsWith("Etc/")).Order(StringComparer.Ordinal)];
+
+    private HouseholdSettings Edited => new()
+    {
+        Name = _name.Trim(),
+        TimeZone = _timeZone.Trim(),
+        Language = string.IsNullOrWhiteSpace(_language) ? null : _language.Trim(),
+        MaxToolRounds = _maxToolRounds
+    };
+
     protected override void OnInitialized()
     {
-        Subscribe(Store.StateObservable, state => state, state => _state = state);
         // The fields take what the admin API answered — on opening and after a save — and are the
         // owner's to edit in between.
         Subscribe(Store.StateObservable, state => state.Settings, settings =>
         {
             if (settings is not null)
             {
-                (_name, _timeZone, _language, _maxToolRounds) =
-                    (settings.Name, settings.TimeZone, settings.Language ?? "", settings.MaxToolRounds);
+                Show(settings);
             }
         });
+        // Last: what is on the page is compared with it as it is drawn.
+        Subscribe(Store.StateObservable, state => state, state => _state = state);
         Dispatcher.Dispatch(new LoadHouseholdSettings());
     }
 
-    private void Save() => Dispatcher.Dispatch(new SaveHouseholdSettings(new HouseholdSettings
-    {
-        Name = _name.Trim(),
-        TimeZone = _timeZone.Trim(),
-        Language = string.IsNullOrWhiteSpace(_language) ? null : _language.Trim(),
-        MaxToolRounds = _maxToolRounds
-    }, Store.State.Settings));
+    private void Show(HouseholdSettings settings) =>
+        (_name, _timeZone, _language, _maxToolRounds) =
+            (settings.Name, settings.TimeZone, settings.Language ?? "", settings.MaxToolRounds);
+
+    private void Save() => Dispatcher.Dispatch(new SaveHouseholdSettings(Edited, Store.State.Settings));
 }

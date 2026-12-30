@@ -1,0 +1,14 @@
+@* An admin page's name and the one sentence that says what it is for. What an owner needs to know before a certain
+   button is said beside that button, never here: nobody read the paragraph this used to be. *@
+<header class="admin-page-header">
+    <h1 id="@Id">@Title</h1>
+    <p class="admin-lede">@ChildContent</p>
+</header>
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+}

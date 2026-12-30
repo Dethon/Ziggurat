@@ -1,37 +1,36 @@
 @using Domain.DTOs.Admin
 
 @* A saved key as the owner is shown it: whether it works, its last characters and when it was last
-   checked — never the key. *@
-@if (Status is null)
+   checked — never the key — with the button that puts it to its provider again beside it. That there is none its
+   row says already. *@
+@if (Status is not null)
 {
-    <p class="admin-key-status admin-key-status-none">Not set</p>
-}
-else
-{
-    <p class="admin-key-status admin-key-status-@Status.State.ToString().ToLowerInvariant()">
-        <span class="admin-key-state">@Label(Status.State)</span>
-        @if (Status.LastCharacters.Length > 0)
-        {
-            <span class="admin-key-ending">ending in @Status.LastCharacters</span>
-        }
-        @if (Status.CheckedAt is { } checkedAt)
-        {
-            <span class="admin-key-checked">checked @AdminTime.Of(checkedAt)</span>
-        }
-        @if (Status.Reason is { } reason)
-        {
-            <span class="admin-key-reason">@reason</span>
-        }
-    </p>
+    <div class="admin-key-line">
+        <p class="admin-key-status">
+            <KeyPill State="Status.State" />
+            @if (Status.LastCharacters.Length > 0)
+            {
+                <span class="admin-key-ending">ending in <code>@Status.LastCharacters</code></span>
+            }
+            @if (Status.CheckedAt is { } checkedAt)
+            {
+                <span class="admin-key-checked">checked <AdminWhen At="checkedAt" /></span>
+            }
+            @if (Status.Reason is { } reason)
+            {
+                <span class="admin-key-reason">@reason</span>
+            }
+        </p>
+        <CheckAgainButton Checking="@Checking" Disabled="@Busy" OnCheck="OnCheck" />
+    </div>
 }
 
 @code {
-    [Parameter] public KeyStatus? Status { get; set; }
+    [Parameter, EditorRequired] public KeyStatus? Status { get; set; }
 
-    private static string Label(KeyState state) => state switch
-    {
-        KeyState.Working => "Working",
-        KeyState.Rejected => "Rejected",
-        _ => "Unchecked"
-    };
+    [Parameter, EditorRequired] public EventCallback OnCheck { get; set; }
+
+    [Parameter] public bool Checking { get; set; }
+
+    [Parameter] public bool Busy { get; set; }
 }

@@ -49,27 +49,26 @@ public partial class HouseholdMembersE2ETests(WebChatE2EFixture fixture)
             var code = page.GetByRole(AriaRole.Region, new PageGetByRoleOptions { Name = "New group code" });
             await Assertions.Expect(code.Locator("code")).ToHaveTextAsync(new Regex(@"^/bind [A-Za-z0-9_-]{20,}$"));
 
-            var row = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = name });
-            await Assertions.Expect(row).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-            // A one-time schedule of theirs due while they are disabled is refused and gone by the time they
-            // are re-enabled: the page says so rather than promise that it waits.
-            await Assertions.Expect(page.Locator(".admin-lede").First).ToContainTextAsync("a one-time schedule of theirs due meanwhile never runs");
-
+            var row = await OwnersPage.OpenRowAsync(page, name);
             await row.GetByLabel("Sees all conversations").CheckAsync();
             await row.GetByLabel("Reads everyone's Sugary log").CheckAsync();
-            await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save" }).ClickAsync();
+            await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save", Exact = true }).ClickAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
 
             await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Disable", Exact = true }).ClickAsync();
+            // A one-time schedule of theirs due while they are disabled is refused and gone by the time they
+            // are re-enabled: the question says so rather than promise that it waits.
+            await Assertions.Expect(row.GetByRole(AriaRole.Group, new LocatorGetByRoleOptions { Name = $"Disable {name}" }))
+                .ToContainTextAsync("a one-time schedule of theirs due meanwhile never runs");
             await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = $"Disable {name}" }).ClickAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
-            await Assertions.Expect(row).ToContainTextAsync("disabled");
+            await Assertions.Expect(row).ToContainTextAsync("Disabled");
             await Assertions.Expect(row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Recovery link" })).ToHaveCountAsync(0);
             (await MeAsync(memberSession)).ShouldBe(HttpStatusCode.Unauthorized);
 
             await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Re-enable" }).ClickAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
-            await Assertions.Expect(row).Not.ToContainTextAsync("disabled");
+            await Assertions.Expect(row).Not.ToContainTextAsync("Disabled");
             (await MeAsync(memberSession)).ShouldBe(HttpStatusCode.Unauthorized, "a re-enabled member signs in again");
 
             await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Recovery link" }).ClickAsync();
@@ -77,7 +76,7 @@ public partial class HouseholdMembersE2ETests(WebChatE2EFixture fixture)
             await ExpectEnrollmentForAsync(page, await minted.Locator("[data-member-link]").GetAttributeAsync("href"), name);
 
             await OwnersPage.OpenAsync(fixture, page, "Members");
-            row = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = name });
+            row = await OwnersPage.OpenRowAsync(page, name);
             await Assertions.Expect(row.GetByLabel("Sees all conversations")).ToBeCheckedAsync(new LocatorAssertionsToBeCheckedOptions { Timeout = 30_000 });
             await Assertions.Expect(row.GetByLabel("Reads everyone's Sugary log")).ToBeCheckedAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Invite someone" })).ToBeVisibleAsync();
@@ -107,13 +106,13 @@ public partial class HouseholdMembersE2ETests(WebChatE2EFixture fixture)
             await WebChatE2ETests.SelectAgentAsync(chat);
 
             await OwnersPage.OpenAsync(fixture, page, "Members");
-            var ownersOwn = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = owner }).GetByLabel("Uses WebChat");
+            var ownersOwn = (await OwnersPage.OpenRowAsync(page, owner)).GetByLabel("Uses WebChat");
             await Assertions.Expect(ownersOwn).ToBeCheckedAsync(new LocatorAssertionsToBeCheckedOptions { Timeout = 30_000 });
             await Assertions.Expect(ownersOwn).ToBeDisabledAsync();
 
-            var row = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = name });
+            var row = await OwnersPage.OpenRowAsync(page, name);
             await row.GetByLabel("Uses WebChat").UncheckAsync(new LocatorUncheckOptions { Timeout = 30_000 });
-            await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save" }).ClickAsync();
+            await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save", Exact = true }).ClickAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
 
             heard.Mark("saved off");
@@ -122,7 +121,7 @@ public partial class HouseholdMembersE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(chat.Locator("[data-no-webchat]")).ToBeVisibleAsync();
 
             await row.GetByLabel("Uses WebChat").CheckAsync();
-            await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save" }).ClickAsync();
+            await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save", Exact = true }).ClickAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
             await WebChatE2ETests.GotoWebChatAsync(chat, fixture.WebChatUrl);
             await WebChatE2ETests.SelectAgentAsync(chat);

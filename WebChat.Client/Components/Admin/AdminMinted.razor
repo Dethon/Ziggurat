@@ -1,0 +1,21 @@
+@* A link, a code or a credential that is shown this once: what it is, the thing itself and a button that copies it.
+   It takes the focus as it appears, which brings it on screen and has it read out: missed, it is minted again. *@
+<div class="admin-minted" role="region" aria-label="@Label" tabindex="-1" @ref="_root">
+    @ChildContent
+</div>
+
+@code {
+    private ElementReference _root;
+
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await _root.FocusAsync();
+        }
+    }
+}

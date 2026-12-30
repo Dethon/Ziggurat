@@ -193,4 +193,45 @@ public sealed class SpaceDraftsTests
         reloaded.PendingOf(draft, loaded).ShouldBe(AppReach.None);
         reloaded.ToSection().Spaces[4].Approved.ShouldBe(new AppReach { Reads = ["/sugary"], Writes = ["/timers", "/ha/light.*/turn_*"] });
     }
+
+    // What the page offers to save, and asks about before it is left.
+    [Fact]
+    public void ThePage_HasSomethingToSave_OnlyWhileItDiffersFromWhatWasLoaded()
+    {
+        var drafts = new SpaceDrafts(_loaded);
+        drafts.Changed.ShouldBeFalse();
+
+        drafts.All[1].Name = "Cocina";
+        drafts.Changed.ShouldBeTrue();
+        drafts.All[1].Name = "Kitchen";
+        drafts.Changed.ShouldBeFalse();
+
+        drafts.Move(2, -1);
+        drafts.Changed.ShouldBeTrue();
+        drafts.Move(1, 1);
+        drafts.Changed.ShouldBeFalse();
+
+        drafts.Remove(3);
+        drafts.Changed.ShouldBeTrue();
+    }
+
+    // The address a new space is offered from its name, which its owner may change before it is added.
+    [Theory]
+    [InlineData("Kitchen", "kitchen")]
+    [InlineData("  Sala de estar  ", "sala-de-estar")]
+    [InlineData("Habitación de Lucía", "habitacion-de-lucia")]
+    [InlineData("Mum & Dad's!", "mum-dad-s")]
+    [InlineData("厨房", "")]
+    public void AnAddress_IsOfferedFromTheName(string name, string slug) => SpaceDrafts.SlugFor(name).ShouldBe(slug);
+
+    [Fact]
+    public void AnAddressCanBeAdded_OnlyWhereItIsWellWrittenAndFree()
+    {
+        var drafts = new SpaceDrafts(_loaded);
+
+        drafts.Takes("pantry").ShouldBeTrue();
+        drafts.Takes("kitchen").ShouldBeFalse();
+        drafts.Takes("Pan try").ShouldBeFalse();
+        drafts.Takes("").ShouldBeFalse();
+    }
 }

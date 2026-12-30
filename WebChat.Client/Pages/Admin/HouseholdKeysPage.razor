@@ -6,221 +6,284 @@
 @using WebChat.Client.Components.Admin
 @using WebChat.Client.State.Admin
 @inject HouseholdKeysStore Store
+@inject HouseholdAgentsStore AgentsStore
 @inject IDispatcher Dispatcher
 
 <PageTitle>Household keys</PageTitle>
 
 <section class="admin-section" aria-labelledby="admin-keys-heading">
-    <h1 id="admin-keys-heading">Keys</h1>
-    <p class="admin-lede">
-        The keys the household's agents use. Each key is checked with its provider before it is saved, and is
-        never shown again: only whether it works and its last few characters.
-    </p>
+    <AdminPageHeader Id="admin-keys-heading" Title="Keys">
+        The accounts the household's agents run on. A key is checked before it is saved, and never shown again.
+    </AdminPageHeader>
 
     @if (_state.Keys is not { } keys)
     {
         @if (_state.Notice is { } notice)
         {
-            <AdminNoticeView Notice="notice" />
+            <AdminNoticeView Notice="notice" OnRetry="() => Dispatcher.Dispatch(new LoadHouseholdKeys())" />
         }
         else
         {
-            <p class="admin-status">Loading the household's keys</p>
+            <AdminLoading>Loading the household's keys</AdminLoading>
         }
     }
     else
     {
-        <form class="admin-form admin-key" aria-labelledby="admin-key-openrouter" @onsubmit="SaveOpenRouter">
-            <h2 id="admin-key-openrouter">OpenRouter</h2>
-            @if (keys.PaysWithDeploymentKey)
-            {
-                <p class="admin-field-hint">Until a key is set here, this household's agents run on the deployment's own key.</p>
-            }
-            else if (keys.NeedsOpenRouterKey)
-            {
-                <p class="admin-key-needed" role="note">
-                    The household's agents answer nobody until it has an OpenRouter key. Paste one from openrouter.ai to start.
-                </p>
-            }
-            <KeyStatusView Status="keys.OpenRouter" />
-            @if (keys.OpenRouter is not null)
-            {
-                <CheckAgainButton Label="@CheckLabel(KeyForm.OpenRouter, null)" Disabled="@Busy" OnCheck="() => Check(KeyForm.OpenRouter)" />
-            }
-            <label class="admin-field">
-                <span class="admin-field-label">@(keys.OpenRouter is null ? "API key" : "Replace the API key")</span>
-                <input name="openRouterKey" type="password" @bind="_openRouterKey" @bind:event="oninput"
-                       placeholder="sk-or-v1-…" spellcheck="false" autocomplete="off" required />
-            </label>
-            <div class="admin-actions">
-                <button type="submit" class="admin-save" disabled="@Busy">
-                    @(_state.Saving == KeyForm.OpenRouter ? "Checking" : "Save")
-                </button>
-            </div>
-            <KeyFormNotice Form="KeyForm.OpenRouter" State="_state" />
-        </form>
+        <h2 class="admin-group-heading">Models</h2>
+        <div class="admin-rows">
+            <AdminRow Name="OpenRouter" Open="@IsOpen(KeyForm.OpenRouter)" OpenChanged="open => Opened(KeyForm.OpenRouter, open)">
+                <About>Runs the agents, on any model it offers</About>
+                <Trail><KeyPill State="keys.OpenRouter?.State" /></Trail>
+                <ChildContent>
+                    <form class="admin-form" aria-label="OpenRouter key" @onsubmit="SaveOpenRouter">
+                        @if (keys.PaysWithDeploymentKey)
+                        {
+                            <p class="admin-field-hint">Until a key is set here, this household's agents run on the deployment's own key.</p>
+                        }
+                        else if (keys.NeedsOpenRouterKey)
+                        {
+                            <p class="admin-key-needed" role="note">
+                                The household's agents answer nobody until it has an OpenRouter key. Paste one from openrouter.ai to start.
+                            </p>
+                        }
+                        <KeyStatusView Status="keys.OpenRouter" Busy="@Busy" Checking="@IsChecking(KeyForm.OpenRouter)" OnCheck="() => Check(KeyForm.OpenRouter)" />
+                        <div class="admin-inline">
+                            <label class="admin-field">
+                                <span class="admin-field-label">@(keys.OpenRouter is null ? "API key" : "Replace the API key")</span>
+                                <input name="openRouterKey" type="password" @bind="_openRouterKey" @bind:event="oninput"
+                                       placeholder="sk-or-v1-…" spellcheck="false" autocomplete="off" required />
+                            </label>
+                            <button type="submit" class="admin-save" disabled="@(Busy || _openRouterKey.Trim().Length == 0)">@SaveLabel(KeyForm.OpenRouter)</button>
+                        </div>
+                        <KeyFormNotice Form="KeyForm.OpenRouter" State="_state" />
+                    </form>
+                </ChildContent>
+            </AdminRow>
 
-        @if (keys.ChatGptPlan is { } plan)
-        {
-            <ChatGptPlanForm Plan="plan" State="_state" />
-        }
+            @if (keys.ChatGptPlan is { } plan)
+            {
+                <AdminRow Name="ChatGPT plan" Open="@IsOpen(KeyForm.ChatGptPlan)" OpenChanged="open => Opened(KeyForm.ChatGptPlan, open)">
+                    <About>Pays for OpenAI's models, for everyone in the household</About>
+                    <Trail>
+                        <StatePill Tone="@(plan.State switch { ChatGptPlanState.Connected => "good", ChatGptPlanState.Ended => "bad", _ => "none" })">
+                            @(plan.State switch { ChatGptPlanState.Connected => "Connected", ChatGptPlanState.Ended => "Ended", _ => "Not connected" })
+                        </StatePill>
+                    </Trail>
+                    <ChildContent><ChatGptPlanForm Plan="plan" State="_state" /></ChildContent>
+                </AdminRow>
+            }
 
-        <form class="admin-form admin-key" aria-labelledby="admin-key-brave-search" @onsubmit="SaveBraveSearch">
-            <h2 id="admin-key-brave-search">Brave Search</h2>
-            <p class="admin-field-hint">
-                What the household's agents search the web with: until a key is set here they cannot search.
-                Saving or checking a key spends one search.
-            </p>
-            <KeyStatusView Status="keys.BraveSearch" />
-            @if (keys.BraveSearch is not null)
-            {
-                <CheckAgainButton Label="@CheckLabel(KeyForm.BraveSearch, null)" Disabled="@Busy" OnCheck="() => Check(KeyForm.BraveSearch)" />
-            }
-            <label class="admin-field">
-                <span class="admin-field-label">@(keys.BraveSearch is null ? "API key" : "Replace the API key")</span>
-                <input name="braveSearchKey" type="password" @bind="_braveSearchKey" @bind:event="oninput"
-                       spellcheck="false" autocomplete="off" required />
-            </label>
-            <div class="admin-actions">
-                <button type="submit" class="admin-save" disabled="@Busy">
-                    @(_state.Saving == KeyForm.BraveSearch ? "Checking" : "Save")
-                </button>
-            </div>
-            <KeyFormNotice Form="KeyForm.BraveSearch" State="_state" />
-        </form>
-
-        <form class="admin-form admin-key" aria-labelledby="admin-key-idealista" @onsubmit="SaveIdealista">
-            <h2 id="admin-key-idealista">Idealista</h2>
-            <KeyStatusView Status="keys.Idealista" />
-            @if (keys.Idealista is not null)
-            {
-                <CheckAgainButton Label="@CheckLabel(KeyForm.Idealista, null)" Disabled="@Busy" OnCheck="() => Check(KeyForm.Idealista)" />
-            }
-            <label class="admin-field">
-                <span class="admin-field-label">API key</span>
-                <input name="idealistaKey" type="password" @bind="_idealistaKey" @bind:event="oninput"
-                       spellcheck="false" autocomplete="off" required />
-            </label>
-            <label class="admin-field">
-                <span class="admin-field-label">Secret</span>
-                <input name="idealistaSecret" type="password" @bind="_idealistaSecret" @bind:event="oninput"
-                       spellcheck="false" autocomplete="off" required />
-            </label>
-            <div class="admin-actions">
-                <button type="submit" class="admin-save" disabled="@Busy">
-                    @(_state.Saving == KeyForm.Idealista ? "Checking" : "Save")
-                </button>
-            </div>
-            <KeyFormNotice Form="KeyForm.Idealista" State="_state" />
-        </form>
-
-        <form class="admin-form admin-key" aria-labelledby="admin-key-lemonade" @onsubmit="SaveLemonade">
-            <h2 id="admin-key-lemonade">Lemonade box</h2>
-            <p class="admin-field-hint">
-                A Lemonade server of the household's own: the models on it are offered to the household's
-                people in the chat's model menu while it answers, and run on it. @(keys.IsHome
-                    ? "Left empty, the deployment's own box is used."
-                    : "At an address, it must be reachable at a public https address.")
-            </p>
-            @if (keys.Lemonade is { ThroughKit: true } kit)
-            {
-                <p class="admin-key-kit">Through the tenant kit: @ConnectionText(kit.Connection)</p>
-            }
-            else if (keys.Lemonade is { } box)
-            {
-                <p class="admin-key-address">@box.ApiUrl</p>
-                <KeyStatusView Status="box.Status" />
-                <CheckAgainButton Label="@CheckLabel(KeyForm.Lemonade, null)" Disabled="@Busy" OnCheck="() => Check(KeyForm.Lemonade)" />
-            }
-            <fieldset class="admin-field admin-choice">
-                <legend class="admin-field-label">Reached</legend>
-                <label>
-                    <input type="radio" name="lemonadeReach" checked="@(!_lemonadeThroughKit)"
-                           @onchange="() => _lemonadeThroughKit = false" />
-                    At an address
-                </label>
-                <label>
-                    <input type="radio" name="lemonadeReach" checked="@_lemonadeThroughKit"
-                           @onchange="() => _lemonadeThroughKit = true" />
-                    Through the tenant kit
-                </label>
-            </fieldset>
-            @if (_lemonadeThroughKit)
-            {
-                <p class="admin-field-hint">
-                    For a box behind the household's router: nothing about it leaves the house. Add a server named
-                    lemonade on the Servers page, put its credential, the box's address on your network and its
-                    key, if it checks one, in the kit's .env (TUNNEL_CREDENTIAL_LEMONADE, LEMONADE_URL,
-                    LEMONADE_API_KEY), and start the kit with --profile lemonade.
-                </p>
-            }
-            else
-            {
-                <label class="admin-field">
-                    <span class="admin-field-label">Address</span>
-                    <input name="lemonadeUrl" type="url" @bind="_lemonadeUrl" @bind:event="oninput"
-                           placeholder="https://lemonade.example.org/api/v1" spellcheck="false" autocomplete="off" required />
-                    <span class="admin-field-hint">Its API's base, ending in /api/v1.</span>
-                </label>
-                <label class="admin-field">
-                    <span class="admin-field-label">API key</span>
-                    <input name="lemonadeKey" type="password" @bind="_lemonadeKey" @bind:event="oninput"
-                           spellcheck="false" autocomplete="off" />
-                    <span class="admin-field-hint">Only if the box checks one.</span>
-                </label>
-            }
-            <div class="admin-actions">
-                <button type="submit" class="admin-save" disabled="@Busy">
-                    @(_state.Saving == KeyForm.Lemonade ? (_lemonadeThroughKit ? "Saving" : "Checking") : "Save")
-                </button>
-                @if (keys.Lemonade is not null)
-                {
-                    <button type="button" class="admin-secondary" disabled="@Busy"
-                            @onclick="RemoveLemonade">Remove</button>
-                }
-            </div>
-            <KeyFormNotice Form="KeyForm.Lemonade" State="_state" />
-        </form>
-
-        <form class="admin-form admin-key" aria-labelledby="admin-key-telegram" @onsubmit="SaveTelegram">
-            <h2 id="admin-key-telegram">Telegram bots</h2>
-            <p class="admin-field-hint">A bot of the household's own answers as one of its agents, named by the agent's id.</p>
-            @if (keys.TelegramBots.Count > 0)
-            {
-                <ul class="admin-key-bots">
-                    @foreach (var bot in keys.TelegramBots)
+            <AdminRow Name="Lemonade box" Open="@IsOpen(KeyForm.Lemonade)" OpenChanged="open => Opened(KeyForm.Lemonade, open)">
+                <About>Models on a machine of the household's own, offered in the chat while it answers</About>
+                <Trail>
+                    @if (keys.Lemonade is { ThroughKit: true } through)
                     {
-                        <li>
-                            <span class="admin-key-agent">@bot.AgentId</span> <KeyStatusView Status="bot.Key" />
-                            <CheckAgainButton Label="@CheckLabel(KeyForm.Telegram, bot.AgentId)" Disabled="@Busy"
-                                              OnCheck="() => Check(KeyForm.Telegram, bot.AgentId)" />
-                        </li>
+                        <ServerPill Connection="@(through.Connection ?? ServerConnection.Unknown)" />
                     }
-                </ul>
-            }
-            <label class="admin-field">
-                <span class="admin-field-label">Agent</span>
-                <input name="telegramAgent" @bind="_telegramAgent" @bind:event="oninput" placeholder="jonas"
-                       spellcheck="false" autocomplete="off" required />
-            </label>
-            <label class="admin-field">
-                <span class="admin-field-label">Bot token</span>
-                <input name="telegramToken" type="password" @bind="_telegramToken" @bind:event="oninput"
-                       placeholder="123456789:AA…" spellcheck="false" autocomplete="off" required />
-                <span class="admin-field-hint">As BotFather gives it.</span>
-            </label>
-            <div class="admin-actions">
-                <button type="submit" class="admin-save" disabled="@Busy">
-                    @(_state.Saving == KeyForm.Telegram ? "Checking" : "Save")
-                </button>
-            </div>
-            <KeyFormNotice Form="KeyForm.Telegram" State="_state" />
-        </form>
+                    else
+                    {
+                        <KeyPill State="keys.Lemonade?.Status?.State" />
+                    }
+                </Trail>
+                <ChildContent>
+                    <form class="admin-form" aria-label="Lemonade box" @onsubmit="SaveLemonade">
+                        @if (keys.Lemonade is { ThroughKit: true } kit)
+                        {
+                            <p class="admin-key-kit">Through the tenant kit: @ConnectionText(kit.Connection)</p>
+                        }
+                        else if (keys.Lemonade is { } box)
+                        {
+                            <p class="admin-key-address"><code>@box.ApiUrl</code></p>
+                            <KeyStatusView Status="box.Status" Busy="@Busy" Checking="@IsChecking(KeyForm.Lemonade)" OnCheck="() => Check(KeyForm.Lemonade)" />
+                        }
+                        else if (keys.IsHome)
+                        {
+                            <p class="admin-field-hint">With none set, the deployment's own box is used.</p>
+                        }
+                        <fieldset class="admin-choice">
+                            <legend class="admin-field-label">How it is reached</legend>
+                            <label>
+                                <input type="radio" name="lemonadeReach" checked="@(!_lemonadeThroughKit)"
+                                       @onchange="() => _lemonadeThroughKit = false" />
+                                <span class="admin-setting-text">
+                                    <span>At an address</span>
+                                    <span class="admin-field-hint">@(keys.IsHome ? "One the deployment can reach." : "A public https address.")</span>
+                                </span>
+                            </label>
+                            <label>
+                                <input type="radio" name="lemonadeReach" checked="@_lemonadeThroughKit"
+                                       @onchange="() => _lemonadeThroughKit = true" />
+                                <span class="admin-setting-text">
+                                    <span>Through the tenant kit</span>
+                                    <span class="admin-field-hint">Behind your router: nothing about it leaves the house.</span>
+                                </span>
+                            </label>
+                        </fieldset>
+                        @if (_lemonadeThroughKit)
+                        {
+                            <ol class="admin-steps">
+                                <li>Add a server named <code>lemonade</code> on the <a href="@AdminArea.Servers">Servers page</a>.</li>
+                                <li>
+                                    In the kit's <code>.env</code>, set <code>TUNNEL_CREDENTIAL_LEMONADE</code> to its credential,
+                                    <code>LEMONADE_URL</code> to the box's address on your network, and <code>LEMONADE_API_KEY</code> if it checks a key.
+                                </li>
+                                <li>Start the kit with <code>--profile lemonade</code>, and save here.</li>
+                            </ol>
+                        }
+                        else
+                        {
+                            <label class="admin-field">
+                                <span class="admin-field-label">Address</span>
+                                <input name="lemonadeUrl" type="url" @bind="_lemonadeUrl" @bind:event="oninput"
+                                       placeholder="https://lemonade.example.org/api/v1" spellcheck="false" autocomplete="off" required />
+                                <span class="admin-field-hint">Its API's base, ending in /api/v1.</span>
+                            </label>
+                            <label class="admin-field">
+                                <span class="admin-field-label">API key</span>
+                                <input name="lemonadeKey" type="password" @bind="_lemonadeKey" @bind:event="oninput"
+                                       spellcheck="false" autocomplete="off" />
+                                <span class="admin-field-hint">Only if the box checks one.</span>
+                            </label>
+                        }
+                        <div class="admin-actions">
+                            @if (keys.Lemonade is not null)
+                            {
+                                <button type="button" class="admin-danger" disabled="@Busy"
+                                        @onclick="() => Dispatcher.Dispatch(new RemoveLemonadeBox())">Remove</button>
+                            }
+                            <button type="submit" class="admin-save" disabled="@Busy">
+                                @(_state.Saving == KeyForm.Lemonade ? (_lemonadeThroughKit ? "Saving" : "Checking") : "Save")
+                            </button>
+                        </div>
+                        <KeyFormNotice Form="KeyForm.Lemonade" State="_state" />
+                    </form>
+                </ChildContent>
+            </AdminRow>
+        </div>
+
+        <h2 class="admin-group-heading">Search</h2>
+        <div class="admin-rows">
+            <AdminRow Name="Brave Search" Open="@IsOpen(KeyForm.BraveSearch)" OpenChanged="open => Opened(KeyForm.BraveSearch, open)">
+                <About>Searches the web: without a key the agents cannot</About>
+                <Trail><KeyPill State="keys.BraveSearch?.State" /></Trail>
+                <ChildContent>
+                    <form class="admin-form" aria-label="Brave Search key" @onsubmit="SaveBraveSearch">
+                        <KeyStatusView Status="keys.BraveSearch" Busy="@Busy" Checking="@IsChecking(KeyForm.BraveSearch)" OnCheck="() => Check(KeyForm.BraveSearch)" />
+                        <div class="admin-inline">
+                            <label class="admin-field">
+                                <span class="admin-field-label">@(keys.BraveSearch is null ? "API key" : "Replace the API key")</span>
+                                <input name="braveSearchKey" type="password" @bind="_braveSearchKey" @bind:event="oninput"
+                                       spellcheck="false" autocomplete="off" required />
+                            </label>
+                            <button type="submit" class="admin-save" disabled="@(Busy || _braveSearchKey.Trim().Length == 0)">@SaveLabel(KeyForm.BraveSearch)</button>
+                        </div>
+                        <p class="admin-field-hint">Saving or checking a key spends one search.</p>
+                        <KeyFormNotice Form="KeyForm.BraveSearch" State="_state" />
+                    </form>
+                </ChildContent>
+            </AdminRow>
+
+            <AdminRow Name="Idealista" Open="@IsOpen(KeyForm.Idealista)" OpenChanged="open => Opened(KeyForm.Idealista, open)">
+                <About>Searches homes for sale and to rent</About>
+                <Trail><KeyPill State="keys.Idealista?.State" /></Trail>
+                <ChildContent>
+                    <form class="admin-form" aria-label="Idealista keys" @onsubmit="SaveIdealista">
+                        <KeyStatusView Status="keys.Idealista" Busy="@Busy" Checking="@IsChecking(KeyForm.Idealista)" OnCheck="() => Check(KeyForm.Idealista)" />
+                        <div class="admin-inline">
+                            <label class="admin-field">
+                                <span class="admin-field-label">API key</span>
+                                <input name="idealistaKey" type="password" @bind="_idealistaKey" @bind:event="oninput"
+                                       spellcheck="false" autocomplete="off" required />
+                            </label>
+                            <label class="admin-field">
+                                <span class="admin-field-label">Secret</span>
+                                <input name="idealistaSecret" type="password" @bind="_idealistaSecret" @bind:event="oninput"
+                                       spellcheck="false" autocomplete="off" required />
+                            </label>
+                            <button type="submit" class="admin-save" disabled="@(Busy || _idealistaKey.Trim().Length == 0 || _idealistaSecret.Trim().Length == 0)">@SaveLabel(KeyForm.Idealista)</button>
+                        </div>
+                        <KeyFormNotice Form="KeyForm.Idealista" State="_state" />
+                    </form>
+                </ChildContent>
+            </AdminRow>
+        </div>
+
+        <h2 class="admin-group-heading">Messaging</h2>
+        <div class="admin-rows">
+            <AdminRow Name="Telegram bots" Open="@IsOpen(KeyForm.Telegram)" OpenChanged="open => Opened(KeyForm.Telegram, open)">
+                <About>Bots of the household's own, each answering as one of its agents</About>
+                <Trail>
+                    @if (keys.TelegramBots.Count == 0)
+                    {
+                        <KeyPill State="null" />
+                    }
+                    else if (keys.TelegramBots.FirstOrDefault(bot => bot.Key.State != KeyState.Working) is { } failing)
+                    {
+                        <KeyPill State="failing.Key.State" />
+                    }
+                    else
+                    {
+                        <KeyPill State="KeyState.Working" />
+                    }
+                </Trail>
+                <ChildContent>
+                    <form class="admin-form" aria-label="Telegram bots" @onsubmit="SaveTelegram">
+                        @if (keys.TelegramBots.Count > 0)
+                        {
+                            <ul class="admin-key-bots">
+                                @foreach (var bot in keys.TelegramBots)
+                                {
+                                    <li>
+                                        <strong>@AgentName(bot.AgentId)</strong>
+                                        <KeyStatusView Status="bot.Key" Busy="@Busy" Checking="@IsChecking(KeyForm.Telegram, bot.AgentId)"
+                                                       OnCheck="() => Check(KeyForm.Telegram, bot.AgentId)" />
+                                    </li>
+                                }
+                            </ul>
+                        }
+                        <div class="admin-inline">
+                            <label class="admin-field">
+                                <span class="admin-field-label">Answers as</span>
+                                @* By name while the agents are known; by the id the bot is saved under while they are not. *@
+                                @if (_agents.Count > 0)
+                                {
+                                    <span class="admin-select">
+                                        <select name="telegramAgent" @bind="_telegramAgent" required>
+                                            <option value="">Pick an agent</option>
+                                            @foreach (var agent in _agents)
+                                            {
+                                                <option value="@agent.Id">@agent.Name</option>
+                                            }
+                                        </select>
+                                        <Icon Glyph="Icons.ChevronRight" Size="16" />
+                                    </span>
+                                }
+                                else
+                                {
+                                    <input name="telegramAgent" @bind="_telegramAgent" @bind:event="oninput" placeholder="The agent's id"
+                                           spellcheck="false" autocomplete="off" required />
+                                }
+                            </label>
+                            <label class="admin-field">
+                                <span class="admin-field-label">Bot token</span>
+                                <input name="telegramToken" type="password" @bind="_telegramToken" @bind:event="oninput"
+                                       placeholder="123456789:AA…" spellcheck="false" autocomplete="off" required />
+                            </label>
+                            <button type="submit" class="admin-save" disabled="@(Busy || _telegramAgent.Trim().Length == 0 || _telegramToken.Trim().Length == 0)">@SaveLabel(KeyForm.Telegram)</button>
+                        </div>
+                        <p class="admin-field-hint">BotFather gives the token, in Telegram. A second one for the same agent replaces the first.</p>
+                        <KeyFormNotice Form="KeyForm.Telegram" State="_state" />
+                    </form>
+                </ChildContent>
+            </AdminRow>
+        </div>
     }
 </section>
 
 @code {
     private HouseholdKeysState _state = HouseholdKeysState.Initial;
+    private IReadOnlyList<AdminAgent> _agents = [];
+    private KeyForm? _open;
     private string _openRouterKey = "";
     private string _braveSearchKey = "";
     private string _idealistaKey = "";
@@ -234,6 +297,14 @@
     protected override void OnInitialized()
     {
         Subscribe(Store.StateObservable, state => state, state => _state = state);
+        // The key without which nobody is answered is what its owner was brought here for.
+        Subscribe(Store.StateObservable, state => state.Keys?.NeedsOpenRouterKey ?? false, needed =>
+        {
+            if (needed)
+            {
+                _open = KeyForm.OpenRouter;
+            }
+        });
         // The slot opens on the way the box is saved, and follows a save or a removal of it.
         Subscribe(Store.StateObservable, state => state.Keys?.Lemonade?.ThroughKit ?? false,
             throughKit => _lemonadeThroughKit = throughKit);
@@ -260,8 +331,17 @@
                     break;
             }
         });
+        // Whose names the bots answer under.
+        Subscribe(AgentsStore.StateObservable, state => state.Agents, agents => _agents = agents?.Agents ?? []);
         Dispatcher.Dispatch(new LoadHouseholdKeys());
+        Dispatcher.Dispatch(new LoadHouseholdAgents());
     }
+
+    private bool IsOpen(KeyForm form) => _open == form;
+
+    private void Opened(KeyForm form, bool open) => _open = open ? form : null;
+
+    private string AgentName(string agentId) => _agents.FirstOrDefault(agent => agent.Id == agentId)?.Name ?? agentId;
 
     private void SaveOpenRouter() => Dispatcher.Dispatch(new SaveOpenRouterKey(new OpenRouterKey(_openRouterKey.Trim())));
 
@@ -282,13 +362,12 @@
         _ => "the deployment could not say whether it is connected just now"
     };
 
-    private void RemoveLemonade() => Dispatcher.Dispatch(new RemoveLemonadeBox());
-
     // One save or check at a time: the owners' changes to a household run one at a time anyway.
     private bool Busy => _state.Saving is not null || _state.Checking is not null;
 
-    private string CheckLabel(KeyForm form, string? agentId) =>
-        _state.Checking == new KeyCheck(form, agentId) ? "Checking" : "Check again";
+    private string SaveLabel(KeyForm form) => _state.Saving == form ? "Checking" : "Save";
+
+    private bool IsChecking(KeyForm form, string? agentId = null) => _state.Checking == new KeyCheck(form, agentId);
 
     private void Check(KeyForm form, string? agentId = null) => Dispatcher.Dispatch(new CheckHouseholdKey(form, agentId));
 

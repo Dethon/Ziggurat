@@ -143,3 +143,15 @@ window.messageActions = {
         };
     }
 };
+
+// An admin row just opened, brought on screen: the row open before it closes above it, which moves it under the
+// hand that opened it. One taller than the screen is shown from its top.
+window.adminRow = {
+    show: function (row) {
+        const page = row.closest('.admin-content');
+        row.scrollIntoView({
+            block: row.offsetHeight > page.clientHeight * 0.8 ? 'start' : 'nearest',
+            behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+        });
+    }
+};

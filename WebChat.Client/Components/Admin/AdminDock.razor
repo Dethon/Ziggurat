@@ -1,0 +1,76 @@
+@using WebChat.Client.State.Admin
+@inject NavigationManager Navigation
+
+@* The foot of an admin page, on screen wherever the page is scrolled to: that there are changes to save, how the
+   last one came out, and, on the way to another page with changes unsaved, whether to leave them. A page saving its
+   rows one at a time gives no OnDiscard: each row has its own way to save, and only the question is asked here.
+   In a page's form, so its Save is the form's. *@
+<NavigationLock ConfirmExternalNavigation="@Unsaved" OnBeforeInternalNavigation="Ask" />
+
+<div class="admin-dock">
+    @if (_leavingTo is not null && Unsaved)
+    {
+        <div class="admin-dock-bar admin-dock-asking" role="alertdialog" aria-label="Unsaved changes">
+            <span class="admin-dock-text">Leave without saving your changes?</span>
+            <button type="button" class="admin-secondary" @onclick="() => _leavingTo = null">Stay</button>
+            <button type="button" class="admin-danger" @onclick="Leave">Leave</button>
+        </div>
+    }
+    else
+    {
+        @if (Said is { } notice)
+        {
+            <AdminNoticeView Notice="notice" OnClose="() => _closed = notice" />
+        }
+        @if (Saves)
+        {
+            <div class="admin-dock-bar">
+                <span class="admin-dock-text">Unsaved changes</span>
+                <button type="button" class="admin-secondary" disabled="@Saving" @onclick="DiscardAsync">Discard</button>
+                <button type="submit" class="admin-save" disabled="@Saving">@(Saving ? "Saving" : "Save changes")</button>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private string? _leavingTo;
+    private bool _leaving;
+    private AdminNotice? _closed;
+
+    [Parameter, EditorRequired] public AdminNotice? Notice { get; set; }
+
+    // Whether the page differs from what is saved.
+    [Parameter] public bool Unsaved { get; set; }
+
+    [Parameter] public bool Saving { get; set; }
+
+    [Parameter] public EventCallback OnDiscard { get; set; }
+
+    private bool Saves => Unsaved && OnDiscard.HasDelegate;
+
+    // "Saved." is not said beside a change made since, nor a refusal once it was closed or its change discarded.
+    private AdminNotice? Said =>
+        Notice is null || ReferenceEquals(Notice, _closed) || (Saves && Notice.Kind == AdminNoticeKind.Saved) ? null : Notice;
+
+    private void Ask(LocationChangingContext leaving)
+    {
+        if (Unsaved && !_leaving)
+        {
+            leaving.PreventNavigation();
+            _leavingTo = leaving.TargetLocation;
+        }
+    }
+
+    private void Leave()
+    {
+        _leaving = true;
+        Navigation.NavigateTo(_leavingTo!);
+    }
+
+    private Task DiscardAsync()
+    {
+        _closed = Notice;
+        return OnDiscard.InvokeAsync();
+    }
+}

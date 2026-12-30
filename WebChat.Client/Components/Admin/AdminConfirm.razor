@@ -1,0 +1,37 @@
+@* The question before something that is not simply undone, in the row it is about: what it does, and the way back
+   before the way on. It takes the focus as it appears, which brings it on screen: asked at the foot of a long row,
+   it was below the fold. *@
+<div class="admin-confirm" role="group" aria-label="@Label" tabindex="-1" @ref="_root">
+    @ChildContent
+    <div class="admin-actions">
+        <button type="button" class="admin-secondary" @onclick="OnKeep">@Keep</button>
+        <button type="button" class="admin-danger" disabled="@Waiting" @onclick="OnConfirm">@Confirm</button>
+    </div>
+</div>
+
+@code {
+    private ElementReference _root;
+
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    [Parameter] public string Keep { get; set; } = "Keep it";
+
+    [Parameter, EditorRequired] public string Confirm { get; set; } = "";
+
+    // Not to be confirmed yet: what it would do is still being looked up, or another change is being saved.
+    [Parameter] public bool Waiting { get; set; }
+
+    [Parameter, EditorRequired] public EventCallback OnKeep { get; set; }
+
+    [Parameter, EditorRequired] public EventCallback OnConfirm { get; set; }
+
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await _root.FocusAsync();
+        }
+    }
+}

@@ -1,0 +1,42 @@
+@using WebChat.Client.State.Admin
+
+@* One app's limit of one kind. One kept for an app no longer listed is only removed; none is kept where the other
+   kind's is all that is known of the app. *@
+<div class="admin-limit">
+    <label class="admin-field">
+        <span class="admin-field-label">@Label</span>
+        <input type="number" name="@Name" min="0" max="@Max" step="1" inputmode="numeric" placeholder="@Unset"
+               value="@Draft?.Limit" disabled="@(!Editable)" @oninput="Typed" />
+    </label>
+    @if (Draft is { Listed: false, Limit: not null } && !Listed)
+    {
+        <button type="button" class="admin-secondary admin-small" aria-label="@($"Remove its limit: {Label}")" @onclick="() => SetAsync(null)">Remove its limit</button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    [Parameter, EditorRequired] public int Max { get; set; }
+
+    [Parameter, EditorRequired] public AppLimitDraft? Draft { get; set; }
+
+    [Parameter, EditorRequired] public bool Listed { get; set; }
+
+    // What holds while the field is empty.
+    [Parameter, EditorRequired] public string Unset { get; set; } = "";
+
+    [Parameter, EditorRequired] public EventCallback Changed { get; set; }
+
+    private bool Editable => Draft is { Listed: true };
+
+    private Task Typed(ChangeEventArgs change) => SetAsync(int.TryParse(change.Value as string, out var limit) ? limit : null);
+
+    private Task SetAsync(int? limit)
+    {
+        Draft!.Limit = limit;
+        return Changed.InvokeAsync();
+    }
+}

@@ -1,0 +1,10 @@
+@using Domain.DTOs.Admin
+
+@* Whether a server's tunnel is open. The relay not answering is not known, never offline. *@
+<StatePill Tone="@(Connection switch { ServerConnection.Connected => "good", ServerConnection.Offline => "none", _ => "unsure" })">
+    @(Connection switch { ServerConnection.Connected => "Connected", ServerConnection.Offline => "Offline", _ => "Unknown" })
+</StatePill>
+
+@code {
+    [Parameter, EditorRequired] public ServerConnection Connection { get; set; }
+}

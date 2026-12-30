@@ -1,0 +1,10 @@
+@using Domain.DTOs.Admin
+
+@* How a key stands, in one word: on its row, and beside the rest of what is known of it once open. *@
+<StatePill Tone="@(State switch { KeyState.Working => "good", KeyState.Rejected => "bad", null => "none", _ => "unsure" })">
+    @(State switch { KeyState.Working => "Working", KeyState.Rejected => "Rejected", null => "Not set", _ => "Unchecked" })
+</StatePill>
+
+@code {
+    [Parameter, EditorRequired] public KeyState? State { get; set; }
+}

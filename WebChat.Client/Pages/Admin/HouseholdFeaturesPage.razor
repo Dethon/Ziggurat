@@ -10,51 +10,46 @@
 <PageTitle>Household features</PageTitle>
 
 <section class="admin-section" aria-labelledby="admin-features-heading">
-    <h1 id="admin-features-heading">Features</h1>
-    <p class="admin-lede">
-        What the household's agents may do beyond talking. A feature turned off is gone from every agent's
-        next reply, and back on the one after it is turned on again.
-    </p>
+    <AdminPageHeader Id="admin-features-heading" Title="Features">
+        What the household's agents may do beyond talking, from their next reply on.
+    </AdminPageHeader>
 
     @if (_state.Features is null)
     {
         @if (_state.Notice is { } notice)
         {
-            <AdminNoticeView Notice="notice" />
+            <AdminNoticeView Notice="notice" OnRetry="() => Dispatcher.Dispatch(new LoadHouseholdFeatures())" />
         }
         else
         {
-            <p class="admin-status">Loading the household's features</p>
+            <AdminLoading>Loading the household's features</AdminLoading>
         }
     }
     else
     {
         <form class="admin-form" @onsubmit="Save">
-            @foreach (var feature in _features)
-            {
-                <label class="admin-toggle">
-                    <input type="checkbox" name="@feature.Name" @bind="feature.On" />
-                    <span class="admin-toggle-text">
-                        <span class="admin-field-label">@feature.Label</span>
-                        <span class="admin-field-hint">@feature.Hint</span>
+            <div class="admin-card admin-settings">
+                @foreach (var feature in _features)
+                {
+                    <label class="admin-toggle">
+                        <span class="admin-setting-text">
+                            <span class="admin-field-label">@feature.Label</span>
+                            <span class="admin-field-hint">@feature.Hint</span>
+                        </span>
+                        <input type="checkbox" class="admin-switch" name="@feature.Name" @bind="feature.On" />
+                    </label>
+                }
+                @* Shown, never changed here: the operator's alone (HouseholdFeaturesAdmin keeps an owner's save off it). *@
+                <label class="admin-toggle admin-toggle-fixed">
+                    <span class="admin-setting-text">
+                        <span class="admin-field-label">Apps</span>
+                        <span class="admin-field-hint">@FeatureHints.Apps</span>
                     </span>
+                    <input type="checkbox" class="admin-switch" name="apps" checked="@_state.Features.Apps" disabled />
                 </label>
-            }
-            @* Shown, never changed here: the operator's alone (HouseholdFeaturesAdmin keeps an owner's save off it). *@
-            <label class="admin-toggle admin-toggle-fixed">
-                <input type="checkbox" name="apps" checked="@_state.Features.Apps" disabled />
-                <span class="admin-toggle-text">
-                    <span class="admin-field-label">Apps</span>
-                    <span class="admin-field-hint">@FeatureHints.Apps</span>
-                </span>
-            </label>
-            <div class="admin-actions">
-                <button type="submit" class="admin-save" disabled="@_state.Saving">@(_state.Saving ? "Saving" : "Save")</button>
             </div>
-            @if (_state.Notice is { } notice)
-            {
-                <AdminNoticeView Notice="notice" />
-            }
+            <AdminDock Notice="_state.Notice" Unsaved="@(Edited != _state.Features)" Saving="_state.Saving"
+                       OnDiscard="() => Show(_state.Features)" />
         </form>
     }
 </section>
@@ -65,30 +60,33 @@
 
     protected override void OnInitialized()
     {
-        Subscribe(Store.StateObservable, state => state, state => _state = state);
         // The toggles take what the admin API answered — on opening and after a save — and are the
         // owner's to change in between.
         Subscribe(Store.StateObservable, state => state.Features, features =>
         {
             if (features is not null)
             {
-                _features =
-                [
-                    new("scheduling", "Schedules and reminders", "Agents set up messages and tasks for later.", features.Scheduling),
-                    new("timers", "Timers and alarms", FeatureHints.Timers, features.Timers),
-                    new("sugary", "Sugary", FeatureHints.Sugary, features.Sugary),
-                    new("idealista", "Idealista", "Agents search homes for sale and to rent, on the household's own Idealista keys.", features.Idealista),
-                    new("memory", "Memory", "Agents remember what people tell them from one conversation to the next.", features.Memory),
-                    new("workers", "Workers", "Agents hand parts of a long task to workers that run beside them.", features.Workers)
-                ];
+                Show(features);
             }
         });
+        // Last: what is on the page is compared with it as it is drawn.
+        Subscribe(Store.StateObservable, state => state, state => _state = state);
         Dispatcher.Dispatch(new LoadHouseholdFeatures());
     }
 
+    private void Show(FeaturesSection features) => _features =
+    [
+        new("scheduling", "Schedules and reminders", "Agents set up messages and tasks for later.", features.Scheduling),
+        new("timers", "Timers and alarms", FeatureHints.Timers, features.Timers),
+        new("memory", "Memory", "Agents remember what people tell them from one conversation to the next.", features.Memory),
+        new("workers", "Workers", "Agents hand parts of a long task to workers that run beside them.", features.Workers),
+        new("sugary", "Sugary", FeatureHints.Sugary, features.Sugary),
+        new("idealista", "Idealista", "Agents search homes for sale and to rent, on the household's own Idealista keys.", features.Idealista)
+    ];
+
     private bool IsOn(string name) => _features.Single(f => f.Name == name).On;
 
-    private void Save() => Dispatcher.Dispatch(new SaveHouseholdFeatures(new FeaturesSection
+    private FeaturesSection Edited => new()
     {
         Scheduling = IsOn("scheduling"),
         Timers = IsOn("timers"),
@@ -98,7 +96,9 @@
         Workers = IsOn("workers"),
         // Sent as loaded: the operator's, and kept as stored whatever is sent.
         Apps = Store.State.Features?.Apps ?? false
-    }, Store.State.Features));
+    };
+
+    private void Save() => Dispatcher.Dispatch(new SaveHouseholdFeatures(Edited, Store.State.Features));
 
     private sealed class FeatureToggle(string name, string label, string hint, bool on)
     {

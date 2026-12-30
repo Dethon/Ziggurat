@@ -199,9 +199,9 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(owner).ToHaveURLAsync(new Regex("/admin/members$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
         }
 
-        var row = owner.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = name });
+        var row = await OwnersPage.OpenRowAsync(owner, name);
         await row.GetByLabel("Sees all conversations").SetCheckedAsync(seesAll, new LocatorSetCheckedOptions { Timeout = 60_000 });
-        await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save" }).ClickAsync();
+        await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save", Exact = true }).ClickAsync();
         await Assertions.Expect(owner.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
     }
 

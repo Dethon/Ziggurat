@@ -5,186 +5,165 @@
 @using Domain.DTOs.Household
 @using WebChat.Client.Components.Admin
 @using WebChat.Client.State.Admin
-@inject HouseholdAppAsksStore Store
+@inject HouseholdAppAsksStore AsksStore
 @inject HouseholdAppStorageStore StorageStore
 @inject IDispatcher Dispatcher
 
 <PageTitle>Household apps</PageTitle>
 
+@* One page over two sections of the household, each read and saved on its own: an app is one row with both its
+   limits, and a save sends the sections that changed. *@
 <section class="admin-section" aria-labelledby="admin-apps-heading">
-    <h1 id="admin-apps-heading">Apps</h1>
-    <h2>Asks</h2>
-    <p class="admin-lede">
-        An app the household's agents built may ask its assistant for an answer, and each ask is a turn of the
-        assistant paid from the household's credit. Each app may ask so many times a day, counted for the whole
-        household together over the last 24 hours. Set how many for every app here, and for one app on its own;
-        an app past its limit tells whoever is using it, and asks again as the day rolls on.
-    </p>
+    <AdminPageHeader Id="admin-apps-heading" Title="Apps">
+        How much the apps your agents built may ask of the assistant, which the household pays for, and how much they may store.
+    </AdminPageHeader>
 
-    @if (_state.Notice is { } notice)
+    @if (_asks.AppAsks is null && _storage.AppStorage is null)
     {
-        <AdminNoticeView Notice="notice" />
+        @if (_notice is not null)
+        {
+            <AdminNoticeView Notice="_notice" OnRetry="Read" />
+        }
+        else
+        {
+            <AdminLoading>Loading the household's apps</AdminLoading>
+        }
     }
-
-    @if (_state.AppAsks is { } loaded)
+    else
     {
         <form class="admin-form" @onsubmit="Save" aria-label="The household's app limits">
-            <label class="admin-field">
-                <span class="admin-field-label">Asks per day, each app, whole household</span>
-                <input type="number" name="householdCap" min="0" max="@AppAsksSection.MaxDailyCap" step="1" inputmode="numeric"
-                       @bind="_drafts.Household" placeholder="The deployment's limit" />
-                <span class="admin-field-hint">
-                    For every app without a limit of its own. Empty: the limit whoever runs this deployment set. 0 stops
-                    the household's apps asking at all.
-                </span>
-            </label>
-
-            @if (loaded.Apps is null)
+            @if (_asks.AppAsks is not null)
             {
-                <p class="admin-status">@AdminSpaces.AppsUnavailableMessage Limits already set are shown by app id; they can be removed, not changed.</p>
-            }
-            else if (loaded.Apps.Count == 0)
-            {
-                <p class="admin-status">The household has no published apps yet.</p>
-            }
-
-            @foreach (var app in _drafts.Apps)
-            {
-                <article class="admin-agent" aria-label="@app.Name">
-                    <header class="admin-agent-header">
-                        <h3>@app.Name</h3>
-                        <span class="admin-agent-meta">
-                            @if (app.Listed)
-                            {
-                                <span>Made by @(app.AuthorName is { Length: > 0 } author ? author : "a former member")</span>
-                            }
-                            else
-                            {
-                                <span class="admin-agent-default">not among the household's published apps just now</span>
-                            }
-                        </span>
-                    </header>
-                    <label class="admin-field">
-                        <span class="admin-field-label">Asks per day, this app, whole household</span>
-                        <input type="number" name="appCap" min="0" max="@AppAsksSection.MaxDailyCap" step="1" inputmode="numeric"
-                               @bind="app.Limit" placeholder="The household's limit" disabled="@(!app.Listed)" />
-                        <span class="admin-field-hint">Empty: the limit for every app, above.</span>
-                    </label>
-                    @if (!app.Listed && app.Limit is not null)
-                    {
-                        <div class="admin-actions">
-                            <button type="button" class="admin-secondary" @onclick="() => app.Limit = null">Remove its limit</button>
-                        </div>
-                    }
-                </article>
-            }
-
-            <div class="admin-actions">
-                <button type="submit" class="admin-save" disabled="@_state.Saving">@(_state.Saving ? "Saving" : "Save limits")</button>
-            </div>
-        </form>
-    }
-    else if (_state.Notice is null)
-    {
-        <p class="admin-status">Loading the household's apps</p>
-    }
-</section>
-
-<section class="admin-section" aria-labelledby="admin-apps-storage-heading">
-    <h2 id="admin-apps-storage-heading">Storage</h2>
-    <p class="admin-lede">
-        Each app keeps its files and their history on this deployment's disk, up to the limit whoever runs it set.
-        Give one app a limit of its own here, up to @AppStorageSection.MaxMebibytes.ToString("N0") MiB; an app past
-        its limit tells the agent building it, which can tidy up or ask you for more.
-    </p>
-
-    @if (_storage.Notice is { } storageNotice)
-    {
-        <AdminNoticeView Notice="storageNotice" />
-    }
-
-    @if (_storage.AppStorage is { } stored)
-    {
-        <form class="admin-form" @onsubmit="SaveStorage" aria-label="The household's app storage limits">
-            @if (stored.Apps is null)
-            {
-                <p class="admin-status">@AdminSpaces.AppsUnavailableMessage Limits already set are shown by app id; they can be removed, not changed.</p>
-            }
-            else if (stored.Apps.Count == 0)
-            {
-                <p class="admin-status">The household has no published apps yet.</p>
-            }
-
-            @foreach (var app in _storageDrafts.Apps)
-            {
-                <article class="admin-agent" aria-label="@app.Name">
-                    <header class="admin-agent-header">
-                        <h3>@app.Name</h3>
-                        @if (!app.Listed)
-                        {
-                            <span class="admin-agent-meta">
-                                <span class="admin-agent-default">not among the household's published apps just now</span>
+                <div class="admin-card admin-settings">
+                    <label class="admin-setting">
+                        <span class="admin-setting-text">
+                            <span class="admin-field-label">Asks a day, for every app</span>
+                            <span class="admin-field-hint">
+                                What an app without a limit of its own may ask over 24 hours, the whole household together. 0 stops them asking.
                             </span>
-                        }
-                    </header>
-                    <label class="admin-field">
-                        <span class="admin-field-label">Storage for this app, MiB</span>
-                        <input type="number" name="appStorage" min="0" max="@AppStorageSection.MaxMebibytes" step="1" inputmode="numeric"
-                               @bind="app.Limit" placeholder="The deployment's limit" disabled="@(!app.Listed)" />
-                        <span class="admin-field-hint">Its files and their history together. Empty: the deployment's limit.</span>
+                        </span>
+                        <input type="number" name="householdCap" min="0" max="@AppAsksSection.MaxDailyCap" step="1" inputmode="numeric"
+                               @bind="_askDrafts.Household" @bind:event="oninput" placeholder="The deployment's" />
                     </label>
-                    @if (!app.Listed && app.Limit is not null)
-                    {
-                        <div class="admin-actions">
-                            <button type="button" class="admin-secondary" @onclick="() => app.Limit = null">Remove its limit</button>
-                        </div>
-                    }
-                </article>
+                </div>
             }
 
-            <div class="admin-actions">
-                <button type="submit" class="admin-save" disabled="@_storage.Saving">@(_storage.Saving ? "Saving" : "Save storage limits")</button>
-            </div>
+            @if (Unlisted)
+            {
+                <p class="admin-status">@AdminSpaces.AppsUnavailableMessage Limits already set are shown by app id; they can be removed, not changed.</p>
+            }
+            @if (Rows is { Count: > 0 } rows)
+            {
+                <h2 class="admin-group-heading">Each app</h2>
+                <div class="admin-rows">
+                    @foreach (var app in rows)
+                    {
+                        <article class="admin-row admin-limits" aria-label="@app.Name">
+                            <div class="admin-row-text">
+                                <h3 class="admin-row-name">@app.Name</h3>
+                                <span class="admin-row-meta">
+                                    @(app.Listed
+                                        ? $"Made by {(app.AuthorName is { Length: > 0 } author ? author : "a former member")}"
+                                        : "Not among the household's published apps just now")
+                                </span>
+                            </div>
+                            <LimitField Label="Asks a day" Name="appCap" Max="AppAsksSection.MaxDailyCap" Draft="app.Asks" Listed="@app.Listed"
+                                        Unset="@(_askDrafts.Household?.ToString() ?? "Default")" Changed="StateHasChanged" />
+                            <LimitField Label="Storage, MiB" Name="appStorage" Max="AppStorageSection.MaxMebibytes" Draft="app.Storage" Listed="@app.Listed"
+                                        Unset="Default" Changed="StateHasChanged" />
+                        </article>
+                    }
+                </div>
+                <p class="admin-field-hint">
+                    Empty: the limit for every app. An app past its asks tells whoever is using it; one past its storage, files and
+                    their history together, tells the agent building it.
+                </p>
+            }
+            else if (!Unlisted)
+            {
+                <p class="admin-empty">The household has no published apps yet. Ask one of its agents to build one.</p>
+            }
+
+            <AdminDock Notice="_notice" Unsaved="@(_askDrafts.Changed || _storageDrafts.Changed)" Saving="@(_asks.Saving || _storage.Saving)"
+                       OnDiscard="Discard" />
         </form>
-    }
-    else if (_storage.Notice is null)
-    {
-        <p class="admin-status">Loading the household's apps</p>
     }
 </section>
 
 @code {
-    private HouseholdAppAsksState _state = HouseholdAppAsksState.Initial;
-    private AppCapDrafts _drafts = AppCapDrafts.Of(new AdminAppAsks(new AppAsksSection(), []));
+    private HouseholdAppAsksState _asks = HouseholdAppAsksState.Initial;
+    private AppCapDrafts _askDrafts = AppCapDrafts.Of(new AdminAppAsks(new AppAsksSection(), []));
     private HouseholdAppStorageState _storage = HouseholdAppStorageState.Initial;
     private AppStorageDrafts _storageDrafts = AppStorageDrafts.Of(new AdminAppStorage(new AppStorageSection(), []));
+    // Of the two answers to one save, or to opening the page, the one that asks for something.
+    private AdminNotice? _notice;
+
+    private IReadOnlyList<AppLimitRow> Rows => AppLimitDrafts.Rows(_askDrafts.Apps, _storageDrafts.Apps);
+
+    private bool Unlisted => _asks.AppAsks is { Apps: null } || _storage.AppStorage is { Apps: null };
 
     protected override void OnInitialized()
     {
-        Subscribe(Store.StateObservable, state => state, state => _state = state);
         // The limits take what the admin API answered — on opening and after a save — and are the owner's to
         // change in between; nothing is saved until they save.
-        Subscribe(Store.StateObservable, state => state.AppAsks, appAsks =>
-        {
-            if (appAsks is not null)
-            {
-                _drafts = AppCapDrafts.Of(appAsks);
-            }
-        });
+        Subscribe(AsksStore.StateObservable, state => state.AppAsks, _ => ShowAsks());
+        Subscribe(StorageStore.StateObservable, state => state.AppStorage, _ => ShowStorage());
+        // After them: what is on the page is compared with these as it is drawn.
+        Subscribe(AsksStore.StateObservable, state => state, state => _asks = state);
         Subscribe(StorageStore.StateObservable, state => state, state => _storage = state);
-        Subscribe(StorageStore.StateObservable, state => state.AppStorage, appStorage =>
-        {
-            if (appStorage is not null)
-            {
-                _storageDrafts = AppStorageDrafts.Of(appStorage);
-            }
-        });
+        Read();
+        Subscribe(AsksStore.StateObservable, state => state.Notice, Say);
+        Subscribe(StorageStore.StateObservable, state => state.Notice, Say);
+    }
+
+    private void Read()
+    {
+        _notice = null;
         Dispatcher.Dispatch(new LoadHouseholdAppAsks());
         Dispatcher.Dispatch(new LoadHouseholdAppStorage());
     }
 
-    private void Save() => Dispatcher.Dispatch(new SaveHouseholdAppAsks(_drafts.ToSection(), _state.AppAsks?.Caps));
+    private void ShowAsks()
+    {
+        if (AsksStore.State.AppAsks is { } asks)
+        {
+            _askDrafts = AppCapDrafts.Of(asks);
+        }
+    }
 
-    private void SaveStorage() =>
-        Dispatcher.Dispatch(new SaveHouseholdAppStorage(_storageDrafts.ToSection(), _storage.AppStorage?.Limits));
+    private void ShowStorage()
+    {
+        if (StorageStore.State.AppStorage is { } storage)
+        {
+            _storageDrafts = AppStorageDrafts.Of(storage);
+        }
+    }
+
+    private void Say(AdminNotice? notice)
+    {
+        if (notice is not null && (_notice is null || notice.Kind != AdminNoticeKind.Saved))
+        {
+            _notice = notice;
+        }
+    }
+
+    private void Discard()
+    {
+        ShowAsks();
+        ShowStorage();
+    }
+
+    private void Save()
+    {
+        _notice = null;
+        if (_askDrafts.Changed)
+        {
+            Dispatcher.Dispatch(new SaveHouseholdAppAsks(_askDrafts.ToSection(), _asks.AppAsks?.Caps));
+        }
+
+        if (_storageDrafts.Changed)
+        {
+            Dispatcher.Dispatch(new SaveHouseholdAppStorage(_storageDrafts.ToSection(), _storage.AppStorage?.Limits));
+        }
+    }
 }

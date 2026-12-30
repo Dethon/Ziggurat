@@ -5,11 +5,11 @@ namespace WebChat.Client.Components.Admin;
 public static class FeatureHints
 {
     public const string Timers =
-        "Agents start countdown timers that ring on the household's voice satellites; a household with no voice server gets them as a message when they are due.";
+        "Agents start timers that ring on the household's voice satellites, or arrive as a message where there are none.";
 
     public const string Sugary =
-        "Agents read and write each person's own Sugary log of meals and doses; the pantry and recipes are the household's.";
+        "Agents read and write each person's own log of meals and doses. The pantry and recipes are the household's.";
 
     public const string Apps =
-        "Agents build small web apps for the household's people. Only the deployment's operator turns it on or off.";
+        "Agents build small web apps for the household. Only the deployment's operator turns it on or off.";
 }
