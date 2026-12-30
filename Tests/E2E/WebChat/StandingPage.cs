@@ -147,7 +147,7 @@ internal static class StandingPage
         await composer.FillAsync("");
     }
 
-    private static async Task PickAgentAsync(IPage page, string? agentId)
+    internal static async Task PickAgentAsync(IPage page, string? agentId)
     {
         if (await AgentAsync(page) == agentId)
         {

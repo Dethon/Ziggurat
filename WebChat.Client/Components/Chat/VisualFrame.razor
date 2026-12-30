@@ -1,0 +1,63 @@
+@using WebChat.Client.Contracts
+@using WebChat.Client.Helpers
+@inject IAttachmentService AttachmentService
+@inject IJSRuntime Js
+
+@* A visual: a page the agent showed the person, drawn by js/visuals.js, which holds what keeps it in. Its
+   words never pass through here, and this element's content is that script's alone. *@
+<div class="visual-host @(Whole ? "whole" : "")" @ref="_host"></div>
+
+@code {
+    [Parameter, EditorRequired] public string AttachmentId { get; set; } = "";
+
+    [Parameter, EditorRequired] public string FileName { get; set; } = "";
+
+    // Filling what it is put in and scrolling there, where one in a reply is as tall as its page.
+    [Parameter] public bool Whole { get; set; }
+
+    [Parameter] public EventCallback OnFailed { get; set; }
+
+    private ElementReference _host;
+    private bool _settled;
+
+    // Drawn once: the address it is fetched by is spent there, so nothing here runs out as a thumbnail's does.
+    // With no live connection to ask for one, a reply's next render asks; the viewer has none, so it says so.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_settled)
+        {
+            return;
+        }
+
+        _settled = true;
+        var drawn = await DrawAsync();
+        if (drawn == false)
+        {
+            // Once more: a ticket can be gone before its time (AttachmentPreviewCache).
+            drawn = await DrawAsync();
+        }
+
+        if (drawn is null && !Whole)
+        {
+            _settled = false;
+        }
+        else if (drawn != true)
+        {
+            await OnFailed.InvokeAsync();
+        }
+    }
+
+    // Null where there was nobody to ask.
+    private async Task<bool?> DrawAsync()
+    {
+        var download = await AttachmentService.CreateDownloadAsync(AttachmentId);
+        if (!download.IsLive)
+        {
+            return null;
+        }
+
+        return download.Value is { } minted
+            && await Js.InvokeAsync<bool>(
+                "visuals.draw", _host, minted.Url, AttachmentId, FileName, Whole, ChatMarkdown.LinkSchemes);
+    }
+}

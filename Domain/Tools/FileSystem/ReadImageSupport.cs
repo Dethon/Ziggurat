@@ -53,4 +53,7 @@ public sealed record ReadImageSupport
     // A PDF is sent as it is, once a reader has checked it opens and counted its pages; a host with none
     // answers that it cannot show PDFs.
     public IDocumentReader? Documents { get; init; }
+
+    // Which HTML pages shown to the person a chat can draw; a host with none shows every one as a file.
+    public IVisualReader? Visuals { get; init; }
 }

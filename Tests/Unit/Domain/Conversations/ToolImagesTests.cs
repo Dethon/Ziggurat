@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Domain.Conversations;
+using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
 using Microsoft.Extensions.AI;
 using Shouldly;
@@ -62,6 +63,22 @@ public class ToolImagesTests
         shown.StoreKey.ShouldBe("call_1#shown");
         shown.Reference.Id.ShouldBe("42-7/shown-call_1");
         (shown.Reference.FileName, shown.Reference.MediaType, shown.Reference.SizeBytes).ShouldBe(("report.xlsx", "application/zip", 99));
+    }
+
+    // The mark rides on the reference, live and out of the history alike, and on no other file's: an installed
+    // page from before reads a reference it knows.
+    [Fact]
+    public void AVisual_IsMarkedOnItsReference_AndNoOtherFileIs()
+    {
+        AttachmentReference shown(bool visual) => ToolImages.ForThePerson(new FunctionResultContent("c1", Envelope(new FsShownFileResult
+        {
+            FilePath = "/week.html", FileName = "week.html", MediaType = "text/html", SizeBytes = 9, ShownToPerson = true, Visual = visual
+        })), "42:7").ShouldHaveSingleItem().Reference;
+
+        shown(true).Visual.ShouldBeTrue();
+        JsonSerializer.Serialize(shown(true)).ShouldContain("\"Visual\":true");
+        shown(false).Visual.ShouldBeFalse();
+        JsonSerializer.Serialize(shown(false)).ShouldNotContain("Visual");
     }
 
     [Fact]

@@ -32,7 +32,8 @@ no port is opened on the household's network.
 - **Chat anywhere.** WebChat is an installable Blazor WebAssembly app. It offers topics, live
   streaming that resumes after a dropped connection, and file and image attachments. You can
   dictate, talk to it aloud in voice mode, edit a message and branch into a new version, queue
-  messages behind a running answer or steer the answer mid-turn, and get push notifications.
+  messages behind a running answer or steer the answer mid-turn, and get push notifications. An
+  answer easier seen than read is drawn in the chat, as a page the agent made that runs no script.
   Telegram uses one shared bot plus any bots a household owns. Voice runs through Raspberry Pi
   satellites with on-device wake words.
 - **Households.** People sign in with passkeys. Each household has its own agents, spaces, keys,

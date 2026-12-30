@@ -1,8 +1,9 @@
 namespace WebChat.Client.Components.Chat;
 
 // A picture as the viewer shows it: the file, its name, and the address a thumbnail already minted for it,
-// if one did (the viewer mints one for a picture shown before its thumbnail loaded).
-public sealed record ViewedPicture(string AttachmentId, string FileName, string? Url);
+// if one did (the viewer mints one for a picture shown before its thumbnail loaded). A visual opens here too,
+// by itself, and fetches its own page (VisualFrame).
+public sealed record ViewedPicture(string AttachmentId, string FileName, string? Url, bool IsVisual = false);
 
 // The one picture viewer of the page (ImageViewerHost, in the layout): a thumbnail anywhere opens its
 // message's pictures here, at the one it was, so the viewer is never trapped inside whatever drew the

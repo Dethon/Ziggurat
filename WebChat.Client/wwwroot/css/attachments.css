@@ -206,6 +206,88 @@
     }
 }
 
+/* A page the agent drew (js/visuals.js), as wide as the reply. It is as tall as its page until it would fill
+   the screen: past that it is cut, and opens whole in the viewer. */
+.attachment-visual {
+    flex: 1 1 100%;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: var(--bg-secondary);
+}
+
+.visual-host {
+    position: relative;
+    min-height: 3rem;
+    max-height: 80vh;
+    /* Not hidden, which a link or a focus inside the frame can still scroll, and nobody could scroll it back. */
+    overflow: clip;
+}
+
+.visual-host.cut::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 4rem;
+    background: linear-gradient(to bottom, transparent, var(--bg-secondary));
+    pointer-events: none;
+}
+
+.visual-host.whole {
+    width: min(100%, 1100px);
+    height: 100%;
+    max-height: none;
+    border-radius: 10px;
+}
+
+.visual-frame {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+}
+
+.attachment-visual figcaption {
+    display: flex;
+    align-items: center;
+    gap: 0.125rem;
+    padding: 0.125rem 0.25rem 0.125rem 0.75rem;
+    border-top: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+}
+
+.attachment-visual-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.attachment-visual-button {
+    display: inline-flex;
+    flex: 0 0 auto;
+    padding: 0.5rem;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+}
+
+.attachment-visual-button:hover {
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+}
+
+.attachment-visual-button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
 .attachment-clip {
     display: block;
     max-width: min(320px, 100%);

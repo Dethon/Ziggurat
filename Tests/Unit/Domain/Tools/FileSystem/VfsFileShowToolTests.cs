@@ -13,6 +13,7 @@ public class VfsFileShowToolTests
 {
     private const string ReportPath = "/sandbox/out/report.xlsx";
     private const string ReportRelative = "out/report.xlsx";
+    private const string PagePath = "/sandbox/out/week.html";
 
     private readonly Mock<IVirtualFileSystemRegistry> _registry = new();
     private readonly Mock<IFileSystemBackend> _backend = new();
@@ -23,6 +24,8 @@ public class VfsFileShowToolTests
     public VfsFileShowToolTests()
     {
         _registry.Setup(r => r.Resolve(ReportPath))
+            .Returns(new FsResult<FileSystemResolution>.Ok(new FileSystemResolution(_backend.Object, ReportRelative)));
+        _registry.Setup(r => r.Resolve(PagePath))
             .Returns(new FsResult<FileSystemResolution>.Ok(new FileSystemResolution(_backend.Object, ReportRelative)));
         _backend.Setup(b => b.InfoAsync(ReportRelative, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => new FsResult<FsInfoResult>.Ok(new FsInfoResult { Exists = true, Path = ReportRelative, Size = _size }));
@@ -59,6 +62,50 @@ public class VfsFileShowToolTests
     [InlineData("/sandbox/Makefile", "application/octet-stream")]
     public void AFilesKind_IsReadOffItsName(string path, string mediaType) =>
         VfsFileShowTool.MediaTypeFor(path).ShouldBe(mediaType);
+
+    // What is kept is the page as it will be drawn, so its size is that one's; the file in the mount is not touched.
+    [Fact]
+    public async Task APageTheReaderDraws_IsKeptAsItDrawsIt_AndAnsweredAsAVisual()
+    {
+        var result = await Tool(new VisualReading.Drawn([9, 9, 9, 9, 9, 9])).RunAsync(PagePath);
+
+        var envelope = FsShownFileResult.TryRead(result).ShouldNotBeNull();
+        (envelope.ShownToPerson, envelope.Visual, envelope.MediaType, envelope.SizeBytes, envelope.Note)
+            .ShouldBe((true, true, "text/html", 6, null));
+        _written.ShouldHaveSingleItem().File.Bytes.ShouldBe([9, 9, 9, 9, 9, 9]);
+    }
+
+    // Shown all the same, as it was written: the model learns why it was not drawn, and what would be.
+    [Fact]
+    public async Task APageTheReaderCannotDraw_IsShownAsTheFileItIs_WithTheReason()
+    {
+        var result = await Tool(new VisualReading.AFile("it has a script")).RunAsync(PagePath);
+
+        var envelope = FsShownFileResult.TryRead(result).ShouldNotBeNull();
+        (envelope.ShownToPerson, envelope.Visual, envelope.SizeBytes).ShouldBe((true, false, 4));
+        envelope.Note.ShouldNotBeNull().ShouldContain("it has a script");
+        _written.ShouldHaveSingleItem().File.Bytes.ShouldBe([1, 2, 3, 4]);
+    }
+
+    [Fact]
+    public async Task AnyOtherFile_IsNeverAskedAbout_AndSaysNothingOfVisuals()
+    {
+        var result = await Tool(new VisualReading.Drawn([9])).RunAsync(ReportPath);
+
+        result.AsObject().ContainsKey("visual").ShouldBeFalse();
+        _written.ShouldHaveSingleItem().File.Bytes.ShouldBe([1, 2, 3, 4]);
+    }
+
+    // A host with no reader of pages, and an answer kept from before there was one.
+    [Fact]
+    public async Task APageWithNobodyToReadIt_IsAFileAsItAlwaysWas()
+    {
+        var result = await Tool().RunAsync(PagePath);
+
+        var envelope = FsShownFileResult.TryRead(result).ShouldNotBeNull();
+        (envelope.ShownToPerson, envelope.Visual, envelope.Note).ShouldBe((true, false, null));
+        result.AsObject().ContainsKey("visual").ShouldBeFalse();
+    }
 
     // A refusal never costs the transfer: the mount is asked the size first.
     [Fact]
@@ -125,8 +172,9 @@ public class VfsFileShowToolTests
         result["ok"]!.GetValue<bool>().ShouldBeFalse();
     }
 
-    private VfsFileShowTool Tool() => new(_registry.Object, new ReadImageSupport
+    private VfsFileShowTool Tool(VisualReading? reading = null) => new(_registry.Object, new ReadImageSupport
     {
+        Visuals = reading is null ? null : Mock.Of<IVisualReader>(v => v.Read(It.IsAny<ReadOnlyMemory<byte>>()) == reading),
         Store = new RecordingStore(_written),
         CurrentCallId = () => "call-1",
         CurrentConversationId = () => "conv-1"

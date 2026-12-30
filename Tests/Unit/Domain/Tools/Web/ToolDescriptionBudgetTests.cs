@@ -49,6 +49,15 @@ public class ToolDescriptionBudgetTests
             "exec's description carries a mount's path spelling, which is the sandbox skill's");
     }
 
+    // Over what a description is for, and on purpose: when a page is worth drawing is decided before any skill is
+    // read, and how one is written is less than a skill costs to offer.
+    [Fact]
+    public void ShowDescription_FitsItsBudget()
+    {
+        PromptTokens.Estimate(VfsFileShowTool.ToolDescription).ShouldBeLessThanOrEqualTo(
+            350, "past this, how a page is written is a skill's to say");
+    }
+
     private static readonly Dictionary<string, string> _descriptions = new[]
         {
             typeof(McpWebSearchTool), typeof(McpWebBrowseTool), typeof(McpWebSnapshotTool),

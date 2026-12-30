@@ -25,6 +25,7 @@ public static class EvalSuite
         .. VaultScenarios.All,
         .. MountScenarios.All,
         .. ShellScenarios.All,
+        .. VisualScenarios.All,
         .. DelegationScenarios.All,
         .. MemoryScenarios.All,
         .. MusicScenarios.All,

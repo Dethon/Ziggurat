@@ -29,14 +29,19 @@
         </div>
 
         <div class="image-viewer-stage @(_zoomed ? "zoomed" : "")" @ref="_stage" @onclick="Viewer.Close">
-            @if (_url is { } url)
+            @if (picture.IsVisual && !_failed)
+            {
+                <VisualFrame @key="picture" AttachmentId="@picture.AttachmentId" FileName="@picture.FileName" Whole="true"
+                             OnFailed="() => _failed = true" />
+            }
+            else if (_url is { } url)
             {
                 <img src="@url" alt="@picture.FileName" @onclick="ToggleZoom" @onclick:stopPropagation="true"
                      @onerror="MintAgainAsync" />
             }
             else if (_failed)
             {
-                <div class="image-viewer-note">This picture could not be opened.</div>
+                <div class="image-viewer-note">@(picture.IsVisual ? "This page could not be opened." : "This picture could not be opened.")</div>
             }
             else
             {
@@ -83,7 +88,7 @@
             _mintedAgain = false;
             _url = picture?.Url;
             StateHasChanged();
-            if (picture is not null && _url is null)
+            if (picture is { IsVisual: false } && _url is null)
             {
                 await MintAsync(picture);
             }

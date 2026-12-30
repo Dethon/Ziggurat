@@ -42,7 +42,8 @@ public static class ToolImages
                     Id = $"{AttachmentEndpointPaths.ConversationDirectory(conversationId)}/shown-{Segment(result.CallId)}",
                     FileName = file.FileName,
                     MediaType = file.MediaType,
-                    SizeBytes = file.SizeBytes ?? 0
+                    SizeBytes = file.SizeBytes ?? 0,
+                    Visual = file.Visual
                 })
             ]
             : [];

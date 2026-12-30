@@ -66,6 +66,25 @@ public sealed class AttachmentDisplayTests
         AttachmentDisplay.Previewed(shown).ShouldBe([note.Id]);
     }
 
+    // A page the agent showed is drawn where it sits, and fetches its own bytes as it is. The mark counts on a
+    // page alone, and a page without it (one somebody sent, or shown before there was one) is a file.
+    [Fact]
+    public void APageMarkedAsAVisual_IsDrawnWhereItSits_AndNothingElseIs()
+    {
+        var page = Reference("11-22/week", "week.html", "text/html");
+        var marked = page with { Visual = true };
+        var picture = _photo with { Visual = true };
+
+        var shown = AttachmentDisplay.For([marked, page, picture]);
+
+        shown.ShouldBe([
+            new ShownAttachment(marked, AttachmentShape.Visual),
+            new ShownAttachment(page, AttachmentShape.Chip),
+            new ShownAttachment(picture, AttachmentShape.Thumbnail)
+        ]);
+        AttachmentDisplay.Previewed(shown).ShouldBe([picture.Id]);
+    }
+
     [Fact]
     public void NoAttachments_ShowNothing() => AttachmentDisplay.For(null).ShouldBeEmpty();
 

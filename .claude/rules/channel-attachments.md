@@ -9,6 +9,11 @@ paths:
   - "Domain/DTOs/Channel/Attachment*"
   - "Domain/DTOs/Channel/ClipStills.cs"
   - "Domain/Tools/FileSystem/VfsFileShowTool.cs"
+  - "Domain/Tools/FileSystem/VisualStylesheet.cs"
+  - "Infrastructure/HtmlProcessing/VisualReader.cs"
+  - "WebChat.Client/Components/Chat/VisualFrame.razor"
+  - "WebChat.Client/wwwroot/js/visuals.js"
+  - "WebChat.Client/wwwroot/index.html"
   - "Infrastructure/Clients/Transcription/**"
   - "Infrastructure/Clients/OpenRouterModelCapabilities.cs"
   - "McpServerSugary/Clips/**"
@@ -22,6 +27,8 @@ paths:
 - Old spellings still read, since persisted histories carry them: Telegram's `<agentId>/<file_id>`, `image/jpg`/`image/pjpeg`, a kept file with no `agentId` (the home's). `AttachmentLimits.AllowedMediaTypes` stays for installed clients (null breaks them).
 - **A clip is a video whose reference names its stills**, an empty list included; a video a person sent names none and is never sent as bytes. It goes as `input_video`: the Responses adapter drops a video `DataContent`.
 - **A file the model shows the person** (`file_show`) is never one of the model's pictures: its own envelope, store key and reference. A worker is never offered the tool. `MaxBytes` stays under Kestrel's 30 MB body once base64.
+- **A visual's frame is safe only by its parts together**: a sandbox without `allow-scripts`, its policy and the page tamed of hints (`visuals.js`), and `frame-src 'none'` in `index.html`. With scripts, WebRTC leaves past every policy; without the taming, Firefox and Safari look up names the page hints at.
+- **`VisualStylesheet`'s names are never renamed**: kept pages use them, and `file_show`'s description teaches them.
 - A review copy (ADR 0046) is kept in its topic's space under the topic's agent; `store_attachment` never overwrites.
 - **Attachment capability is permissive wherever the provider's catalogue is silent**: a blip must not remove the feature.
 

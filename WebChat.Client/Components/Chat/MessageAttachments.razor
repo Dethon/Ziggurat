@@ -66,6 +66,12 @@
         await Download(attachment);
     }
 
+    // Pages that could not be fetched: each is the file it is, to try again by hand.
+    private readonly HashSet<string> _undrawn = [];
+
+    private void ViewWhole(AttachmentReference visual) =>
+        Viewer.Open([new ViewedPicture(visual.Id, visual.FileName, null, IsVisual: true)], 0);
+
     private static string DescribeSize(long bytes) =>
         bytes >= 1024 * 1024
             ? $"{bytes / (1024.0 * 1024.0):0.#} MB"
@@ -131,6 +137,24 @@
                        preload="metadata"
                        @onloadedmetadata="() => _previews.Loaded(attachment.Id)"
                        @onerror="() => PreviewFailed(attachment.Id)"></audio>
+            }
+            else if (shape == AttachmentShape.Visual && !_undrawn.Contains(attachment.Id))
+            {
+                <figure class="attachment-visual" @key="attachment.Id">
+                    <VisualFrame AttachmentId="@attachment.Id" FileName="@attachment.FileName"
+                                 OnFailed="() => _undrawn.Add(attachment.Id)" />
+                    <figcaption>
+                        <span class="attachment-visual-name">@attachment.FileName</span>
+                        <button type="button" class="attachment-visual-button" title="Open full screen" aria-label="Open full screen"
+                                @onclick="() => ViewWhole(attachment)">
+                            <Icon Glyph="Icons.Expand" Size="15" />
+                        </button>
+                        <button type="button" class="attachment-visual-button" title="Download" aria-label="Download"
+                                @onclick="() => Download(attachment)">
+                            <Icon Glyph="Icons.Download" Size="15" />
+                        </button>
+                    </figcaption>
+                </figure>
             }
             else
             {
