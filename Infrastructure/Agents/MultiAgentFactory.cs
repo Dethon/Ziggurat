@@ -30,8 +30,10 @@ public sealed class MultiAgentFactory(
 {
     private readonly McpPromptCache _promptCache = new(TimeProvider.System, TimeSpan.FromSeconds(60));
 
-    // One for every agent built here: a side chat's reads what the main chat's is running.
-    private readonly TurnsUnderWay _turns = new();
+    // One for every agent built here: a side chat's reads what the main chat's is running. Absent in a host that keeps
+    // no journal (a test, the eval), whose turns go with its process.
+    private readonly TurnsUnderWay _turns =
+        new(serviceProvider?.GetService<ITurnJournal>(), loggerFactory?.CreateLogger<TurnsUnderWay>());
 
     private readonly ILogger? _logger = loggerFactory?.CreateLogger<MultiAgentFactory>();
 

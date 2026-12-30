@@ -2,6 +2,7 @@ using Agent.App;
 using Agent.Settings;
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Tunnel;
@@ -353,6 +354,8 @@ public static class InjectorModule
                     sp.GetRequiredService<IConnectionSet<IChannelConnection>>(),
                     sp.GetService<ILogger<ChannelAttachmentSource>>()))
                 .AddSingleton<ChatMonitor>()
+                .AddSingleton<LostTurns>()
+                .AddHostedService<LostTurnsKeeping>()
                 .AddHostedService<ChatMonitoring>()
                 .AddHostedService(sp =>
                     new ChannelConnectionHost(
@@ -429,6 +432,7 @@ public static class InjectorModule
                 // store keeps all three.
                 .AddSingleton<IConversationCompactions>(sp => sp.GetRequiredService<RedisThreadStateStore>())
                 .AddSingleton<IConversationUsages>(sp => sp.GetRequiredService<RedisThreadStateStore>())
+                .AddSingleton<ITurnJournal>(sp => sp.GetRequiredService<RedisThreadStateStore>())
                 .AddSingleton<IApprovalWaivers>(sp => new RedisApprovalWaivers(
                     sp.GetRequiredService<IConnectionMultiplexer>(), retention))
                 // The topics the agent mints itself: a voice conversation's (TopicMintingApi), and a

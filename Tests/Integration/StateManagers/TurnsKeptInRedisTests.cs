@@ -174,7 +174,7 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
     private async Task RunAsync(Model model, string text, Func<Task>? stopping, string? retryOf = null, params AIContextProvider[] beside)
     {
         using var stop = new CancellationTokenSource();
-        var history = new RedisChatMessageStore(NewStore());
+        var history = new RedisChatMessageStore(NewStore(), turns: new TurnsUnderWay(NewStore()));
         var agent = model.AsAIAgent(new ChatClientAgentOptions
         {
             ChatHistoryProvider = history,
@@ -182,6 +182,7 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
             ChatOptions = new ChatOptions { Tools = [AIFunctionFactory.Create(() => "found", "lookup")] }
         });
         var session = await SessionAsync(agent);
+        beside.OfType<PreloadedSkill>().ToList().ForEach(skill => skill.Added = history.Added);
         var message = new ChatMessage(ChatRole.User, text);
         message.SetSenderId("sender-1");
         message.SetModel("the/model");
@@ -209,18 +210,21 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
         return session;
     }
 
-    // A skill loaded ahead of the answer, as SkillsProvider hands the pair a load leaves.
+    // A skill loaded ahead of the answer, as SkillsProvider hands the pair a load leaves, telling the history of it.
     private sealed class PreloadedSkill : AIContextProvider
     {
-        protected override ValueTask<AIContext> ProvideAIContextAsync(InvokingContext context, CancellationToken cancellationToken = default) =>
-            new(new AIContext
-            {
-                Messages =
-                [
-                    new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("host-1", "load_skill")]),
-                    new ChatMessage(ChatRole.Tool, [new FunctionResultContent("host-1", "how to")])
-                ]
-            });
+        public Action<AgentSession?, IReadOnlyList<ChatMessage>>? Added { get; set; }
+
+        protected override ValueTask<AIContext> ProvideAIContextAsync(InvokingContext context, CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<ChatMessage> pair =
+            [
+                new(ChatRole.Assistant, [new FunctionCallContent("host-1", "load_skill")]),
+                new(ChatRole.Tool, [new FunctionResultContent("host-1", "how to")])
+            ];
+            Added?.Invoke(context.Session, pair);
+            return new(new AIContext { Messages = pair });
+        }
     }
 
     // Each call to the model streams the next of its rounds, and a call past them ends the turn.
@@ -228,7 +232,7 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
     {
         public List<IReadOnlyList<ChatMessage>> Asked { get; } = [];
 
-        public Func<Task> WhenAsked { get; init; } = () => Task.CompletedTask;
+        public Func<Task> WhenAsked { get; set; } = () => Task.CompletedTask;
 
         public Task<ChatResponse> GetResponseAsync(
             IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>

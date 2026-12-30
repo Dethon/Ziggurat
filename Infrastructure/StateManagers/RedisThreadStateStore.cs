@@ -14,6 +14,7 @@ namespace Infrastructure.StateManagers;
 // household because the agent appending to a history knows only the conversation; its value names one.
 //   RedisThreadStateStore.cs         a conversation's history line, its versions and its turn mark
 //   RedisThreadStateStore.Keys.cs    every key's shape
+//   RedisThreadStateStore.Journal.cs the turns running now, for the agent after one that died
 //   RedisThreadStateStore.Topics.cs  a topic's record: saved, stamped by each write, read, archived, deleted
 //   RedisThreadStateStore.Paging.cs  a space's topics paged off its orderings, and searched
 //   TopicRecordScripts.cs            the Lua that patches a record in place
@@ -42,7 +43,7 @@ public sealed partial class RedisThreadStateStore(
         await _db.KeyDeleteAsync(
         [
             history, VersionsKey(history), ClearedKey(history), TurnInFlightKey(history), CompactionKey(history),
-            UsageKey(history), RedisApprovalWaivers.KeyOf(key.ConversationId)
+            JournalKey(history), UsageKey(history), RedisApprovalWaivers.KeyOf(key.ConversationId)
         ]);
         await DeleteRunsAsync(history);
     }
@@ -53,7 +54,7 @@ public sealed partial class RedisThreadStateStore(
     {
         var history = key.ToString();
         await _db.StringSetAsync(ClearedKey(history), "1", _expiration);
-        await _db.KeyDeleteAsync([history, VersionsKey(history), CompactionKey(history), UsageKey(history)]);
+        await _db.KeyDeleteAsync([history, VersionsKey(history), CompactionKey(history), JournalKey(history), UsageKey(history)]);
         await DeleteRunsAsync(history);
     }
 

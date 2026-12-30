@@ -368,7 +368,13 @@ public static class ChatMessageExtensions
 
         // The failed message this one says again, by its entry id or the id it was sent under. The request's alone:
         // the message kept on the line has taken that one's place and says nothing of it (TurnOnLine).
-        public string? GetRetryOf() => message.AdditionalProperties?.GetValueOrDefault(RetryOfKey) as string;
+        public string? GetRetryOf() =>
+            message.AdditionalProperties?.GetValueOrDefault(RetryOfKey) switch
+            {
+                string name => name,
+                JsonElement { ValueKind: JsonValueKind.String } je => je.GetString(),
+                _ => null
+            };
 
         public void SetRetryOf(string? retryOf)
         {

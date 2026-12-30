@@ -44,8 +44,17 @@ public sealed class TurnOnLine(
     private readonly List<AgentResponseUpdate> _streamed = [];
     private IReadOnlyList<ChatMessage> _added = [];
 
+    // How much of either was told already (TakeProgress).
+    private int _streamedTold;
+    private bool _addedTold;
+
     // The place on the line of the last message the turn read; none where there was none.
     public int? LastRead => line.Count == 0 ? null : line.Count - 1;
+
+    // Begun again from this on the same line, the turn leaves what it would have. A retry is asked as it came: the
+    // message it says again gives it its name (UnderItsName).
+    public TurnOpening Opening =>
+        new(line.Count, [.. request.Zip(_asked, (m, named) => (m.GetRetryOf() is null ? named : m).Copied())], _news);
 
     // The line as the model reads it, ahead of the request: no failed turn but the earlier words of the one this
     // retries, which it answers too, and a message rerolled only once, in the request.
@@ -61,6 +70,28 @@ public sealed class TurnOnLine(
         lock (_telling)
         {
             _streamed.Add(update);
+        }
+    }
+
+    // What was streamed before, by a turn this one stands for (JournaledTurn).
+    public void Resume(IReadOnlyList<ChatMessage> said) =>
+        new AgentResponse([.. said]).ToAgentResponseUpdates().ToList().ForEach(Stream);
+
+    // What the turn went through since this was last asked, once it ends on a tool's result, and null until then: a
+    // call with no result is nothing to go on from.
+    public TurnProgress? TakeProgress()
+    {
+        lock (_telling)
+        {
+            if (_streamed is not [.., var last] || !last.Contents.Any(c => c is FunctionResultContent) || _streamedTold == _streamed.Count)
+            {
+                return null;
+            }
+
+            var said = _streamed.Skip(_streamedTold).ToAgentResponse().Messages;
+            var added = _addedTold ? [] : Volatile.Read(ref _added);
+            (_streamedTold, _addedTold) = (_streamed.Count, true);
+            return new TurnProgress(added, [.. said]);
         }
     }
 
