@@ -275,6 +275,9 @@ public class McpAgentSkillPreloadTests
         calls[0].Options!.Tools!.Select(t => t.Name).ShouldContain(SkillLoadTool.Name);
         calls[1].Messages.SelectMany(m => m.Contents.OfType<FunctionResultContent>())
             .ShouldHaveSingleItem().Result!.ToString().ShouldNotBeNull().ShouldContain("Call the house.");
+
+        // Read off the framework's own answer, for a summary that covers the load (CompactedConversation).
+        SkillLoadTool.TextsIn([.. calls[1].Messages]).ShouldHaveSingleItem().ShouldStartWith($"<name>{Home}</name>");
     }
 
     // Tool-call counts keep meaning "the model called it": the pair is written into the

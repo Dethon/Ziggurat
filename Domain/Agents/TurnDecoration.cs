@@ -28,7 +28,7 @@ public static class TurnDecoration
 
         // Prepended in reverse of how the model reads them: a side chat's note comes out first, then the
         // recall block, then the sender and timestamp prefix, then what the user typed.
-        var prefix = BuildPrefix(decorated, localTimeZone);
+        var prefix = Prefix(decorated, localTimeZone);
         if (prefix is not null)
         {
             decorated.Contents = decorated.Contents.Prepend(new TextContent(prefix)).ToList();
@@ -56,7 +56,8 @@ public static class TurnDecoration
 
     public static string SideChatBlock(SideChatNote note) => $"{SideChatPrompt.Note(note)}\n";
 
-    private static string? BuildPrefix(ChatMessage message, TimeZoneInfo localTimeZone)
+    // Who said it, from where and when, ahead of what they typed; null where nothing is known of that.
+    public static string? Prefix(ChatMessage message, TimeZoneInfo localTimeZone)
     {
         var sender = message.GetSenderId();
         var timestamp = message.GetTimestamp();

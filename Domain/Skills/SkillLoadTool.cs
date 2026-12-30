@@ -1,3 +1,4 @@
+using Domain.Agents;
 using Domain.Prompts;
 using Domain.Tools.FileSystem;
 using Microsoft.Extensions.AI;
@@ -21,7 +22,8 @@ public static class SkillLoadTool
 
     public const string SkillNameParameter = "skillName";
 
-    // Against the persisted thread, which is not always what the model is sent: the truncator
+    // Against the persisted thread, which is not always what the model is sent. A summary that covers a
+    // load keeps its text beside it (TextsIn, CompactedConversation). But the truncator
     // drops the oldest message groups at send time while Redis keeps them, so in a conversation
     // past the context window a load pair can still be here and no longer in front of the model.
     // The preload then does not ask about that skill again. It fails toward the old behaviour —
@@ -34,6 +36,33 @@ public static class SkillLoadTool
             .Select(SkillNameOf)
             .OfType<string>()
             .ToHashSet(StringComparer.Ordinal);
+
+    // What each load among the messages answered: a skill's text once, as it was last loaded, in the order the skills were
+    // first. A load that failed answered no skill.
+    public static IReadOnlyList<string> TextsIn(IReadOnlyList<ChatMessage> messages)
+    {
+        var loads = messages
+            .SelectMany(m => m.Contents.OfType<FunctionCallContent>())
+            .Where(c => string.Equals(c.Name, Name, StringComparison.Ordinal))
+            .Select(c => (c.CallId, Skill: SkillNameOf(c)))
+            .Where(load => load.Skill is not null)
+            .DistinctBy(load => load.CallId)
+            .ToDictionary(load => load.CallId, load => load.Skill!, StringComparer.Ordinal);
+        return
+        [
+            .. messages
+                .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
+                .Where(r => loads.ContainsKey(r.CallId))
+                .Select(r => (Skill: loads[r.CallId], ToolResult.Of(r).Text))
+                .Where(load => load.Text.StartsWith(WrappedHead, StringComparison.Ordinal))
+                .GroupBy(load => load.Skill, StringComparer.Ordinal)
+                .Select(g => g.Last().Text)
+        ];
+    }
+
+    // Whether what the call answered is the text of the skill it loaded, and not why there is none.
+    public static bool IsSkillsText(FunctionCallContent call, string answer) =>
+        string.Equals(call.Name, Name, StringComparison.Ordinal) && answer.StartsWith(WrappedHead, StringComparison.Ordinal);
 
     // The two messages a load leaves: one call per skill on one assistant message, and one
     // result per call on one tool message.
@@ -96,7 +125,7 @@ public static class SkillLoadTool
     // by a test against one. The empty resource and script elements are there because no skill
     // here ships either (docs/adr/0039).
     public static string Wrapped(PromptSkill skill) =>
-        $"<name>{skill.Name}</name>\n" +
+        $"{WrappedHead}{skill.Name}</name>\n" +
         $"<description>{skill.Description}</description>\n" +
         "\n" +
         "<instructions>\n" +
@@ -106,6 +135,8 @@ public static class SkillLoadTool
         "<available_resources />\n" +
         "\n" +
         "<available_scripts />";
+
+    private const string WrappedHead = "<name>";
 
     private static string? SkillNameOf(FunctionCallContent call) =>
         call.Arguments is not null && call.Arguments.TryGetValue(SkillNameParameter, out var value)

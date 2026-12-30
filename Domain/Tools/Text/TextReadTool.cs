@@ -1,5 +1,6 @@
 using Domain.DTOs.FileSystem;
 using Domain.Tools.Files;
+using Domain.Tools.FileSystem;
 
 namespace Domain.Tools.Text;
 
@@ -17,11 +18,6 @@ public class TextReadTool(string vaultPath, string[]? allowedExtensions)
                                          - offset: Start from this line number (1-based, default: 1)
                                          - limit: Max lines to return (default: all remaining lines)
                                          """;
-
-    private const int MaxReturnLines = 500;
-
-    // Lines alone bound nothing: a generated file is often a single one, however large it is.
-    private const int MaxReturnCharacters = 100_000;
 
     public FsResult<FsReadResult> Run(string filePath, int? offset = null, int? limit = null) =>
         DiskFailure.Reading(filePath, () => Read(filePath, offset, limit));
@@ -41,8 +37,7 @@ public class TextReadTool(string vaultPath, string[]? allowedExtensions)
 
         // One pass that keeps only the lines it returns: a file here is as large as a log, and counting
         // its lines is no reason to hold them.
-        var from = Math.Max((offset ?? 1) - 1, 0);
-        var most = Math.Min(limit ?? MaxReturnLines, MaxReturnLines);
+        var (from, most) = NumberedRead.PageOf(offset, limit);
         var kept = new List<string>();
         var totalLines = 0;
         while (reader.ReadLine() is { } line)
@@ -55,38 +50,6 @@ public class TextReadTool(string vaultPath, string[]? allowedExtensions)
             totalLines++;
         }
 
-        var startIndex = Math.Min(from, totalLines);
-        var window = kept.Select((line, i) => $"{startIndex + i + 1}: {line}").ToArray();
-        var fitting = LinesWithin(window, MaxReturnCharacters);
-
-        // A first line too long on its own is cut rather than left out, or no offset would get past it.
-        var cutLine = fitting == 0 && window.Length > 0;
-        var returned = cutLine ? 1 : fitting;
-        var content = cutLine ? window[0][..MaxReturnCharacters] : string.Join("\n", window.Take(fitting));
-        var next = startIndex + returned;
-        var more = next < totalLines;
-
-        var suggestions = new[]
-        {
-            cutLine
-                ? $"Line {next} is {kept[0].Length} characters long and was cut. Search the file for what you need of it."
-                : null,
-            more ? $"File has more content. Use offset={next + 1} to continue reading." : null
-        }.OfType<string>().ToList();
-
-        return new FsResult<FsReadResult>.Ok(new FsReadResult
-        {
-            FilePath = fullPath,
-            Content = content,
-            TotalLines = totalLines,
-            Truncated = cutLine || more,
-            Suggestion = suggestions.Count > 0 ? string.Join(" ", suggestions) : null
-        });
-    }
-
-    private static int LinesWithin(IReadOnlyList<string> lines, int characters)
-    {
-        var total = 0L;
-        return lines.TakeWhile(line => (total += line.Length + 1) <= characters).Count();
+        return NumberedRead.Page(fullPath, kept, from, totalLines);
     }
 }

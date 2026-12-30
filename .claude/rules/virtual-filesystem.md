@@ -2,6 +2,7 @@
 paths:
   - "Domain/Contracts/*FileSystem*.cs"
   - "Domain/Contracts/ICallerBoundBackend.cs"
+  - "Domain/Conversations/ConversationFileSystem.cs"
   - "Domain/Contracts/IReadSnapshots.cs"
   - "Domain/Contracts/ITableEngine.cs"
   - "Domain/Contracts/IVfsBridge.cs"
@@ -42,4 +43,5 @@ What `file_read` does with pictures, videos, recordings and PDFs: `media-reading
 - **An action file runs and is never opened** (`FsError.ExecutableOnly`). Every mount, and `MockedBackend`, runs it from its directory and at its own path alike. A catalog whose actions take words reads its line with `ActionLine`, never a split: the bridge sends `BareAction.Render`'s quoting.
 - **A mount with tables answers SQL, and its tables are not text.** The statement is trusted with nothing: fresh in-memory database, no file access or extensions, a time bound. **One read is one version** (`IReadSnapshots`): each chunk is asked at exactly the offset the last ended.
 - **A union** forms only where every mount at the point declares one. One id is one entry across members, and an entry missing while a member is away is `transient_dependency`, never `not_found`.
+- **`/conversation` is the agent's own mount, for a persona's session alone**: unlisted (`IsListed`), so never in the prompt or a sandbox command, nor in an app's ask or `ViewerRegistries`.
 - Mount points are first-wins in `OutpostEndpoints.Compose` order, never dial-completion order, so a rogue binary's claim loses (`outpost.md`).

@@ -56,6 +56,8 @@ paths:
 ## Summaries
 
 - **A summary is a view of the sent copy; the stored conversation is whole.** It ends on a call's id or a kept message's name, never a count or a place (edits, forks and rerolls move those).
+- **A skill it covers is read ahead of it word for word**: `SkillLoadTool.LoadedIn` and the base prompt both count on a loaded skill staying.
+- It names `/conversation` only where the turn's session mounts it (`ConversationFileSystem.OptionsKey`), never otherwise.
 - One written mid-turn keeps that turn's own message after it for good. A worker's run has its own, kept under the run's key.
 - `patchableModels[].compactAtTokens` must fit under that model's real window with the ask.
 

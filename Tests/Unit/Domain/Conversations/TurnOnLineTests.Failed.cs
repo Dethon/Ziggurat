@@ -133,6 +133,17 @@ public partial class TurnOnLineTests
             .Append[0].AdditionalProperties!.Keys.ShouldNotContain("_attribution");
     }
 
+    // Its own tools look back into the conversation as it runs, where the words it answers again are there once.
+    [Fact]
+    public void TheLineWithARetryOnIt_HoldsTheWordsItAnswersAgainOnce()
+    {
+        Take(Answered("Hi."), Said("Hola"));
+        Take(new TurnEnding.Failed(Refusal), [Said("in blue"), Said("and in red")]);
+
+        new TurnOnLine([.. _line], [Again("and in red")]).AsReadSoFar().Select(m => m.Text)
+            .ShouldBe(["Hola", "Hi.", "in blue", "and in red"]);
+    }
+
     // A turn that fails after it already said or did something keeps that as a stopped turn does: as said,
     // read by the model, marked where it was cut off. Only what the person was told of the failure is failed.
     [Fact]

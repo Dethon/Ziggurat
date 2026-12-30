@@ -1,3 +1,6 @@
+using Domain.Conversations;
+using Domain.Tools.FileSystem;
+
 namespace Domain.Prompts;
 
 // What a model is asked for its conversation's summary, and how it reads that summary back
@@ -12,7 +15,15 @@ public static class CompactionPrompt
 
     private static readonly PromptTemplate _summarisedAfterWords = _document.Part("summarised-after-words", "summary");
 
+    private static readonly PromptTemplate _skills = _document.Part("skills", "skills");
+
     public static readonly string Ask = _document.Text;
+
+    // Where the model finds what a summary left out, by the tools it calls.
+    public static readonly string KeptInFull = _document.Part("kept-in-full", "root", "search", "read").Fill(
+        ("root", ConversationFileSystem.Root),
+        ("search", FileSystemToolFeature.Callable(VfsTextSearchTool.Name)),
+        ("read", FileSystemToolFeature.Callable(VfsFileReadTool.Name)));
 
     public static readonly string Cut = _document.Part("cut").Fill();
 
@@ -20,4 +31,7 @@ public static class CompactionPrompt
 
     // Read right after the person's own latest messages (CompactedConversation.AsRead).
     public static string SummarisedAfterWords(string summary) => _summarisedAfterWords.Fill(("summary", summary));
+
+    // Read ahead of the summary of the part that loaded them: each skill's text as its load answered it.
+    public static string SkillsKept(IEnumerable<string> loaded) => _skills.Fill(("skills", string.Join("\n\n", loaded)));
 }

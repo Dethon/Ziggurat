@@ -1,5 +1,6 @@
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.Tools.FileSystem;
 using Infrastructure.Agents.Mcp;
 using Microsoft.Extensions.AI;
@@ -68,7 +69,10 @@ internal sealed record SessionShape(
     bool NoTools,
     IReadOnlySet<string> WithheldTools,
     CallTokens? CallTokens,
-    TimeZoneInfo LocalZone);
+    TimeZoneInfo LocalZone,
+    // The conversation the session is a persona's turn in, for its own tools to look back into; null where there is none
+    // to look into: an app's ask, a read outside any conversation.
+    ConversationFileSystem? Conversation);
 
 // The servers one agent's sessions reach, asked afresh each time, and the one build of a session over
 // them: a turn's (McpAgent, reconciled at every turn's start) and a registry read outside any
@@ -119,7 +123,7 @@ internal sealed class SessionReach(
             reach.Composed.Endpoints, shape.Name, shape.UserId, shape.Description,
             shape.DomainTools, shape.FilesystemEnabledTools, shape.LoggerFactory,
             ct, shape.PromptCache, shape.ReadImages, shape.Bridge, shape.NoTools, shape.WithheldTools, shape.CallTokens,
-            shape.LocalZone);
+            shape.LocalZone, shape.Conversation);
 
         // Asked about by name later, when the model tries a path on a machine that is not here.
         OutpostEndpoints.DeclareUnreachable(

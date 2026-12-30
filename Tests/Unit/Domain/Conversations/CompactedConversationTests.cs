@@ -4,9 +4,11 @@ using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.Extensions;
 using Domain.Prompts;
+using Domain.Skills;
 using Infrastructure.Agents.ChatClients;
 using Microsoft.Extensions.AI;
 using Shouldly;
+using Tests.Unit.Domain.Skills;
 
 namespace Tests.Unit.Domain.Conversations;
 
@@ -151,6 +153,63 @@ public class CompactedConversationTests
 
         CompactedConversation.AsRead(line, ConversationCompaction.AfterCall("c1", "what was done")).Select(m => m.Text)
             .ShouldBe([CompactionPrompt.Summarised("what was done"), "make it blue"]);
+    }
+
+    // A skill is loaded once for the life of a conversation: the model is told never to load it again, and the host never
+    // offers one the line holds (SkillLoadTool.LoadedIn). Covered by a summary, its text was gone from what the model read
+    // and nothing brought it back.
+    [Fact]
+    public void TheSkillsASummaryCovers_AreReadAheadOfIt_WordForWord_EachOnce_AndNeverCut()
+    {
+        List<ChatMessage> line =
+        [
+            new(ChatRole.System, "rules"), Person("turn it on"),
+            .. SkillLoadTool.AsLoaded([TestSkills.Home], "preload-1a2b3c4d"), new(ChatRole.Assistant, "On."),
+            Person("and a timer"), .. SkillLoadTool.AsLoaded([TestSkills.Timers], "call"), Calls("c1"), Results("c1")
+        ];
+
+        var read = CompactedConversation.AsRead(line, ConversationCompaction.AfterCall("c1", "what was done"));
+
+        read.Select(m => m.Text).ShouldBe(
+        [
+            "rules", CompactionPrompt.SkillsKept([SkillLoadTool.Wrapped(TestSkills.Home), SkillLoadTool.Wrapped(TestSkills.Timers)]),
+            "turn it on", CompactionPrompt.SummarisedAfterWords("what was done"), "and a timer"
+        ]);
+        read[1].Role.ShouldBe(ChatRole.User);
+        read[1].IsSummary().ShouldBeTrue();
+    }
+
+    // Loaded again, by a build that let it or by a model that would not be told: read as it was last. One loaded after
+    // the summary's end is where it was loaded, and what a load that failed answered is no skill.
+    [Fact]
+    public void ASkillLoadedTwice_IsReadOnce_AndOneTheSummaryDoesNotCover_StaysWhereItWasLoaded()
+    {
+        var older = TestSkills.Skill(TestSkills.Home.Name, "Lights.", "how it was");
+        List<ChatMessage> line =
+        [
+            Person("go"), .. SkillLoadTool.AsLoaded([older], "a"), .. SkillLoadTool.AsLoaded([TestSkills.Home], "b"),
+            new(ChatRole.Assistant, [new FunctionCallContent("e", SkillLoadTool.Name, new Dictionary<string, object?> { [SkillLoadTool.SkillNameParameter] = "none" })]),
+            new(ChatRole.Tool, [new FunctionResultContent("e", "Error: Skill 'none' not found.")]),
+            Calls("c1"), Results("c1"), .. SkillLoadTool.AsLoaded([TestSkills.Timers], "d")
+        ];
+
+        var read = CompactedConversation.AsRead(line, ConversationCompaction.AfterCall("c1", "what was done"));
+
+        read[0].Text.ShouldBe(CompactionPrompt.SkillsKept([SkillLoadTool.Wrapped(TestSkills.Home)]));
+        read[^1].Contents.OfType<FunctionResultContent>().Single().Result.ShouldBe(SkillLoadTool.Wrapped(TestSkills.Timers));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASummary_SaysWhereTheRestIs_WhereTheModelCanLook(bool canLookBack)
+    {
+        List<ChatMessage> line = [Person("go"), Calls("c1"), Results("c1"), Person("and now?")];
+
+        var read = CompactedConversation.AsRead(line, ConversationCompaction.AfterCall("c1", "what was done"), canLookBack);
+
+        var summary = CompactionPrompt.Summarised("what was done");
+        read[0].Text.ShouldBe(canLookBack ? $"{summary}\n\n{CompactionPrompt.KeptInFull}" : summary);
     }
 
     private static ChatMessage Person(string text) => new(ChatRole.User, text);

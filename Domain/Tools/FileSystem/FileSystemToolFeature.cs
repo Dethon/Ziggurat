@@ -219,7 +219,7 @@ public class FileSystemToolFeature(
 
     private string? BuildPrompt()
     {
-        var mounts = registry.GetMounts();
+        var mounts = registry.GetMounts().Where(m => m.IsListed).ToList();
         if (mounts.Count == 0)
         {
             return null;
