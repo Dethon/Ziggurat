@@ -8,63 +8,72 @@
    published version asks, all of which sharing it approves. Shared, it is what an owner approved, and
    apart from it what its published version asks beyond that, which it is not granted until an owner
    approves it and saves. *@
-<div class="admin-field">
-    <span class="admin-field-label">App</span>
-    <span>@Name, coloured @Colour</span>
-    @if (App is { } app)
-    {
-        <span class="admin-field-hint">@app.Description</span>
-        <span class="admin-field-hint">Made by @(app.AuthorName.Length > 0 ? app.AuthorName : "a former member")</span>
-        var shown = Shared ? Approved ?? AppReach.None : app.Reach;
-        <span class="admin-field-hint">
-            @(Shared ? "Approved to read" : "Reads") @(shown.Reads.Count == 0 ? "nothing of the household" : string.Join(", ", shown.Reads))
-        </span>
-        <span class="admin-field-hint">
-            @(Shared ? "Approved to talk to" : "Talks to") @(shown.Connect.Count == 0 ? "no outside origin" : string.Join(", ", shown.Connect))
-        </span>
-        <span class="admin-field-hint">
-            @(Shared ? "Its asks are approved to use" : "Its asks may use") @(shown.Asks.Count == 0 ? "no server" : string.Join(", ", shown.Asks))
-        </span>
-        <span class="admin-field-hint">
-            @(Shared ? "Approved to write" : "Writes") @(shown.Writes.Count == 0 ? "nothing of the household" : string.Join(", ", shown.Writes))
-        </span>
-        @if (app.Writes.Count > 0)
-        {
-            <span class="admin-field-hint">
-                Each write pattern is approved only as written. Where one covers a folder, removing or moving that
-                folder takes everything inside it.
-            </span>
-        }
+@if (App is { } app)
+{
+    var shown = Shared ? Approved ?? AppReach.None : app.Reach;
+    <div class="admin-app">
+        <p>@app.Description</p>
+        <p class="admin-field-hint">
+            Made by @(app.AuthorName.Length > 0 ? app.AuthorName : "a former member") ·
+            <a href="@app.Url" target="_blank" rel="noopener noreferrer">Open it</a>
+        </p>
+        <h3 class="admin-field-label">@(Shared ? "What it is approved for" : "What sharing it approves")</h3>
+        <dl class="admin-reach">
+            @foreach (var (what, patterns, none) in Lines(shown))
+            {
+                <dt>@what</dt>
+                <dd>
+                    @if (patterns.Count == 0)
+                    {
+                        <span class="admin-field-hint">@none</span>
+                    }
+                    else
+                    {
+                        <ul class="admin-chips">
+                            @foreach (var pattern in patterns)
+                            {
+                                <li><code>@pattern</code></li>
+                            }
+                        </ul>
+                    }
+                </dd>
+            }
+        </dl>
         @if (Shared && Pending is { IsEmpty: false } pending)
         {
-            <span class="admin-field-hint admin-pending" role="status">
-                Its published version also asks to
-                @string.Join(" and ", new[]
-                {
-                    pending.Reads.Count == 0 ? null : $"read {string.Join(", ", pending.Reads)}",
-                    pending.Connect.Count == 0 ? null : $"talk to {string.Join(", ", pending.Connect)}",
-                    pending.Asks.Count == 0 ? null : $"use {string.Join(", ", pending.Asks)} for its asks",
-                    pending.Writes.Count == 0 ? null : $"write {string.Join(", ", pending.Writes)}"
-                }.OfType<string>()),
-                which nobody in the household is granted until an owner approves it.
-            </span>
-            <div class="admin-actions">
+            <div class="admin-pending" role="group" aria-label="What @app.Name also asks for">
+                <p><strong>Its published version asks for more.</strong> Nobody in the household is granted it until an owner approves it.</p>
+                <dl class="admin-reach">
+                    @foreach (var (what, patterns, _) in Lines(pending).Where(line => line.Patterns.Count > 0))
+                    {
+                        <dt>@what</dt>
+                        <dd>
+                            <ul class="admin-chips">
+                                @foreach (var pattern in patterns)
+                                {
+                                    <li><code>@pattern</code></li>
+                                }
+                            </ul>
+                        </dd>
+                    }
+                </dl>
                 <button type="button" class="admin-secondary" @onclick="OnApprove">Approve what it asks</button>
             </div>
         }
-        <a class="admin-field-hint" href="@app.Url" target="_blank" rel="noopener noreferrer">@app.Url</a>
-    }
-</div>
+        @if (app.Writes.Count > 0)
+        {
+            <p class="admin-field-hint">Where it writes covers a folder, it may move or remove the folder with everything inside.</p>
+        }
+    </div>
+}
+else
+{
+    <p class="admin-field-hint">The app this space shares is not among the household's published apps just now.</p>
+}
 
 @code {
     [Parameter, EditorRequired]
     public AdminSpaceApp? App { get; set; }
-
-    [Parameter, EditorRequired]
-    public string Name { get; set; } = "";
-
-    [Parameter, EditorRequired]
-    public string Colour { get; set; } = "";
 
     // Shared already: show what an owner approved, and what it asks beyond that.
     [Parameter]
@@ -78,4 +87,12 @@
 
     [Parameter]
     public EventCallback OnApprove { get; set; }
+
+    private static IReadOnlyList<(string What, IReadOnlyList<string> Patterns, string None)> Lines(AppReach reach) =>
+    [
+        ("Reads", reach.Reads, "Nothing of the household"),
+        ("Writes", reach.Writes, "Nothing of the household"),
+        ("Talks to", reach.Connect, "No outside site"),
+        ("Asks with", reach.Asks, "No server")
+    ];
 }

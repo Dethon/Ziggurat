@@ -1,184 +1,561 @@
-/* Household admin pages: agents and their versions, notices, keys, members, usage */
+/* Household admin pages: what they are built of. Cards and rows, fields and switches, the dock, then what one page
+   alone has. */
 
-.admin-agent,
-.admin-agent-add {
-    margin-top: 1.5rem;
-    padding: 1.25rem;
-    border-radius: 14px;
+/* A form, or a row's inside: one thing under another. */
+.admin-form {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.admin-card,
+.admin-rows {
     border: 1px solid var(--border-color);
+    border-radius: 16px;
     background: var(--bg-secondary);
 }
 
-.admin-agent-header h2,
-.admin-agent-add h2 {
-    font-family: 'Fraunces', serif;
-    font-size: 1.2rem;
-    margin: 0;
+.admin-card {
+    padding: 1.25rem;
+}
+
+.admin-card-heading {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+}
+
+.admin-card-heading-with-action {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.admin-card-heading h2,
+.admin-group-heading {
+    font-size: 1.1rem;
     color: var(--text-primary);
 }
 
-.admin-agent-header {
-    margin-bottom: 1rem;
+.admin-section .admin-group-heading {
+    margin-top: 0.75rem;
 }
 
-.admin-toggle {
+/* Rows: one line for each of a page's many, opened in place. */
+
+/* Brought on screen as it is opened, clear of the dock. */
+.admin-row,
+.admin-confirm,
+.admin-minted {
+    scroll-margin: 1rem 0 6rem;
+}
+
+.admin-row + .admin-row {
+    border-top: 1px solid var(--border-color);
+}
+
+.admin-row-heading {
+    font: inherit;
+}
+
+.admin-row-toggle {
     display: flex;
-    align-items: flex-start;
-    gap: 0.75rem;
+    align-items: center;
+    gap: 0.875rem;
+    width: 100%;
+    min-height: 4rem;
+    padding: 0.75rem 1.25rem;
+    border: none;
+    border-radius: 16px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
     cursor: pointer;
 }
 
-.admin-toggle input {
-    margin-top: 0.25rem;
-    width: 1.1rem;
-    height: 1.1rem;
-    accent-color: var(--accent);
+.admin-row-toggle:focus-visible {
+    outline-offset: -3px;
+}
+
+.admin-row-toggle > .toggle-icon {
+    flex: none;
+    color: var(--text-secondary);
+}
+
+.admin-row-toggle:hover > .toggle-icon {
+    color: var(--accent);
+}
+
+.admin-row-lead {
+    flex: none;
+    display: flex;
+}
+
+.admin-mono {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    font-size: 1rem;
+}
+
+.admin-dot {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+}
+
+.admin-row-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.admin-row-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+}
+
+.admin-row-name {
+    font-family: inherit;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+}
+
+.admin-row-meta {
+    font-size: 0.875rem;
+    line-height: 1.45;
+    color: var(--text-secondary);
+}
+
+.admin-row-body {
+    padding: 0.25rem 1.25rem 1.25rem;
+}
+
+.admin-badge {
+    padding: 0.05rem 0.5rem;
+    border-radius: 999px;
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.admin-badge-warning {
+    background: color-mix(in srgb, var(--warning) 25%, transparent);
+    color: var(--text-primary);
+}
+
+.admin-badge-accent {
+    background: var(--accent-light);
+    color: var(--text-primary);
+}
+
+/* How something stands: the dot has the colour, the word is in ink. */
+.admin-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex: none;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+}
+
+.admin-pill::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--pill, var(--success));
+}
+
+.admin-pill-bad { --pill: var(--error); }
+.admin-pill-unsure { --pill: var(--warning); }
+
+.admin-pill-none {
+    font-weight: 400;
+    color: var(--text-secondary);
+}
+
+.admin-pill-none::before {
+    background: none;
+    border: 1.5px solid var(--text-muted);
+}
+
+/* Fields */
+
+.admin-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    min-width: 0;
+}
+
+.admin-field-label {
+    font-family: inherit;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.admin-section input:not([type=checkbox], [type=radio], [type=color]),
+.admin-section textarea,
+.admin-section select {
+    width: 100%;
+    min-width: 0;
+    height: 2.75rem;
+    padding: 0 0.75rem;
+    border: 1px solid var(--input-border);
+    border-radius: 10px;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font: inherit;
+}
+
+.admin-section textarea {
+    display: block;
+    height: auto;
+    padding: 0.625rem 0.75rem;
+    resize: vertical;
+}
+
+.admin-section :is(input, textarea)::placeholder {
+    color: var(--text-secondary);
+    opacity: 0.8;
+}
+
+.admin-section :is(input, textarea, select):focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.admin-section :is(input, select):disabled {
+    opacity: 0.6;
+}
+
+.admin-select {
+    position: relative;
+    display: block;
+}
+
+.admin-section .admin-select select {
+    appearance: none;
+    padding-right: 2.25rem;
+    text-overflow: ellipsis;
+    cursor: pointer;
+}
+
+.admin-select svg {
+    position: absolute;
+    top: 50%;
+    right: 0.75rem;
+    transform: translateY(-50%) rotate(90deg);
+    color: var(--text-secondary);
+    pointer-events: none;
+}
+
+.admin-field-count {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+/* A short form on one line, its button at the fields' foot. */
+.admin-inline {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.75rem;
+}
+
+.admin-inline > .admin-field {
+    flex: 1;
+}
+
+.admin-inline > .admin-field-short {
+    flex: 0 0 9rem;
+}
+
+.admin-inline > button {
+    flex: none;
+}
+
+/* Settings, one to a line: what it is at the left, what it is set to at the right. */
+.admin-settings {
+    display: flex;
+    flex-direction: column;
+}
+
+.admin-card.admin-settings {
+    padding: 0 1.25rem;
+}
+
+.admin-setting,
+.admin-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1.5rem;
+    padding: 0.875rem 0;
+}
+
+.admin-settings > :is(.admin-setting, .admin-toggle) + :is(.admin-setting, .admin-toggle),
+.admin-settings > datalist + .admin-setting {
+    border-top: 1px solid var(--border-color);
+}
+
+.admin-setting-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+}
+
+.admin-section .admin-setting > input:not([type=checkbox]),
+.admin-setting > .admin-select {
+    flex: 0 0 17rem;
+    width: 17rem;
+}
+
+.admin-toggle {
+    cursor: pointer;
 }
 
 .admin-toggle-fixed {
     cursor: default;
 }
 
-.admin-toggle-text {
-    display: flex;
-    flex-direction: column;
-    gap: 0.125rem;
-}
-
-.admin-colour {
-    display: flex;
-    gap: 0.5rem;
-    align-items: center;
-}
-
-.admin-colour input[type=color] {
-    width: 2.75rem;
-    height: 2.5rem;
-    padding: 0.125rem;
+.admin-switch {
+    appearance: none;
     flex: none;
+    position: relative;
+    width: 44px;
+    height: 26px;
+    margin: 0;
+    border-radius: 999px;
+    background: var(--scrollbar-thumb-hover);
+    cursor: inherit;
+    transition: background var(--transition-fast);
 }
 
-.admin-colour input:not([type=color]) {
-    flex: 1;
+.admin-switch::before {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: var(--shadow-sm);
+    transition: transform var(--transition-fast);
 }
 
-.admin-agent-meta {
-    font-size: 0.85rem;
-    color: var(--text-muted);
+.admin-switch:checked {
+    background: var(--accent);
 }
+
+.admin-switch:checked::before {
+    transform: translateX(18px);
+}
+
+.admin-section .admin-switch:disabled {
+    opacity: 0.45;
+}
+
+/* Buttons */
 
 .admin-actions {
-    gap: 0.5rem;
+    display: flex;
     flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+
+/* What undoes or ends something stands apart from what saves. */
+.admin-actions > .admin-danger:first-child:not(:last-child) {
+    margin-right: auto;
+}
+
+.admin-save,
+.admin-secondary,
+.admin-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-height: 2.75rem;
+    padding: 0 1.125rem;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font: inherit;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.admin-save {
+    background: var(--accent);
+    color: #fff;
+}
+
+.admin-save:hover:not(:disabled) {
+    background: var(--accent-hover);
 }
 
 .admin-secondary {
-    font: inherit;
-    padding: 0.625rem 1rem;
-    border-radius: 10px;
-    border: 1px solid var(--border-color);
+    border-color: var(--input-border);
     background: transparent;
     color: var(--text-primary);
-    cursor: pointer;
 }
 
 .admin-secondary:hover:not(:disabled) {
     border-color: var(--accent);
+    color: var(--accent);
 }
 
-.admin-secondary:disabled {
-    opacity: 0.6;
+.admin-danger {
+    border-color: var(--error-border);
+    background: transparent;
+    color: var(--error);
+}
+
+.admin-danger:hover:not(:disabled) {
+    background: var(--error-bg);
+    border-color: var(--error);
+}
+
+.admin-small {
+    min-height: 2.125rem;
+    padding: 0 0.75rem;
+    font-size: 0.875rem;
+}
+
+.admin-link-button {
+    align-self: flex-start;
+}
+
+/* Nothing to save yet is not an error: the button waits, and says so by being quiet. */
+.admin-save:disabled {
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
     cursor: default;
 }
 
-a.admin-link-button {
-    align-self: flex-start;
-    text-decoration: none;
+:is(.admin-secondary, .admin-danger):disabled {
+    opacity: 0.5;
+    cursor: default;
 }
 
-.admin-confirm,
-.admin-versions {
-    margin-top: 1rem;
-    padding-top: 1rem;
-    border-top: 1px solid var(--border-color);
-}
-
-.admin-confirm p {
-    margin: 0 0 0.75rem;
-}
-
-.admin-versions ol {
-    list-style: none;
-    margin: 0;
+.admin-icon-button {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.25rem;
+    height: 2.25rem;
     padding: 0;
+    border: none;
+    border-radius: 10px;
+    background: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+
+.admin-icon-button:hover:not(:disabled) {
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+}
+
+.admin-icon-button:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+/* The dock: what there is to save and how the last save went, at the foot of the screen while the page is longer. */
+.admin-dock {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: 0.5rem;
+    padding-bottom: 1rem;
+    pointer-events: none;
 }
 
-.admin-version {
+.admin-dock:empty {
+    display: none;
+}
+
+.admin-dock > * {
+    pointer-events: auto;
+}
+
+.admin-dock-bar {
     display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 1rem;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.625rem 0.625rem 0.625rem 1.25rem;
+    border: 1px solid var(--input-border);
+    border-radius: 16px;
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-lg);
 }
 
-.admin-version > div {
-    min-width: 0;
+.admin-dock-asking {
+    border-color: var(--accent);
 }
 
-.admin-agent-definition {
-    margin-top: 0.75rem;
-}
-
-.admin-agent-definition summary {
-    cursor: pointer;
-    color: var(--text-secondary);
-}
-
-.admin-agent-definition pre {
-    margin: 0.5rem 0 0;
-    padding: 0.75rem;
-    border: 1px solid var(--border-color);
-    border-radius: 8px;
-    background: var(--bg-secondary);
-    font-size: 0.8125rem;
-    max-height: 24rem;
-    overflow: auto;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-}
-
-.admin-version-instructions {
-    margin: 0.25rem 0 0;
-    color: var(--text-secondary);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+.admin-dock-text {
+    flex: 1;
+    font-weight: 600;
 }
 
 .admin-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.625rem;
     padding: 0.75rem 1rem;
-    border-radius: 10px;
     border: 1px solid var(--border-color);
-    background: var(--bg-secondary);
+    border-radius: 12px;
+    background: var(--bg-elevated);
 }
 
-.admin-notice p {
-    margin: 0;
+.admin-notice > svg {
+    flex: none;
+    margin-top: 0.2rem;
+}
+
+.admin-notice-text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .admin-notice ul {
-    margin: 0.5rem 0 0;
+    margin: 0.25rem 0 0;
     padding-left: 1.25rem;
 }
 
-.admin-notice-saved {
-    border-color: var(--success);
+.admin-notice .admin-icon-button {
+    margin: -0.375rem -0.5rem -0.375rem 0;
 }
 
-.admin-notice-warning {
-    border-color: var(--warning);
-}
+.admin-notice-saved > svg { color: var(--success); }
+.admin-notice-warning { border-color: var(--warning); }
+.admin-notice-warning > svg { color: var(--warning); }
 
 .admin-notice-refused,
 .admin-notice-unavailable {
@@ -186,152 +563,537 @@ a.admin-link-button {
     background: var(--error-bg);
 }
 
-.admin-key + .admin-key {
-    margin-top: 2rem;
-    padding-top: 1.5rem;
+.admin-notice-refused > svg,
+.admin-notice-unavailable > svg {
+    color: var(--error);
+}
+
+.admin-dock > .admin-notice {
+    box-shadow: var(--shadow-lg);
+}
+
+/* Read, it goes; the words stay for whoever has them read out. */
+.admin-dock > .admin-notice-saved {
+    align-self: center;
+    border-radius: 999px;
+    animation: adminSaid 4s ease forwards;
+    pointer-events: none;
+}
+
+/* Without motion it would be over before it was read (base.css): it stays until the next change instead. */
+@media (prefers-reduced-motion: reduce) {
+    .admin-dock > .admin-notice-saved {
+        animation: none;
+    }
+}
+
+@keyframes adminSaid {
+    0% { opacity: 0; transform: translateY(8px); }
+    5%, 85% { opacity: 1; transform: none; }
+    100% { opacity: 0; }
+}
+
+/* A question before something that cannot be taken back, in the row it is about. */
+.admin-confirm {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1rem;
+    border: 1px solid var(--error-border);
+    border-radius: 12px;
+    background: var(--error-bg);
+}
+
+.admin-confirm:focus {
+    outline: none;
+}
+
+.admin-confirm ul {
+    margin: 0;
+    padding-left: 1.25rem;
+}
+
+/* Shown once: a link, a code, a credential. */
+.admin-minted {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    padding: 1rem;
+    border: 1px solid var(--accent);
+    border-radius: 12px;
+    background: var(--accent-subtle);
+}
+
+.admin-minted:focus {
+    outline: none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.admin-copy {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.admin-copy-value {
+    flex: 1;
+    min-width: 0;
+    padding: 0.55rem 0.75rem;
+    border-radius: 10px;
+    background: var(--bg-secondary);
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+}
+
+.admin-section code {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.8125rem;
+}
+
+.admin-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.admin-chips li {
+    padding: 0.1rem 0.5rem;
+    border-radius: 6px;
+    background: var(--bg-tertiary);
+    overflow-wrap: anywhere;
+}
+
+/* Agents */
+
+.admin-versions,
+.admin-details {
+    margin-top: 1rem;
+    padding-top: 1rem;
     border-top: 1px solid var(--border-color);
 }
 
-.admin-key h2 {
+.admin-versions ol {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
     margin: 0;
-    font-size: 1.05rem;
+    padding: 0;
+    list-style: none;
 }
 
-.admin-key-needed {
-    margin: 0;
-    padding: 0.75rem 1rem;
+.admin-version {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.admin-version > div {
+    min-width: 0;
+}
+
+.admin-version-instructions {
+    color: var(--text-secondary);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.admin-details summary {
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.admin-details pre {
+    max-height: 24rem;
+    margin: 0.5rem 0 0;
+    padding: 0.75rem;
+    overflow: auto;
+    border: 1px solid var(--code-border);
     border-radius: 10px;
-    border: 1px solid var(--warning);
+    background: var(--code-bg);
+    font-size: 0.8125rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* Keys */
+
+.admin-key-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
 }
 
 .admin-key-status {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.25rem 0.75rem;
-    margin: 0;
+    align-items: center;
+    gap: 0.125rem 0.75rem;
     color: var(--text-secondary);
 }
 
-.admin-key-state {
-    font-weight: 600;
-}
-
-.admin-key-status-working .admin-key-state {
-    color: var(--success);
-}
-
-.admin-key-status-rejected .admin-key-state {
-    color: var(--error);
-}
-
-.admin-key-status-unchecked .admin-key-state {
-    color: var(--warning);
-}
-
-.admin-key-bots {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-}
-
-.admin-key-bots li {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    align-items: baseline;
-}
-
-.admin-key-agent {
-    font-family: monospace;
-}
-
-.admin-key-check {
-    align-self: flex-start;
-    padding: 0.25rem 0.75rem;
-    font-size: 0.875rem;
-}
-
-.admin-member {
-    margin-top: 1.5rem;
-    padding: 1.25rem;
-    border-radius: 14px;
-    border: 1px solid var(--border-color);
-    background: var(--bg-secondary);
-}
-
-.admin-member-disabled {
-    color: var(--warning);
-}
-
-.admin-check {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    color: var(--text-primary);
-}
-
-.admin-check input {
-    width: 1.1rem;
-    height: 1.1rem;
-    accent-color: var(--accent);
-}
-
-.admin-minted {
-    margin-top: 1rem;
+.admin-key-needed {
     padding: 0.75rem 1rem;
-    border-radius: 10px;
-    border: 1px solid var(--accent);
-    background: var(--accent-subtle);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--warning) 22%, transparent);
 }
 
-.admin-minted p {
-    margin: 0 0 0.5rem;
+.admin-key-address {
     overflow-wrap: anywhere;
 }
 
-.admin-minted p:last-child {
-    margin-bottom: 0;
+.admin-key-bots {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0 0 1rem;
+    border-bottom: 1px solid var(--border-color);
+    list-style: none;
 }
 
+/* The Lemonade box's way in: at an address or through the tenant kit. */
+.admin-choice {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.625rem;
+    margin: 0;
+    padding: 0;
+    border: none;
+}
+
+.admin-choice legend {
+    margin-bottom: 0.375rem;
+    padding: 0;
+}
+
+.admin-choice label {
+    display: flex;
+    gap: 0.625rem;
+    padding: 0.75rem;
+    border: 1px solid var(--input-border);
+    border-radius: 12px;
+    cursor: pointer;
+}
+
+.admin-choice label:has(:checked) {
+    border-color: var(--accent);
+    background: var(--accent-subtle);
+}
+
+.admin-choice input {
+    flex: none;
+    width: 1.1rem;
+    height: 1.1rem;
+    margin: 0.2rem 0 0;
+    accent-color: var(--accent);
+}
+
+.admin-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    margin: 0;
+    padding-left: 1.25rem;
+}
+
+/* Spaces */
+
+.admin-colour {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.admin-swatch,
+.admin-colour input[type=color] {
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    cursor: pointer;
+}
+
+/* Not an outline: a button just pressed has none (base.css). */
+.admin-swatch.on {
+    box-shadow: 0 0 0 2px var(--bg-secondary), 0 0 0 4px var(--text-primary);
+}
+
+/* The browser's own well, made one more swatch: the ring says it opens on every colour. */
+.admin-colour input[type=color] {
+    appearance: none;
+    padding: 4px;
+    background: conic-gradient(#e5484d, #e9a01f, #4f9a3c, #2a9d8f, #3a6fe0, #8338ec, #e5484d);
+}
+
+.admin-colour input[type=color]::-webkit-color-swatch-wrapper {
+    padding: 0;
+}
+
+.admin-colour input[type=color]::-webkit-color-swatch {
+    border: 2px solid var(--bg-secondary);
+    border-radius: 50%;
+}
+
+.admin-colour input[type=color]::-moz-color-swatch {
+    border: 2px solid var(--bg-secondary);
+    border-radius: 50%;
+}
+
+.admin-section .admin-colour input[name=accentColor] {
+    width: 7.5rem;
+}
+
+.admin-app {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.admin-reach {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.5rem 1rem;
+    margin: 0;
+}
+
+.admin-reach dt {
+    color: var(--text-secondary);
+}
+
+.admin-reach dd {
+    min-width: 0;
+    margin: 0;
+}
+
+/* What a shared app asks beyond what an owner approved: not granted until approved. */
+.admin-pending {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 1rem;
+    border: 1px solid var(--warning);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--warning) 14%, transparent);
+}
+
+/* Apps */
+
+.admin-limits {
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    padding: 0.875rem 1.25rem;
+}
+
+.admin-limits .admin-row-text {
+    align-self: center;
+}
+
+.admin-limit {
+    flex: 0 0 9rem;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+}
+
+.admin-limit .admin-field {
+    width: 100%;
+}
+
+.admin-limit .admin-field-label {
+    font-size: 0.8125rem;
+    font-weight: 400;
+    color: var(--text-secondary);
+}
+
+/* Servers */
+
+.admin-credentials {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.admin-credentials li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+}
+
+.admin-credentials li > span {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.375rem;
+}
+
+.admin-credentials .admin-confirm {
+    flex-basis: 100%;
+}
+
+.admin-picks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.admin-pick {
+    min-height: 2.25rem;
+    padding: 0 0.875rem;
+    border: 1px solid var(--input-border);
+    border-radius: 999px;
+    background: none;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 0.875rem;
+    cursor: pointer;
+}
+
+.admin-pick:hover {
+    border-color: var(--accent);
+}
+
+.admin-pick.on {
+    border-color: var(--accent);
+    background: var(--accent-light);
+    font-weight: 600;
+}
+
+/* Usage */
+
 .admin-usage-month {
-    max-width: 14rem;
-    margin-bottom: 1rem;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin-left: -0.5rem;
+}
+
+.admin-usage-month label {
+    display: flex;
+    align-items: center;
+}
+
+/* The field shows the month in words, so its label is for whoever has it read out. */
+.admin-usage-month .admin-field-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+.admin-section .admin-usage-month input {
+    width: 12rem;
+    background: var(--bg-secondary);
+}
+
+.admin-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+    gap: 0.75rem;
+    margin: 0;
+}
+
+.admin-tile {
+    padding: 1rem 1.25rem;
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    background: var(--bg-secondary);
+}
+
+.admin-tile dt {
+    font-size: 0.875rem;
+    color: var(--text-secondary);
+}
+
+.admin-tile dd {
+    margin: 0;
+    font-size: 2rem;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--text-primary);
+}
+
+.admin-card.admin-figures {
+    margin: 0;
+    padding: 0 1.25rem;
+}
+
+.admin-figures > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.75rem 0;
+}
+
+.admin-figures > div + div {
+    border-top: 1px solid var(--border-color);
+}
+
+.admin-figures dd {
+    margin: 0;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.admin-usage-lemonade {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
 }
 
 .admin-usage-table {
     width: 100%;
-    margin-top: 1.5rem;
+    table-layout: fixed;
     border-collapse: collapse;
     font-variant-numeric: tabular-nums;
 }
 
 .admin-usage-table caption {
-    text-align: left;
+    padding: 0.75rem 0 0.25rem;
+    font-family: 'Fraunces', serif;
+    font-size: 1.1rem;
     font-weight: 600;
-    color: var(--text-primary);
-    padding-bottom: 0.5rem;
+    text-align: left;
 }
 
-.admin-usage-table th,
-.admin-usage-table td {
-    text-align: left;
-    padding: 0.5rem 0.75rem;
+.admin-usage-table :is(th, td) {
+    padding: 0.625rem 0 0.625rem 1rem;
     border-bottom: 1px solid var(--border-color);
+    text-align: left;
+    vertical-align: top;
     overflow-wrap: anywhere;
 }
 
+.admin-usage-table :is(th, td):first-child {
+    width: 58%;
+    padding-left: 0;
+}
+
 .admin-usage-table thead th {
-    font-size: 0.85rem;
-    color: var(--text-muted);
-    font-weight: 600;
+    padding-block: 0.25rem;
+    font-size: 0.8125rem;
+    font-weight: 400;
+    color: var(--text-secondary);
 }
 
 .admin-usage-table tbody th {
-    font-weight: 500;
-    color: var(--text-primary);
+    font-weight: 600;
 }
 
 .admin-usage-table .admin-usage-figure {
@@ -339,51 +1101,118 @@ a.admin-link-button {
     white-space: nowrap;
 }
 
-.admin-usage-none {
-    color: var(--text-muted);
-}
-
-.admin-usage-lemonade h2 {
-    margin: 0 0 0.5rem;
-    font-size: 1rem;
-}
-
-.admin-usage-lemonade ul {
-    margin: 0;
-    padding-left: 1.25rem;
-}
-
-/* The Lemonade box's way in: at an address or through the tenant kit. */
-.admin-choice {
-    border: 0;
-    margin: 0;
-    padding: 0;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem 1.25rem;
-}
-
-.admin-choice legend {
-    padding: 0;
-    margin-bottom: 0.375rem;
-    width: 100%;
-}
-
-.admin-choice label {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    color: var(--text-primary);
-}
-
-.admin-field.admin-choice input {
-    padding: 0;
-    border-radius: 0;
-    accent-color: var(--accent);
-}
-
-.admin-key-kit {
-    margin: 0;
+.admin-usage-table .admin-usage-none {
     color: var(--text-secondary);
+}
+
+.admin-usage-bar {
+    display: block;
+    width: var(--share);
+    height: 6px;
+    margin-top: 0.375rem;
+    border-radius: 0 4px 4px 0;
+    background: var(--accent);
+}
+
+@media (max-width: 767px) {
+    .admin-card {
+        padding: 1rem;
+    }
+
+    .admin-card.admin-settings {
+        padding: 0 1rem;
+    }
+
+    .admin-row-toggle {
+        gap: 0.75rem;
+        padding: 0.75rem 1rem;
+    }
+
+    .admin-row-body {
+        padding: 0 1rem 1rem;
+    }
+
+    .admin-dock-bar {
+        padding-left: 1rem;
+    }
+
+    .admin-dock-bar button {
+        padding: 0 0.75rem;
+    }
+
+    .admin-dock-text {
+        font-size: 0.9rem;
+    }
+
+    .admin-usage-table :is(th, td):first-child {
+        width: 44%;
+    }
+
+    .admin-usage-table :is(th, td):nth-child(2) {
+        width: 32%;
+    }
+
+    .admin-setting {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .admin-section .admin-setting > input:not([type=checkbox]),
+    .admin-setting > .admin-select {
+        flex: none;
+        width: 100%;
+    }
+
+    .admin-inline {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .admin-inline > .admin-field-short {
+        flex: none;
+    }
+
+    .admin-card-heading-with-action,
+    .admin-limits {
+        flex-wrap: wrap;
+    }
+
+    .admin-limits {
+        padding: 0.875rem 1rem;
+    }
+
+    .admin-limits .admin-row-text {
+        flex-basis: 100%;
+    }
+
+    .admin-limit {
+        flex: 1 1 8rem;
+    }
+
+    .admin-choice {
+        grid-template-columns: 1fr;
+    }
+
+    .admin-reach {
+        grid-template-columns: 1fr;
+        gap: 0.25rem;
+    }
+
+    .admin-reach dd {
+        margin-bottom: 0.5rem;
+    }
+
+    /* A thumb's height, and no zoom on focus: iOS zooms in on a field written smaller than 16px. */
+    .admin-section :is(input:not([type=checkbox], [type=radio], [type=color]), textarea, select) {
+        font-size: 16px;
+    }
+
+    .admin-small {
+        min-height: 2.5rem;
+    }
+
+    .admin-icon-button {
+        width: 2.5rem;
+        height: 2.5rem;
+    }
 }

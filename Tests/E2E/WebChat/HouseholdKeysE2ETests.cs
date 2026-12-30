@@ -82,31 +82,30 @@ public class HouseholdKeysE2ETests(WebChatE2EFixture fixture)
                 });
             });
             await OwnersPage.OpenAsync(fixture, page, "Keys");
-            var openRouter = page.Locator("form[aria-labelledby=admin-key-openrouter]");
-            await Assertions.Expect(openRouter.Locator(".admin-key-status"))
-                .ToHaveTextAsync("Not set", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
+            var openRouter = await OwnersPage.OpenRowAsync(page, "OpenRouter");
+            await Assertions.Expect(openRouter.Locator(".admin-pill")).ToHaveTextAsync("Not set");
             await Assertions.Expect(openRouter).ToContainTextAsync("deployment's own key");
 
             await openRouter.Locator("input[name=openRouterKey]").FillAsync("sk-or-v1-a-key-nobody-issued-0123456789");
-            await openRouter.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save" }).ClickAsync();
+            await openRouter.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save", Exact = true }).ClickAsync();
 
             await Assertions.Expect(openRouter.GetByRole(AriaRole.Alert))
                 .ToHaveTextAsync("The OpenRouter key was not saved: OpenRouter refused it (401).");
 
             // Brave refuses a key with a 422 whose body says so, and the owner is told it was the key.
-            var brave = page.Locator("form[aria-labelledby=admin-key-brave-search]");
-            await Assertions.Expect(brave.Locator(".admin-key-status")).ToHaveTextAsync("Not set");
+            var brave = await OwnersPage.OpenRowAsync(page, "Brave Search");
+            await Assertions.Expect(brave.Locator(".admin-pill")).ToHaveTextAsync("Not set");
             await brave.Locator("input[name=braveSearchKey]").FillAsync("BSA-a-key-nobody-issued-0123456789");
-            await brave.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save" }).ClickAsync();
+            await brave.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save", Exact = true }).ClickAsync();
             await Assertions.Expect(brave.GetByRole(AriaRole.Alert))
                 .ToHaveTextAsync("The Brave Search key was not saved: Brave Search refused it (422).");
 
             await OwnersPage.OpenAsync(fixture, page, "Keys");
-            await Assertions.Expect(openRouter.Locator(".admin-key-status"))
+            await Assertions.Expect(openRouter.Locator(".admin-pill"))
                 .ToHaveTextAsync("Not set", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
-            await Assertions.Expect(brave.Locator(".admin-key-status")).ToHaveTextAsync("Not set");
+            await Assertions.Expect(brave.Locator(".admin-pill")).ToHaveTextAsync("Not set");
 
-            var lemonade = page.Locator("form[aria-labelledby=admin-key-lemonade]");
+            var lemonade = await OwnersPage.OpenRowAsync(page, "Lemonade box");
             await Assertions.Expect(lemonade.Locator(".admin-key-kit"))
                 .ToHaveTextAsync("Through the tenant kit: connected", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
 
@@ -114,7 +113,7 @@ public class HouseholdKeysE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(lemonade.GetByLabel("Through the tenant kit")).ToBeCheckedAsync();
             await Assertions.Expect(lemonade.Locator("input[name=lemonadeUrl]")).ToHaveCountAsync(0);
             await Assertions.Expect(lemonade).ToContainTextAsync("--profile lemonade");
-            await lemonade.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save" }).ClickAsync();
+            await lemonade.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save", Exact = true }).ClickAsync();
 
             await Assertions.Expect(lemonade.GetByRole(AriaRole.Alert))
                 .ToHaveTextAsync("The Lemonade box was not saved: answered by the test.");
@@ -158,9 +157,8 @@ public class HouseholdKeysE2ETests(WebChatE2EFixture fixture)
             });
             await OwnersPage.OpenAsync(fixture, page, "Keys");
 
-            var plan = page.Locator("form[aria-labelledby=admin-key-chatgpt]");
-            await Assertions.Expect(plan.Locator(".admin-key-status"))
-                .ToHaveTextAsync("Not connected", new LocatorAssertionsToHaveTextOptions { Timeout = 60_000 });
+            var plan = await OwnersPage.OpenRowAsync(page, "ChatGPT plan");
+            await Assertions.Expect(plan.Locator(".admin-pill")).ToHaveTextAsync("Not connected");
             await Assertions.Expect(plan).ToContainTextAsync("for everyone in the household");
             await plan.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Connect a plan" }).ClickAsync();
 
@@ -209,7 +207,7 @@ public class HouseholdKeysE2ETests(WebChatE2EFixture fixture)
             });
             await OwnersPage.OpenAsync(fixture, page, "Keys");
 
-            var plan = page.Locator("form[aria-labelledby=admin-key-chatgpt]");
+            var plan = await OwnersPage.OpenRowAsync(page, "ChatGPT plan");
             var allows = plan.GetByRole(AriaRole.Checkbox, new LocatorGetByRoleOptions { NameRegex = new Regex("^Use OpenRouter for OpenAI's models") });
             await Assertions.Expect(allows).ToBeCheckedAsync(new LocatorAssertionsToBeCheckedOptions { Timeout = 60_000 });
 

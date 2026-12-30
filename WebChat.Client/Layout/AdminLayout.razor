@@ -1,8 +1,10 @@
+@using WebChat.Client.Helpers
 @inherits LayoutComponentBase
 @implements IDisposable
 @inject UserIdentityStore IdentityStore
 @inject IDispatcher Dispatcher
 @inject NavigationManager Navigation
+@inject IJSRuntime Js
 
 @* The household's admin area: its own header and menu around each admin page, and no chat. It
    starts no live connection, so it asks who is signed in itself; a page is shown to an owner alone,
@@ -14,40 +16,80 @@
             <span class="admin-heading">Household</span>
         </div>
         <div class="header-right">
-            <a class="admin-back" href="/" @onclick="BackToChat" @onclick:preventDefault>Back to chat</a>
+            <a class="admin-back" href="/" @onclick="BackToChat" @onclick:preventDefault>
+                <Icon Glyph="Icons.ChevronLeft" Size="16" />
+                Back to chat
+            </a>
             <SignedInBadge />
         </div>
     </header>
 
-    <main class="content admin-content">
-        @if (_person is null)
+    <div class="admin-body">
+        @if (_person is { IsOwner: true })
         {
-            <p class="admin-status">Checking who is signed in</p>
-        }
-        else if (!_person.IsOwner)
-        {
-            <p class="admin-status" role="alert">Only the household's owners manage it.</p>
-        }
-        else
-        {
-            <nav class="admin-nav" aria-label="Household">
-                @foreach (var (path, label) in AdminArea.Pages)
-                {
-                    <NavLink href="@path" Match="NavLinkMatch.All">@label</NavLink>
-                }
+            @* A rail beside the page, and on a phone one button naming the page, with the rest behind it: nine
+               names in a row wrapped to three lines there, above every page. *@
+            <nav class="admin-nav @(_menuOpen ? "open" : "")" aria-label="Household" @ref="_menu">
+                <button type="button" class="admin-nav-toggle" aria-expanded="@(_menuOpen ? "true" : "false")"
+                        aria-controls="admin-nav-list" @onclick="() => _menuOpen = !_menuOpen">
+                    @if (AdminArea.Showing(Navigation) is { } showing)
+                    {
+                        <Icon Glyph="showing.Icon" Size="18" />
+                        <span class="admin-nav-showing">@showing.Label</span>
+                    }
+                    <Icon Glyph="Icons.ChevronRight" Size="18" Class="admin-nav-caret" />
+                </button>
+                @* Closed as a page is pressed, not as it opens: with changes unsaved the page asks first, underneath. *@
+                <div class="admin-nav-list" id="admin-nav-list" @onclick="() => _menuOpen = false">
+                    @foreach (var group in AdminArea.Groups)
+                    {
+                        <div class="admin-nav-group" role="group" aria-label="@group.Label">
+                            <span class="admin-nav-heading" aria-hidden="true">@group.Label</span>
+                            @foreach (var listed in group.Pages)
+                            {
+                                <NavLink href="@listed.Path" Match="NavLinkMatch.All">
+                                    <Icon Glyph="listed.Icon" Size="18" />@listed.Label</NavLink>
+                            }
+                        </div>
+                    }
+                </div>
             </nav>
-            <div class="admin-page">@Body</div>
         }
-    </main>
+
+        <main class="admin-content">
+            @if (_person is null)
+            {
+                <p class="admin-status">Checking who is signed in</p>
+            }
+            else if (!_person.IsOwner)
+            {
+                <p class="admin-status" role="alert">Only the household's owners manage it.</p>
+            }
+            else
+            {
+                <div class="admin-page">@Body</div>
+            }
+        </main>
+    </div>
 </div>
 
 @code {
     private SignedInPerson? _person;
     private IDisposable? _identitySubscription;
     private bool _disposed;
+    private bool _menuOpen;
+    private ElementReference _menu;
+    private OutsidePressWatcher? _watcher;
+
+    private OutsidePressWatcher Watcher => _watcher ??= new OutsidePressWatcher(Js, () =>
+    {
+        _menuOpen = false;
+        StateHasChanged();
+    });
 
     protected override void OnInitialized()
     {
+        Navigation.LocationChanged += PageOpened;
         _person = IdentityStore.State.SignedIn;
         _identitySubscription = IdentityStore.StateObservable.Subscribe(state => InvokeAsync(() =>
         {
@@ -61,11 +103,21 @@
         }
     }
 
+    protected override Task OnAfterRenderAsync(bool firstRender) => Watcher.SyncAsync(_menuOpen, _menu);
+
+    private void PageOpened(object? sender, LocationChangedEventArgs opened)
+    {
+        _menuOpen = false;
+        InvokeAsync(StateHasChanged);
+    }
+
     private void BackToChat() => AdminArea.BackToChat(Navigation);
 
     public void Dispose()
     {
         _disposed = true;
+        Navigation.LocationChanged -= PageOpened;
         _identitySubscription?.Dispose();
+        _watcher?.Dispose();
     }
 }

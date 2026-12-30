@@ -3,61 +3,89 @@
 @inherits StoreSubscriberComponent
 @using System.Globalization
 @using Domain.DTOs.Admin
-@using Domain.DTOs.Metrics
 @using WebChat.Client.Components.Admin
 @using WebChat.Client.State.Admin
 @inject HouseholdUsageStore Store
 @inject IDispatcher Dispatcher
+@inject TimeProvider Time
 
 <PageTitle>Household usage</PageTitle>
 
 <section class="admin-section" aria-labelledby="admin-usage-heading">
-    <h1 id="admin-usage-heading">Usage</h1>
-    <p class="admin-lede">
-        What the household's agents used in a month: tokens and what they cost, by agent and by person, what the
-        household's apps cost when they asked the assistant (counted under the person who asked, too), and what
-        its voice and memory asked of the deployment's speech and memory models. Days are counted in UTC, and the
-        deployment keeps each day's figures for thirty days, so a month further back shows only the days still kept.
-    </p>
+    <AdminPageHeader Id="admin-usage-heading" Title="Usage">
+        What the household's agents used in a month, and what it cost.
+    </AdminPageHeader>
 
-    <label class="admin-field admin-usage-month">
-        <span class="admin-field-label">Month</span>
-        <input type="month" name="month" value="@_month" @oninput="Pick" />
-    </label>
+    <div class="admin-usage-month">
+        <button type="button" class="admin-icon-button" aria-label="The month before" disabled="@(Beside(-1) is null)" @onclick="() => Load(Beside(-1))">
+            <Icon Glyph="Icons.ChevronLeft" Size="18" />
+        </button>
+        <label>
+            <span class="admin-field-label">Month</span>
+            <input type="month" name="month" value="@_month" max="@Current" @oninput="Pick" />
+        </label>
+        <button type="button" class="admin-icon-button" aria-label="The month after" disabled="@(Beside(1) is null)" @onclick="() => Load(Beside(1))">
+            <Icon Glyph="Icons.ChevronRight" Size="18" />
+        </button>
+    </div>
 
     @if (_state.Notice is { } notice)
     {
-        <AdminNoticeView Notice="notice" />
+        <AdminNoticeView Notice="notice" OnRetry="() => Dispatcher.Dispatch(new LoadHouseholdUsage(_month.Length > 0 ? _month : null))" />
     }
     else if (_state.Usage is null)
     {
-        <p class="admin-status">Loading the household's usage</p>
+        <AdminLoading>Loading the household's usage</AdminLoading>
     }
 
     @if (_state.Usage is { } usage)
     {
+        <dl class="admin-tiles">
+            <div class="admin-tile">
+                <dt>Cost</dt>
+                <dd title="@UsageFigures.ExactCost(usage.Agents.Sum(line => line.Cost))">@UsageFigures.Cost(usage.Agents.Sum(line => line.Cost))</dd>
+            </div>
+            <div class="admin-tile">
+                <dt>Tokens</dt>
+                <dd title="@UsageFigures.Count(usage.Agents.Sum(line => line.Tokens))">@UsageFigures.Short(usage.Agents.Sum(line => line.Tokens))</dd>
+            </div>
+        </dl>
+
         <UsageTable Caption="Per agent" Heading="Agent" Lines="usage.Agents" />
         <UsageTable Caption="Per person" Heading="Person" Lines="usage.People" />
-        @* Only a household whose apps asked the assistant has a line here, and its asks are in the tables above too. *@
+        @* Only a household whose apps asked the assistant has a line here. *@
         @if (usage.Apps.Count > 0)
         {
-            <UsageTable Caption="Per app" Heading="App" Lines="usage.Apps" />
+            <UsageTable Caption="Per app" Heading="App" Lines="usage.Apps" Note="What apps asked the assistant, counted above as well under whoever was using them." />
         }
 
-        <section class="admin-member admin-usage-lemonade" aria-label="Speech and memory">
-            <h2>Speech and memory</h2>
-            <ul>
-                <li>@Seconds(usage.Lemonade.TranscribedSeconds) seconds heard</li>
-                <li>@Count(usage.Lemonade.SpokenCharacters) characters spoken</li>
-                <li>@Count(usage.Lemonade.Embeddings) embeddings</li>
-            </ul>
+        <section class="admin-usage-lemonade" aria-label="Speech and memory">
+            <h2 class="admin-group-heading">Speech and memory</h2>
+            <dl class="admin-card admin-figures">
+                <div>
+                    <dt>Speech heard</dt>
+                    <dd>@UsageFigures.Duration(usage.Lemonade.TranscribedSeconds)</dd>
+                </div>
+                <div>
+                    <dt>Characters spoken</dt>
+                    <dd>@UsageFigures.Count(usage.Lemonade.SpokenCharacters)</dd>
+                </div>
+                <div>
+                    <dt>Memory lookups</dt>
+                    <dd>@UsageFigures.Count(usage.Lemonade.Embeddings)</dd>
+                </div>
+            </dl>
         </section>
+        <p class="admin-field-hint">Days are counted in UTC and kept for thirty days, so a month further back shows only the days still kept.</p>
     }
 </section>
 
 @code {
     private HouseholdUsageState _state = HouseholdUsageState.Initial;
     private string _month = "";
+
+    // As the deployment counts it: in UTC.
+    private string Current => Time.GetUtcNow().ToString(AdminUsage.MonthFormat, CultureInfo.InvariantCulture);
 
     protected override void OnInitialized()
     {
@@ -79,14 +107,24 @@
     {
         if (change.Value is string { Length: > 0 } month)
         {
+            Load(month);
+        }
+    }
+
+    private void Load(string? month)
+    {
+        if (month is not null)
+        {
             _month = month;
             Dispatcher.Dispatch(new LoadHouseholdUsage(month));
         }
     }
 
-    internal static string Count(long value) => value.ToString("N0", CultureInfo.InvariantCulture);
-
-    internal static string Cost(decimal value) => string.Create(CultureInfo.InvariantCulture, $"${value:0.00##}");
-
-    private static string Seconds(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
+    // The month a button leads to: none before the first answer, nor past the one running.
+    private string? Beside(int months) =>
+        DateTime.TryParseExact(_month, AdminUsage.MonthFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var shown)
+        && shown.AddMonths(months).ToString(AdminUsage.MonthFormat, CultureInfo.InvariantCulture) is var month
+        && string.CompareOrdinal(month, Current) <= 0
+            ? month
+            : null;
 }

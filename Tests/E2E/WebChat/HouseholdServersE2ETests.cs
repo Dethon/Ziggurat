@@ -32,10 +32,11 @@ public class HouseholdServersE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(minted).ToContainTextAsync($"The tunnel credential for {name}");
             var credential = await minted.Locator("[data-server-credential]").TextContentAsync();
             credential.ShouldNotBeNull().Trim().Length.ShouldBeGreaterThan(40);
-            var server = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = name });
+            var server = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = name, Exact = true });
             await Assertions.Expect(server.Locator("[data-server-state]")).ToHaveTextAsync("Offline");
 
             await OwnersPage.OpenAsync(fixture, page, "Servers");
+            await OwnersPage.OpenRowAsync(page, name);
             await Assertions.Expect(server).ToContainTextAsync("Credential minted", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
             await Assertions.Expect(page.GetByRole(AriaRole.Region, new PageGetByRoleOptions { Name = "New credential" })).ToHaveCountAsync(0);
             await Assertions.Expect(page.Locator("body")).Not.ToContainTextAsync(credential.Trim());

@@ -2,6 +2,7 @@
 @layout AdminLayout
 @inherits StoreSubscriberComponent
 @using Domain.DTOs.Admin
+@using Domain.Outposts
 @using WebChat.Client.Components.Admin
 @using WebChat.Client.State.Admin
 @inject HouseholdServersStore Store
@@ -10,138 +11,174 @@
 <PageTitle>Household servers</PageTitle>
 
 <section class="admin-section" aria-labelledby="admin-servers-heading">
-    <h1 id="admin-servers-heading">Servers</h1>
-    <p class="admin-lede">
-        The household's own servers, run at home, each opening its tunnel to the deployment with a credential
-        minted here. Revoking a credential disconnects the server using it at once, and it cannot connect with
-        it again.
-    </p>
-
-    @if (_state.Notice is { } notice)
-    {
-        <AdminNoticeView Notice="notice" />
-    }
-
-    @if (_state.Minted is { } minted)
-    {
-        <div class="admin-minted" role="region" aria-label="New credential">
-            <p>
-                The tunnel credential for @minted.ServerName. Give it to the server as
-                @ServerCredentialPlace.For(minted.ServerName), and keep it secret: it is not shown again.
-            </p>
-            <p><code class="admin-minted-link" data-server-credential>@minted.Credential</code></p>
-        </div>
-    }
+    <AdminPageHeader Id="admin-servers-heading" Title="Servers">
+        What the household runs at home for its agents. Each server connects with a credential minted here.
+    </AdminPageHeader>
 
     @if (_state.Servers is { } servers)
     {
         @if (servers.Servers.Count == 0)
         {
-            <p class="admin-status">The household has no servers of its own yet.</p>
+            <p class="admin-empty">The household has no servers of its own yet. Add the first one below.</p>
         }
-
-        @foreach (var server in servers.Servers)
+        else
         {
-            <article class="admin-member" aria-label="@server.Name">
-                <header class="admin-agent-header">
-                    <h2>@server.Name</h2>
-                    <span class="admin-agent-meta" data-server-state>
-                        @(server.IsOutpost ? "Outpost · " : "")@StateOf(server)
-                    </span>
-                </header>
-                @if (server.Connection == ServerConnection.Connected)
+            <div class="admin-rows">
+                @foreach (var server in servers.Servers)
                 {
-                    <p class="admin-field-hint" data-server-tools>
-                        @(server.Tools is { } tools
-                            ? tools.Count == 0 ? "Offers no tools." : $"Tools: {string.Join(", ", tools)}"
-                            : "Did not list its tools when asked just now.")
-                    </p>
-                }
+                    <AdminRow @key="server.Name" Name="@server.Name" Open="@(_open == server.Name)"
+                              OpenChanged="open => _open = open ? server.Name : null">
+                        <Badges>
+                            @if (server.IsOutpost)
+                            {
+                                <span class="admin-badge">Outpost</span>
+                            }
+                        </Badges>
+                        <About>@About(server)</About>
+                        <Trail><span data-server-state><ServerPill Connection="server.Connection" /></span></Trail>
+                        <ChildContent>
+                            <div class="admin-form">
+                                <p class="admin-field-hint" data-server-tools>@StateOf(server)</p>
+                                @if (server is { Connection: ServerConnection.Connected, Tools.Count: > 0 })
+                                {
+                                    <ul class="admin-chips" aria-label="Its tools">
+                                        @foreach (var tool in server.Tools)
+                                        {
+                                            <li><code>@tool</code></li>
+                                        }
+                                    </ul>
+                                }
 
-                @foreach (var credential in server.Credentials)
-                {
-                    <div class="admin-actions" role="group" aria-label="Credential minted @AdminTime.Of(credential.MintedAt)">
-                        <span>Credential minted @AdminTime.Of(credential.MintedAt)@(credential.InUse ? " · in use" : "")</span>
-                        <button type="button" class="admin-secondary" @onclick="() => _confirming = credential.Id">Revoke</button>
-                    </div>
-                    @if (_confirming == credential.Id)
-                    {
-                        <div class="admin-confirm" role="group" aria-label="Revoke @server.Name's credential">
-                            <p>
-                                Revoke this credential? A server using it is disconnected at once and cannot connect with
-                                it again. To replace it without a gap, mint a new one first and restart the server with it.
-                            </p>
-                            <div class="admin-actions">
-                                <button type="button" class="admin-secondary" @onclick="() => _confirming = null">Keep it</button>
-                                <button type="button" class="admin-save" disabled="@_state.Saving"
-                                        @onclick="() => Revoke(credential.Id)">Revoke the credential</button>
+                                <ul class="admin-credentials" aria-label="Credentials">
+                                    @foreach (var credential in server.Credentials)
+                                    {
+                                        <li>
+                                            <span>
+                                                Credential minted <AdminWhen At="credential.MintedAt" />
+                                                @if (credential.InUse)
+                                                {
+                                                    <span class="admin-badge">In use</span>
+                                                }
+                                            </span>
+                                            @if (_confirming != credential.Id)
+                                            {
+                                                <button type="button" class="admin-danger admin-small" @onclick="() => _confirming = credential.Id">Revoke</button>
+                                            }
+                                            else
+                                            {
+                                                <AdminConfirm Label="@($"Revoke {server.Name}'s credential")" Confirm="Revoke the credential" Waiting="@_state.Saving"
+                                                              OnKeep="() => _confirming = null" OnConfirm="() => Revoke(credential.Id)">
+                                                    <p>
+                                                        <strong>Revoke this credential?</strong> A server using it is disconnected at once
+                                                        and cannot connect with it again. To replace it without a gap, mint a new one
+                                                        first and restart the server with it.
+                                                    </p>
+                                                </AdminConfirm>
+                                            }
+                                        </li>
+                                    }
+                                </ul>
+
+                                @if (_state.Minted is { } renewed && renewed.ServerName == server.Name)
+                                {
+                                    <MintedCredentialView Minted="renewed" />
+                                }
+                                <div class="admin-actions">
+                                    <button type="button" class="admin-secondary" disabled="@_state.Saving"
+                                            @onclick="() => Mint(server.Name)">New credential</button>
+                                </div>
                             </div>
-                        </div>
-                    }
+                        </ChildContent>
+                    </AdminRow>
                 }
-
-                <div class="admin-actions">
-                    <button type="button" class="admin-secondary" disabled="@_state.Saving"
-                            @onclick="() => Mint(server.Name)">New credential</button>
-                </div>
-            </article>
+            </div>
         }
 
-        <form class="admin-form admin-agent-add" @onsubmit="Add" aria-labelledby="admin-server-add-heading">
-            <h2 id="admin-server-add-heading">Add a server</h2>
-            <p class="admin-field-hint">
-                Its name is the one the server runs under: lowercase letters, digits and hyphens. The tenant kit's
-                servers go by these names:
-            </p>
-            <ul class="admin-field-hint" data-kit-servers>
-                @foreach (var kit in ServerCredentialPlace.KitServers)
-                {
-                    <li><code>@kit</code>: @ServerCredentialPlace.WhatItGives(kit)</li>
-                }
-            </ul>
-            <p class="admin-field-hint">
-                A computer of yours the agents may use is <code>outpost-</code> followed by its name, and runs the
-                outpost program with the credential minted here.
-            </p>
-            <label class="admin-field">
-                <span class="admin-field-label">Server name</span>
-                <input name="serverName" @bind="_name" @bind:event="oninput" maxlength="63" autocomplete="off" />
-            </label>
-            <div class="admin-actions">
-                <button type="submit" class="admin-save" disabled="@_state.Saving">Mint its credential</button>
+        <form class="admin-form admin-card" @onsubmit="Add" aria-labelledby="admin-server-add-heading">
+            <div class="admin-card-heading">
+                <h2 id="admin-server-add-heading">Add a server</h2>
+                <p class="admin-field-hint">Pick one of the tenant kit's, a computer of yours, or type the name your own server runs under.</p>
             </div>
+            <div class="admin-picks" data-kit-servers>
+                @foreach (var kit in ServerCredentialPlace.KitServers.Where(kit => servers.Servers.All(server => server.Name != kit)))
+                {
+                    <button type="button" class="admin-pick @(_name == kit ? "on" : "")" title="@ServerCredentialPlace.WhatItGives(kit)"
+                            aria-pressed="@(_name == kit ? "true" : "false")" @onclick="() => _name = kit">@kit</button>
+                }
+                <button type="button" class="admin-pick @(Outpost ? "on" : "")" aria-pressed="@(Outpost ? "true" : "false")"
+                        @onclick="() => _name = OutpostServerName.Prefix">a computer</button>
+            </div>
+            <div class="admin-inline">
+                <label class="admin-field">
+                    <span class="admin-field-label">Server name</span>
+                    <input name="serverName" @bind="_name" @bind:event="oninput" maxlength="63" spellcheck="false" autocapitalize="none"
+                           autocomplete="off" aria-describedby="admin-server-name-hint" />
+                </label>
+                <button type="submit" class="admin-save" disabled="@(_state.Saving || _name.Trim() is "" or OutpostServerName.Prefix)">Mint its credential</button>
+            </div>
+            <p class="admin-field-hint" id="admin-server-name-hint">@Hint</p>
+            @if (_state.Minted is { } minted && servers.Servers.All(server => server.Name != minted.ServerName))
+            {
+                <MintedCredentialView Minted="minted" />
+            }
         </form>
+        <AdminDock Notice="_state.Notice" />
     }
-    else if (_state.Notice is null)
+    else if (_state.Notice is { } notice)
     {
-        <p class="admin-status">Loading the household's servers</p>
+        <AdminNoticeView Notice="notice" OnRetry="() => Dispatcher.Dispatch(new LoadHouseholdServers())" />
+    }
+    else
+    {
+        <AdminLoading>Loading the household's servers</AdminLoading>
     }
 </section>
 
 @code {
     private HouseholdServersState _state = HouseholdServersState.Initial;
+    private string? _open;
     private string? _confirming;
     private string _name = "";
+
+    private bool Outpost => _name.StartsWith(OutpostServerName.Prefix, StringComparison.Ordinal);
+
+    // What the name typed so far would add.
+    private string Hint =>
+        Outpost ? $"A computer the agents may use: {OutpostServerName.Prefix} and then its name. It runs the outpost program with the credential."
+        : ServerCredentialPlace.WhatItGives(_name.Trim()) is { } gives ? $"From the tenant kit: {gives}."
+        : "Lowercase letters, digits and hyphens.";
 
     protected override void OnInitialized()
     {
         Subscribe(Store.StateObservable, state => state, state => _state = state);
         Subscribe(Store.StateObservable, state => state.Servers, _ => _confirming = null);
+        // The credential is shown in its server's row.
         Subscribe(Store.StateObservable, state => state.Minted, minted =>
         {
             if (minted is not null)
             {
                 _name = "";
+                _open = minted.ServerName;
             }
         });
         Dispatcher.Dispatch(new LoadHouseholdServers());
     }
 
-    private static string StateOf(AdminServer server) => server.Connection switch
+    private static string About(AdminServer server) =>
+        server.IsOutpost ? "A computer the agents may use"
+        : ServerCredentialPlace.WhatItGives(server.Name) is { } gives ? char.ToUpperInvariant(gives[0]) + gives[1..]
+        : "A server of the household's own";
+
+    private static string StateOf(AdminServer server) => server switch
     {
-        ServerConnection.Connected => $"Connected since {(server.ConnectedSince is { } since ? AdminTime.Of(since) : "")}",
-        ServerConnection.Offline => "Offline",
-        _ => "State unknown: the deployment could not be asked just now"
+        { Connection: ServerConnection.Offline } => "Not connected.",
+        { Connection: ServerConnection.Unknown } => "The deployment could not say whether it is connected just now.",
+        _ => $"Connected since {(server.ConnectedSince is { } since ? AdminTime.Of(since) : "")}. " + server.Tools switch
+        {
+            null => "It did not list its tools when asked just now.",
+            [] => "It offers no tools.",
+            _ => "It offers:"
+        }
     };
 
     private void Add() => Mint(_name.Trim());

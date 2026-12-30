@@ -1,0 +1,63 @@
+@inject IJSRuntime Js
+
+@* One of a page's many (a member, an agent, a key, a space, a server): what it is and how it stands on one line,
+   and everything there is to do with it once opened. Kept open, a household of four people was a page nobody could
+   see the end of. What it says of itself is in the line's own fragments, all phrasing content: the line is a button. *@
+<article class="admin-row @(Open ? "open" : "")" aria-label="@Name" @ref="_root">
+    <h2 class="admin-row-heading">
+        <button type="button" class="admin-row-toggle" aria-expanded="@(Open ? "true" : "false")"
+                @onclick="() => OpenChanged.InvokeAsync(!Open)">
+            @if (Lead is not null)
+            {
+                <span class="admin-row-lead" aria-hidden="true">@Lead</span>
+            }
+            <span class="admin-row-text">
+                <span class="admin-row-title">
+                    <span class="admin-row-name">@Name</span>
+                    @Badges
+                </span>
+                @if (About is not null)
+                {
+                    <span class="admin-row-meta">@About</span>
+                }
+            </span>
+            @Trail
+            <Icon Glyph="Icons.ChevronRight" Size="18" Class="@($"toggle-icon {(Open ? "open" : "")}")" />
+        </button>
+    </h2>
+    @if (Open)
+    {
+        <div class="admin-row-body">@ChildContent</div>
+    }
+</article>
+
+@code {
+    private ElementReference _root;
+    private bool _shown;
+
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    [Parameter, EditorRequired] public bool Open { get; set; }
+
+    [Parameter, EditorRequired] public EventCallback<bool> OpenChanged { get; set; }
+
+    [Parameter] public RenderFragment? Lead { get; set; }
+
+    [Parameter] public RenderFragment? Badges { get; set; }
+
+    [Parameter] public RenderFragment? About { get; set; }
+
+    [Parameter] public RenderFragment? Trail { get; set; }
+
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var opened = Open && !_shown;
+        _shown = Open;
+        if (opened)
+        {
+            await Js.InvokeVoidAsync("adminRow.show", _root);
+        }
+    }
+}

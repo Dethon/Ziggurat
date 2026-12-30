@@ -1,7 +1,7 @@
 @using Domain.DTOs.Metrics
-@using WebChat.Client.Pages.Admin
 
-@* One breakdown of a month's usage — by agent, person or app — costliest first, as the admin API ordered it. *@
+@* One breakdown of a month's usage — by agent, person or app — costliest first, as the admin API ordered it, each
+   with its cost drawn against the costliest's. *@
 <table class="admin-usage-table">
     <caption>@Caption</caption>
     <thead>
@@ -21,13 +21,20 @@
         @foreach (var line in Lines)
         {
             <tr>
-                <th scope="row">@line.Name</th>
-                <td class="admin-usage-figure">@HouseholdUsagePage.Count(line.Tokens)</td>
-                <td class="admin-usage-figure">@HouseholdUsagePage.Cost(line.Cost)</td>
+                <th scope="row">
+                    @line.Name
+                    <span class="admin-usage-bar" style="--share: @(UsageFigures.Share(line, Lines))%" aria-hidden="true"></span>
+                </th>
+                <td class="admin-usage-figure">@UsageFigures.Count(line.Tokens)</td>
+                <td class="admin-usage-figure" title="@UsageFigures.ExactCost(line.Cost)">@UsageFigures.Cost(line.Cost)</td>
             </tr>
         }
     </tbody>
 </table>
+@if (Note is not null)
+{
+    <p class="admin-field-hint">@Note</p>
+}
 
 @code {
     [Parameter, EditorRequired] public string Caption { get; set; } = "";
@@ -35,4 +42,6 @@
     [Parameter, EditorRequired] public string Heading { get; set; } = "";
 
     [Parameter, EditorRequired] public IReadOnlyList<UsageLine> Lines { get; set; } = [];
+
+    [Parameter] public string? Note { get; set; }
 }

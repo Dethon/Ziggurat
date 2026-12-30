@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
 using Domain.Apps;
 using Domain.DTOs.Admin;
 using Domain.DTOs.Household;
@@ -10,11 +13,18 @@ namespace WebChat.Client.State.Admin;
 // one — because the admin API merges two owners' saves space by space: the page used to number every
 // space again by its place in the list, so removing one space changed the order of every space after
 // it, and another owner removing a different space at the same time was refused for a change nobody made.
-public sealed class SpaceDrafts
+public sealed partial class SpaceDrafts
 {
     private readonly List<SpaceDraft> _drafts;
+    private readonly IReadOnlyList<HouseholdSpace> _loaded;
 
-    public SpaceDrafts(IEnumerable<HouseholdSpace> loaded) => _drafts = [.. loaded.Select(SpaceDraft.Of)];
+    public SpaceDrafts(IEnumerable<HouseholdSpace> loaded)
+    {
+        _drafts = [.. loaded.Select(SpaceDraft.Of)];
+        _loaded = ToSection().Spaces;
+    }
+
+    public bool Changed => !ToSection().Spaces.SequenceEqual(_loaded);
 
     public IReadOnlyList<SpaceDraft> All => _drafts;
 
@@ -42,6 +52,19 @@ public sealed class SpaceDrafts
         AccentColor = SpaceConfig.DefaultAccentColor,
         Order = NextOrder
     });
+
+    // Whether a space can be added at an address: written as one, and no other space's.
+    public bool Takes(string slug) => SpaceConfig.IsValidSlug(slug.Trim()) && _drafts.All(draft => draft.Slug != slug.Trim());
+
+    // The address offered for a name: its letters without their accents, and a hyphen for whatever is between words.
+    public static string SlugFor(string name) =>
+        BetweenWords().Replace(
+            new string([.. name.Normalize(NormalizationForm.FormD).Where(c => !IsAccent(c))]).ToLowerInvariant(), "-").Trim('-');
+
+    private static bool IsAccent(char c) => CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark;
+
+    [GeneratedRegex("[^a-z0-9]+")]
+    private static partial Regex BetweenWords();
 
     public void Remove(int index) => _drafts.RemoveAt(index);
 

@@ -69,6 +69,53 @@ public sealed class AppLimitDraftsTests
         drafts.ToSection().Apps.ShouldBe(new Dictionary<string, int> { ["a1b2c3"] = 1024, ["d4e5f6"] = 2048 }, ignoreOrder: true);
     }
 
+    // Each app is one row of the page, whichever of its limits is kept: the two are listed, loaded and saved apart.
+    [Fact]
+    public void EachApp_IsOneRow_WithBothItsLimits_AndOneNoLongerListedKeepsTheLimitItHas()
+    {
+        var asks = AppCapDrafts.Of(new AdminAppAsks(_caps, [_glucose, _carbs]));
+        var storage = AppStorageDrafts.Of(new AdminAppStorage(
+            new AppStorageSection { Apps = new Dictionary<string, int> { ["d4e5f6"] = 2048, ["j1k2l3"] = 100 } }, [_glucose, _carbs]));
+
+        AppLimitDrafts.Rows(asks.Apps, storage.Apps).Select(r => (r.Id, r.Name, r.Listed, r.Asks?.Limit, r.Storage?.Limit)).ShouldBe(
+        [
+            ("a1b2c3", "Glucose today", true, null, null),
+            ("d4e5f6", "Carbs", true, 5, 2048),
+            ("g7h8i9", "g7h8i9", false, 2, null),
+            ("j1k2l3", "j1k2l3", false, null, 100)
+        ]);
+    }
+
+    // One of the two reads unanswered leaves the other's apps on the page, by their names.
+    [Fact]
+    public void AnAppListedByOneOfTheTwo_IsShownByItsName()
+    {
+        var asks = AppCapDrafts.Of(new AdminAppAsks(_caps));
+        var storage = AppStorageDrafts.Of(new AdminAppStorage(new AppStorageSection(), [_carbs]));
+
+        AppLimitDrafts.Rows(asks.Apps, storage.Apps).Select(r => (r.Id, r.Name, r.Listed)).ShouldBe(
+            [("d4e5f6", "Carbs", true), ("g7h8i9", "g7h8i9", false)]);
+    }
+
+    [Fact]
+    public void ThePage_HasSomethingToSave_OnlyWhileALimitDiffersFromTheOneLoaded()
+    {
+        var asks = AppCapDrafts.Of(new AdminAppAsks(_caps, [_glucose, _carbs]));
+        var storage = AppStorageDrafts.Of(new AdminAppStorage(new AppStorageSection(), [_glucose, _carbs]));
+        (asks.Changed, storage.Changed).ShouldBe((false, false));
+
+        asks.Household = 60;
+        storage.Apps[0].Limit = 512;
+        (asks.Changed, storage.Changed).ShouldBe((true, true));
+
+        asks.Household = 50;
+        storage.Apps[0].Limit = null;
+        (asks.Changed, storage.Changed).ShouldBe((false, false));
+
+        asks.Apps[2].Limit = null;
+        asks.Changed.ShouldBeTrue();
+    }
+
     private sealed class SectionComparer : IEqualityComparer<AppAsksSection>
     {
         public bool Equals(AppAsksSection? x, AppAsksSection? y) =>

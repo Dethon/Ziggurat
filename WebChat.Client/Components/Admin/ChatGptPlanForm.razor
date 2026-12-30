@@ -6,57 +6,56 @@
    tab, and pastes back the address that page ends on — the browser's own machine, where nothing answers.
    The button that leaves for OpenAI is a link with the address already in it, so no blocker of pop-ups
    stands in its way. *@
-<form class="admin-form admin-key" aria-labelledby="admin-key-chatgpt" @onsubmit="Finish">
-    <h2 id="admin-key-chatgpt">ChatGPT plan</h2>
+<form class="admin-form" aria-label="ChatGPT plan" @onsubmit="Finish">
     <p class="admin-field-hint">
-        While a plan is connected, OpenAI's models are billed to it for everyone in the household: what its
-        people ask, and what its agents do on their own. That uses up the plan's own limit. OpenRouter is
-        used for every other model.
+        While a plan is connected, OpenAI's models are billed to it: what people ask, and what the agents do on their
+        own. That uses up the plan's own limit. Every other model goes through OpenRouter.
     </p>
-    @if (Plan.State == ChatGptPlanState.NotConnected)
+    @if (Plan.State != ChatGptPlanState.NotConnected)
     {
-        <p class="admin-key-status admin-key-status-none">Not connected</p>
-    }
-    else
-    {
-        <p class="admin-key-status admin-key-status-@(Connected ? "working" : "rejected")">
-            <span class="admin-key-state">@(Connected ? "Connected" : "Ended")</span>
-            @if (Plan.Email is { } email)
+        <div class="admin-key-line">
+            <p class="admin-key-status">
+                <StatePill Tone="@(Connected ? "good" : "bad")">@(Connected ? "Connected" : "Ended")</StatePill>
+                @if (Plan.Email is { } email)
+                {
+                    <span>as @email</span>
+                }
+                @if (Connected && Plan.ConnectedAt is { } since)
+                {
+                    <span>since @AdminTime.Of(since)</span>
+                }
+                @if (Plan.Reason is { } reason)
+                {
+                    <span>@reason</span>
+                }
+            </p>
+            @if (Connected)
             {
-                <span class="admin-key-ending">as @email</span>
+                <CheckAgainButton Checking="@(State.Checking?.Form == KeyForm.ChatGptPlan)" Disabled="@Busy"
+                                  OnCheck="() => Dispatcher.Dispatch(new CheckHouseholdKey(KeyForm.ChatGptPlan, null))" />
             }
-            @if (Connected && Plan.ConnectedAt is { } since)
-            {
-                <span class="admin-key-checked">since @AdminTime.Of(since)</span>
-            }
-            @if (Plan.Reason is { } reason)
-            {
-                <span class="admin-key-reason">@reason</span>
-            }
-        </p>
+        </div>
     }
     @if (Connected)
     {
-        <p class="admin-key-address">Pays for @(Plan.Models.Count == 0 ? "no model" : string.Join(", ", Plan.Models))</p>
-        <p class="admin-field-hint">
-            <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage</a>
+        <p class="admin-key-address">
+            Pays for @(Plan.Models.Count == 0 ? "no model" : string.Join(", ", Plan.Models)).
+            <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">See what is left of it</a>
         </p>
-        <CheckAgainButton Label="@(State.Checking?.Form == KeyForm.ChatGptPlan ? "Checking" : "Check again")"
-                          Disabled="@Busy" OnCheck="() => Dispatcher.Dispatch(new CheckHouseholdKey(KeyForm.ChatGptPlan, null))" />
     }
     @if (Plan.State != ChatGptPlanState.NotConnected)
     {
         <label class="admin-toggle">
-            <input type="checkbox" name="allowsOpenRouter" checked="@_allowsOpenRouter" disabled="@Busy" @onchange="Allow" />
-            <span class="admin-toggle-text">
+            <span class="admin-setting-text">
                 <span class="admin-field-label">Use OpenRouter for OpenAI's models when the plan cannot answer</span>
                 <span class="admin-field-hint">
-                    When the plan reaches its limit, OpenAI is overloaded or the sign-in ends, OpenRouter answers and
-                    bills for it. Turned off, an overload is waited out for up to three minutes, a message that still
-                    gets no answer fails and says why, and only the plan's own OpenAI models are offered. Writing
-                    down what is heard in audio and video always uses OpenRouter.
+                    On, OpenRouter answers and bills when the plan reaches its limit, OpenAI is overloaded or the
+                    sign-in ends. Off, an overload is waited out for up to three minutes, a message that still gets no
+                    answer fails and says why, and only the plan's own OpenAI models are offered. Writing down what is
+                    heard in audio and video always uses OpenRouter.
                 </span>
             </span>
+            <input type="checkbox" class="admin-switch" name="allowsOpenRouter" checked="@_allowsOpenRouter" disabled="@Busy" @onchange="Allow" />
         </label>
     }
     @if (State.ChatGptSignIn is { } signInPage)
@@ -73,6 +72,15 @@
         </label>
     }
     <div class="admin-actions">
+        @if (Plan.State != ChatGptPlanState.NotConnected)
+        {
+            <button type="button" class="admin-danger" disabled="@Busy"
+                    @onclick="() => Dispatcher.Dispatch(new DisconnectChatGptPlan())">Disconnect</button>
+        }
+        @if (State.ChatGptSignIn is null && Plan.Email is not null)
+        {
+            <button type="button" class="admin-secondary" disabled="@Busy" @onclick="() => Start(true)">Use another account</button>
+        }
         @if (State.ChatGptSignIn is not null)
         {
             <button type="submit" class="admin-save" disabled="@Busy">
@@ -84,15 +92,6 @@
             <button type="button" class="admin-save" disabled="@Busy" @onclick="() => Start(false)">
                 @(Plan.Email is { } known ? $"Connect {known}" : "Connect a plan")
             </button>
-        }
-        @if (State.ChatGptSignIn is null && Plan.Email is not null)
-        {
-            <button type="button" class="admin-secondary" disabled="@Busy" @onclick="() => Start(true)">Use another account</button>
-        }
-        @if (Plan.State != ChatGptPlanState.NotConnected)
-        {
-            <button type="button" class="admin-secondary" disabled="@Busy"
-                    @onclick="() => Dispatcher.Dispatch(new DisconnectChatGptPlan())">Disconnect</button>
         }
     </div>
     <KeyFormNotice Form="KeyForm.ChatGptPlan" State="State" />

@@ -1,5 +1,6 @@
 using Microsoft.Playwright;
 using Tests.E2E.Fixtures;
+using WebChat.Client.Layout;
 
 namespace Tests.E2E.WebChat;
 
@@ -52,7 +53,7 @@ internal static class OwnersPage
     {
         if (page.Url == "about:blank")
         {
-            await page.GotoAsync($"{fixture.DefaultSpaceUrl}admin/{area.ToLowerInvariant()}");
+            await page.GotoAsync(fixture.DefaultSpaceUrl + AdminArea.Pages.Single(listed => listed.Label == area).Path.TrimStart('/'));
             // The app's boot first, given what every page's first boot is given: beside a second suite it alone
             // outlasted the minute meant for the boot and the answer together.
             await Assertions.Expect(page.Locator("#app .loading-screen"))
@@ -60,12 +61,28 @@ internal static class OwnersPage
         }
         else
         {
-            await FollowAsync(page, area == "Settings" ? "Features" : "Settings");
+            await FollowAsync(page, area == "General" ? "Features" : "General");
             await FollowAsync(page, area);
         }
 
         await Assertions.Expect(page.Locator(".admin-nav a.active"))
             .ToHaveTextAsync(area, new LocatorAssertionsToHaveTextOptions { Timeout = 60_000 });
+    }
+
+    // One of an area's many (a member, an agent, a key), by its name, its line opened: what there is to do with it is
+    // drawn only then.
+    internal static async Task<ILocator> OpenRowAsync(IPage page, string name)
+    {
+        var row = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = name, Exact = true });
+        var line = row.Locator(".admin-row-toggle");
+        await Assertions.Expect(line).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
+        if (await line.GetAttributeAsync("aria-expanded") != "true")
+        {
+            await line.ClickAsync();
+        }
+
+        await Assertions.Expect(line).ToHaveAttributeAsync("aria-expanded", "true");
+        return row;
     }
 
     private static async Task FollowAsync(IPage page, string area)

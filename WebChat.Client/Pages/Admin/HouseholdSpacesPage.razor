@@ -12,114 +12,133 @@
 <PageTitle>Household spaces</PageTitle>
 
 <section class="admin-section" aria-labelledby="admin-spaces-heading">
-    <h1 id="admin-spaces-heading">Spaces</h1>
-    <p class="admin-lede">
-        Each space keeps its own conversations, under its own name and colour, and opens on the agent you pick
-        for it unless a person picked another there. The conversations of a space you remove stay in the
-        default space. An app space shares one of the household's published apps with everyone in it, under
-        the app's name and colour, reading, writing and talking to no more than an owner approved; removing it
-        shares the app no longer. Changes are saved together, an approval too.
-    </p>
-
-    @if (_state.Notice is { } notice)
-    {
-        <AdminNoticeView Notice="notice" />
-    }
+    <AdminPageHeader Id="admin-spaces-heading" Title="Spaces">
+        Each space keeps its own conversations, under its own name and colour. An app shared with the household is a space too.
+    </AdminPageHeader>
 
     @if (_state.Spaces is { } saved)
     {
         <form class="admin-form" @onsubmit="Save" aria-label="The household's spaces">
-            @for (var i = 0; i < _drafts.All.Count; i++)
-            {
-                var index = i;
-                var draft = _drafts.All[index];
-                <article class="admin-agent" aria-label="@(draft.SavedName ?? draft.Slug)">
-                    <header class="admin-agent-header">
-                        <h2>@(draft.SavedName ?? draft.Slug)</h2>
-                        <span class="admin-agent-meta">
-                            /@(draft.Slug == SpaceConfig.DefaultSlug ? "" : draft.Slug)
+            <div class="admin-rows">
+                @for (var i = 0; i < _drafts.All.Count; i++)
+                {
+                    var index = i;
+                    var draft = _drafts.All[index];
+                    var name = draft.SavedName ?? (draft.Name.Length > 0 ? draft.Name : draft.Slug);
+                    var pending = _drafts.PendingOf(draft, saved);
+                    <AdminRow @key="draft" Name="@name" Open="@(_open == draft.Slug)" OpenChanged="open => _open = open ? draft.Slug : null">
+                        <Lead><span class="admin-dot" style="background:@Picked(draft.AccentColor)"></span></Lead>
+                        <Badges>
                             @if (draft.Slug == SpaceConfig.DefaultSlug)
                             {
-                                <span class="admin-agent-default"> · the default space</span>
+                                <span class="admin-badge">Default</span>
                             }
                             @if (draft.AppId is not null)
                             {
-                                <span class="admin-agent-default"> · a shared app</span>
+                                <span class="admin-badge">Shared app</span>
+                            }
+                            @if (pending is { IsEmpty: false })
+                            {
+                                <span class="admin-badge admin-badge-warning">Asks for more</span>
                             }
                             @if (draft.SavedName is null)
                             {
-                                <span class="admin-agent-default"> · not saved yet</span>
+                                <span class="admin-badge admin-badge-accent">Not saved</span>
                             }
-                        </span>
-                    </header>
-                    @if (draft.AppId is { } appId)
-                    {
-                        var app = saved.Apps?.FirstOrDefault(a => a.Id == appId);
-                        <AppSharedFacts App="@app" Name="@draft.Name" Colour="@draft.AccentColor" Shared="true"
-                                        Approved="@draft.Approved" Pending="@_drafts.PendingOf(draft, saved)"
-                                        OnApprove="@(() => { if (app is not null) draft.Approve(app); })" />
-                    }
-                    else
-                    {
-                    <label class="admin-field">
-                        <span class="admin-field-label">Name</span>
-                        <input name="spaceName" @bind="draft.Name" @bind:event="oninput" maxlength="@AdminSpaces.NameLength"
-                               autocomplete="off" />
-                    </label>
-                    <label class="admin-field">
-                        <span class="admin-field-label">Colour</span>
-                        <span class="admin-colour">
-                            <input type="color" aria-label="Pick the colour of @draft.Name" value="@Picked(draft.AccentColor)"
-                                   @onchange="e => draft.AccentColor = e.Value as string ?? draft.AccentColor" />
-                            <input name="accentColor" @bind="draft.AccentColor" @bind:event="oninput" spellcheck="false"
-                                   autocomplete="off" placeholder="#e9601f" />
-                        </span>
-                    </label>
-                    <label class="admin-field">
-                        <span class="admin-field-label">Opens on</span>
-                        <select name="defaultAgent" @bind="draft.DefaultAgent">
-                            <option value="">The household's default agent</option>
-                            @foreach (var agent in saved.Agents)
-                            {
-                                <option value="@agent.Id">@agent.Name</option>
-                            }
-                        </select>
-                    </label>
-                    }
-                    <div class="admin-actions">
-                        <button type="button" class="admin-secondary" disabled="@(index == 0)" @onclick="() => _drafts.Move(index, -1)">Move up</button>
-                        <button type="button" class="admin-secondary" disabled="@(index == _drafts.All.Count - 1)"
-                                @onclick="() => _drafts.Move(index, 1)">Move down</button>
-                        @if (draft.Slug != SpaceConfig.DefaultSlug)
-                        {
-                            <button type="button" class="admin-secondary" @onclick="() => _drafts.Remove(index)">Remove</button>
-                        }
-                    </div>
-                </article>
-            }
-            <div class="admin-actions">
-                <button type="submit" class="admin-save" disabled="@_state.Saving">@(_state.Saving ? "Saving" : "Save spaces")</button>
+                        </Badges>
+                        <About>@(draft.Slug == SpaceConfig.DefaultSlug ? "Where the chat opens" : $"/{draft.Slug}")@(OpensOn(draft, saved))</About>
+                        <ChildContent>
+                            <div class="admin-form">
+                                @if (draft.AppId is { } appId)
+                                {
+                                    var app = saved.Apps?.FirstOrDefault(a => a.Id == appId);
+                                    <AppSharedFacts App="@app" Shared="true" Approved="@draft.Approved" Pending="@pending"
+                                                    OnApprove="@(() => { if (app is not null) draft.Approve(app); })" />
+                                }
+                                else
+                                {
+                                    <label class="admin-field">
+                                        <span class="admin-field-label">Name</span>
+                                        <input name="spaceName" @bind="draft.Name" @bind:event="oninput" maxlength="@AdminSpaces.NameLength"
+                                               autocomplete="off" />
+                                    </label>
+                                    <div class="admin-field" role="group" aria-label="Colour">
+                                        <span class="admin-field-label">Colour</span>
+                                        <span class="admin-colour">
+                                            @foreach (var (colour, called) in _colours)
+                                            {
+                                                <button type="button" class="admin-swatch @(Same(colour, draft.AccentColor) ? "on" : "")"
+                                                        style="background:@colour" title="@called" aria-label="@called"
+                                                        aria-pressed="@(Same(colour, draft.AccentColor) ? "true" : "false")"
+                                                        @onclick="() => draft.AccentColor = colour"></button>
+                                            }
+                                            <input type="color" aria-label="Pick another colour" title="Another colour" value="@Picked(draft.AccentColor)"
+                                                   @onchange="e => draft.AccentColor = e.Value as string ?? draft.AccentColor" />
+                                            <input name="accentColor" aria-label="The colour's code" @bind="draft.AccentColor" @bind:event="oninput"
+                                                   spellcheck="false" autocomplete="off" placeholder="#e9601f" />
+                                        </span>
+                                    </div>
+                                    <label class="admin-field">
+                                        <span class="admin-field-label">Opens on</span>
+                                        <span class="admin-select">
+                                            <select name="defaultAgent" @bind="draft.DefaultAgent">
+                                                <option value="">The household's default agent</option>
+                                                @foreach (var agent in saved.Agents)
+                                                {
+                                                    <option value="@agent.Id">@agent.Name</option>
+                                                }
+                                            </select>
+                                            <Icon Glyph="Icons.ChevronRight" Size="16" />
+                                        </span>
+                                        <span class="admin-field-hint">The agent a new conversation starts with, until a person picks another there.</span>
+                                    </label>
+                                }
+                                @if (draft.Slug != SpaceConfig.DefaultSlug)
+                                {
+                                    <p class="admin-field-hint">
+                                        @(draft.AppId is null
+                                            ? "Removing it leaves its conversations in the default space."
+                                            : "Removing it stops sharing the app; the app itself stays.")
+                                    </p>
+                                }
+                                <div class="admin-actions">
+                                    @if (draft.Slug != SpaceConfig.DefaultSlug)
+                                    {
+                                        <button type="button" class="admin-danger" @onclick="() => _drafts.Remove(index)">Remove</button>
+                                    }
+                                    <button type="button" class="admin-secondary" aria-label="Move @name up" disabled="@(index == 0)" @onclick="() => _drafts.Move(index, -1)">
+                                        <Icon Glyph="Icons.ChevronUp" Size="18" /> Up
+                                    </button>
+                                    <button type="button" class="admin-secondary" aria-label="Move @name down" disabled="@(index == _drafts.All.Count - 1)" @onclick="() => _drafts.Move(index, 1)">
+                                        <Icon Glyph="Icons.ChevronDown" Size="18" /> Down
+                                    </button>
+                                </div>
+                            </div>
+                        </ChildContent>
+                    </AdminRow>
+                }
             </div>
+            <AdminDock Notice="_state.Notice" Unsaved="_drafts.Changed" Saving="_state.Saving"
+                       OnDiscard="() => _drafts = new SpaceDrafts(saved.Spaces)" />
         </form>
 
-        <form class="admin-form admin-agent-add" @onsubmit="Add" aria-labelledby="admin-space-add-heading">
-            <h2 id="admin-space-add-heading">Add a space</h2>
-            <label class="admin-field">
-                <span class="admin-field-label">Address</span>
-                <input name="newSpaceSlug" @bind="_newSlug" @bind:event="oninput" spellcheck="false" autocomplete="off"
-                       placeholder="kitchen" />
-                <span class="admin-field-hint">
-                    Lowercase letters, digits and inner hyphens: the space opens at /@(_newSlug.Length > 0 ? _newSlug : "kitchen").
-                    It cannot be changed later.
-                </span>
-            </label>
-            <label class="admin-field">
-                <span class="admin-field-label">Name</span>
-                <input name="newSpaceName" @bind="_newName" @bind:event="oninput" maxlength="@AdminSpaces.NameLength" autocomplete="off" />
-            </label>
-            <div class="admin-actions">
-                <button type="submit" class="admin-secondary">Add space</button>
+        <form class="admin-form admin-card" @onsubmit="Add" aria-labelledby="admin-space-add-heading">
+            <div class="admin-card-heading">
+                <h2 id="admin-space-add-heading">Add a space</h2>
             </div>
+            <div class="admin-inline">
+                <label class="admin-field">
+                    <span class="admin-field-label">Name</span>
+                    <input name="newSpaceName" value="@_newName" @oninput="Named" maxlength="@AdminSpaces.NameLength" autocomplete="off" />
+                </label>
+                <label class="admin-field">
+                    <span class="admin-field-label">Address</span>
+                    <input name="newSpaceSlug" value="@_newSlug" @oninput="Addressed" spellcheck="false" autocapitalize="none" autocomplete="off"
+                           aria-describedby="admin-space-address" />
+                </label>
+                <button type="submit" class="admin-secondary" disabled="@(!_drafts.Takes(_newSlug))">Add space</button>
+            </div>
+            <p id="admin-space-address" class="admin-field-hint">@AddressHint</p>
         </form>
 
         @if (saved.Apps is null)
@@ -129,40 +148,57 @@
         else if (_drafts.Shareable(saved.Apps) is { Count: > 0 } shareable)
         {
             var picked = shareable.FirstOrDefault(a => a.Id == _shareId) ?? shareable[0];
-            <form class="admin-form admin-agent-add" @onsubmit="() => Share(picked)" aria-labelledby="admin-space-share-heading">
-                <h2 id="admin-space-share-heading">Share an app</h2>
-                <label class="admin-field">
-                    <span class="admin-field-label">App</span>
-                    <select name="shareApp" @bind="_shareId">
-                        @foreach (var app in shareable)
-                        {
-                            <option value="@app.Id">@app.Name</option>
-                        }
-                    </select>
-                </label>
-                <AppSharedFacts App="picked" Name="@picked.Name" Colour="@picked.AccentColor" />
-                <div class="admin-actions">
+            <form class="admin-form admin-card" @onsubmit="() => Share(picked)" aria-labelledby="admin-space-share-heading">
+                <div class="admin-card-heading">
+                    <h2 id="admin-space-share-heading">Share an app</h2>
+                    <p class="admin-field-hint">Everyone in the household gets it as a space, under the app's own name and colour.</p>
+                </div>
+                <div class="admin-inline">
+                    <label class="admin-field">
+                        <span class="admin-field-label">App</span>
+                        <span class="admin-select">
+                            <select name="shareApp" @bind="_shareId">
+                                @foreach (var app in shareable)
+                                {
+                                    <option value="@app.Id">@app.Name</option>
+                                }
+                            </select>
+                            <Icon Glyph="Icons.ChevronRight" Size="16" />
+                        </span>
+                    </label>
                     <button type="submit" class="admin-secondary">Share as a space</button>
                 </div>
+                <AppSharedFacts App="picked" />
             </form>
         }
     }
-    else if (_state.Notice is null)
+    else if (_state.Notice is { } notice)
     {
-        <p class="admin-status">Loading the household's spaces</p>
+        <AdminNoticeView Notice="notice" OnRetry="() => Dispatcher.Dispatch(new LoadHouseholdSpaces())" />
+    }
+    else
+    {
+        <AdminLoading>Loading the household's spaces</AdminLoading>
     }
 </section>
 
 @code {
+    private static readonly IReadOnlyList<(string Colour, string Called)> _colours =
+    [
+        (SpaceConfig.DefaultAccentColor, "Ember"), ("#d62f4b", "Red"), ("#c2499a", "Pink"), ("#8338ec", "Violet"),
+        ("#3a6fe0", "Blue"), ("#2a9d8f", "Teal"), ("#4f8a3c", "Green"), ("#b8860b", "Gold")
+    ];
+
     private HouseholdSpacesState _state = HouseholdSpacesState.Initial;
     private SpaceDrafts _drafts = new([]);
+    private string? _open;
     private string _newSlug = "";
     private string _newName = "";
+    private bool _addressed;
     private string _shareId = "";
 
     protected override void OnInitialized()
     {
-        Subscribe(Store.StateObservable, state => state, state => _state = state);
         // The spaces take what the admin API answered — on opening and after a save — and are the
         // owner's to edit in between; nothing is saved until they save.
         Subscribe(Store.StateObservable, state => state.Spaces, spaces =>
@@ -172,6 +208,8 @@
                 _drafts = new SpaceDrafts(spaces.Spaces);
             }
         });
+        // Last: what is on the page is compared with it as it is drawn.
+        Subscribe(Store.StateObservable, state => state, state => _state = state);
         Dispatcher.Dispatch(new LoadHouseholdSpaces());
     }
 
@@ -179,15 +217,44 @@
     private static string Picked(string colour) =>
         colour.Length == 7 && SpaceConfig.IsValidHexColor(colour) ? colour : SpaceConfig.DefaultAccentColor;
 
+    private static bool Same(string colour, string other) => string.Equals(colour, other.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private static string OpensOn(SpaceDraft draft, AdminSpaces saved) =>
+        saved.Agents.FirstOrDefault(agent => agent.Id == draft.DefaultAgent) is { } agent ? $" · {agent.Name} answers" : "";
+
+    private string AddressHint =>
+        _newSlug.Length == 0 ? "The address is made from the name, and cannot be changed later."
+        : _drafts.Takes(_newSlug) ? $"It opens at /{_newSlug.Trim()}. The address cannot be changed later."
+        : _drafts.All.Any(draft => draft.Slug == _newSlug.Trim()) ? $"There is a space at /{_newSlug.Trim()} already."
+        : "An address is lowercase letters and digits, with hyphens between words.";
+
+    // The address follows the name until its owner writes one.
+    private void Named(ChangeEventArgs change)
+    {
+        _newName = change.Value as string ?? "";
+        if (!_addressed)
+        {
+            _newSlug = SpaceDrafts.SlugFor(_newName);
+        }
+    }
+
+    private void Addressed(ChangeEventArgs change)
+    {
+        _newSlug = change.Value as string ?? "";
+        _addressed = _newSlug.Length > 0;
+    }
+
     private void Add()
     {
-        _drafts.Add(_newSlug, _newName);
-        (_newSlug, _newName) = ("", "");
+        _drafts.Add(_newSlug, _newName.Trim().Length > 0 ? _newName : _newSlug);
+        _open = _newSlug.Trim();
+        (_newSlug, _newName, _addressed) = ("", "", false);
     }
 
     private void Share(AdminSpaceApp app)
     {
         _drafts.Share(app);
+        _open = _drafts.All[^1].Slug;
         _shareId = "";
     }
 

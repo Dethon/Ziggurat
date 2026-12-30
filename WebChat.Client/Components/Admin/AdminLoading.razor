@@ -1,0 +1,11 @@
+@* A page asked for and not answered yet: the shape of what is coming, and the words for whoever cannot see it. *@
+<div class="admin-loading">
+    <span class="admin-loading-text">@ChildContent</span>
+    <span class="admin-loading-line"></span>
+    <span class="admin-loading-line"></span>
+    <span class="admin-loading-line"></span>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+}

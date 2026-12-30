@@ -1,0 +1,8 @@
+@* How something stands: a dot of its colour and the word, never the colour alone. Good, bad, unsure or none. *@
+<span class="admin-pill admin-pill-@Tone">@ChildContent</span>
+
+@code {
+    [Parameter, EditorRequired] public string Tone { get; set; } = "";
+
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+}

@@ -60,26 +60,32 @@ public class HouseholdUsageE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(agents.GetByRole(AriaRole.Row).Nth(1))
                 .ToContainTextAsync("Jonas", new LocatorAssertionsToContainTextOptions { Timeout = 60_000 });
             await Assertions.Expect(agents.GetByRole(AriaRole.Row).Nth(1)).ToContainTextAsync("12,345");
-            await Assertions.Expect(agents.GetByRole(AriaRole.Row).Nth(1)).ToContainTextAsync("$0.4567");
+            await Assertions.Expect(agents.GetByRole(AriaRole.Row).Nth(1)).ToContainTextAsync("$0.46");
             await Assertions.Expect(agents.GetByRole(AriaRole.Row).Nth(2)).ToContainTextAsync("Sugary");
             var people = page.GetByRole(AriaRole.Table, new PageGetByRoleOptions { Name = "Per person" });
             await Assertions.Expect(people.GetByRole(AriaRole.Row).Nth(1)).ToContainTextAsync("Ana");
             await Assertions.Expect(people.GetByRole(AriaRole.Row).Nth(2)).ToContainTextAsync("Luis");
             var apps = page.GetByRole(AriaRole.Table, new PageGetByRoleOptions { Name = "Per app" });
             await Assertions.Expect(apps.GetByRole(AriaRole.Row).Nth(1)).ToContainTextAsync("Glucose today");
-            await Assertions.Expect(apps.GetByRole(AriaRole.Row).Nth(1)).ToContainTextAsync("$0.004");
+            await Assertions.Expect(apps.GetByRole(AriaRole.Row).Nth(1)).ToContainTextAsync("< $0.01");
             var lemonade = page.GetByRole(AriaRole.Region, new PageGetByRoleOptions { Name = "Speech and memory" });
-            await Assertions.Expect(lemonade).ToContainTextAsync("75.5 seconds heard");
-            await Assertions.Expect(lemonade).ToContainTextAsync("1,200 characters spoken");
-            await Assertions.Expect(lemonade).ToContainTextAsync("9 embeddings");
-            await Assertions.Expect(page.GetByLabel("Month")).ToHaveValueAsync("2026-10");
+            await Assertions.Expect(lemonade).ToContainTextAsync("1 min 16 s");
+            await Assertions.Expect(lemonade).ToContainTextAsync("1,200");
+            await Assertions.Expect(lemonade).ToContainTextAsync(new Regex("Memory lookups\\s*9"));
+            var shown = page.GetByLabel("Month", new PageGetByLabelOptions { Exact = true });
+            await Assertions.Expect(shown).ToHaveValueAsync("2026-10");
 
-            await page.GetByLabel("Month").FillAsync("2026-09");
+            await shown.FillAsync("2026-09");
 
             await Assertions.Expect(agents.GetByRole(AriaRole.Row).Nth(1)).ToContainTextAsync("40");
             (await agents.GetByRole(AriaRole.Row).CountAsync()).ShouldBe(2, "a header and September's one agent");
             await Assertions.Expect(apps).ToHaveCountAsync(0);
             asked.ShouldContain("2026-09");
+
+            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "The month after" }).ClickAsync();
+
+            await Assertions.Expect(agents.GetByRole(AriaRole.Row).Nth(1)).ToContainTextAsync("12,345");
+            asked[^1].ShouldBe("2026-10");
         });
     }
 }
