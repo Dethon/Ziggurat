@@ -44,8 +44,19 @@ public sealed class TurnOnLine(
     private readonly List<AgentResponseUpdate> _streamed = [];
     private IReadOnlyList<ChatMessage> _added = [];
 
+    // How much of either was told already (TakeProgress).
+    private static readonly TimeSpan _toldEvery = TimeSpan.FromSeconds(2);
+    private int _streamedTold;
+    private bool _addedTold;
+    private DateTimeOffset _toldAt;
+
     // The place on the line of the last message the turn read; none where there was none.
     public int? LastRead => line.Count == 0 ? null : line.Count - 1;
+
+    // Begun again from this on the same line, the turn leaves what it would have. A retry is asked as it came: the
+    // message it says again gives it its name (UnderItsName).
+    public TurnOpening Opening =>
+        new(line.Count, [.. request.Zip(_asked, (m, named) => (m.GetRetryOf() is null ? named : m).Copied())], _news);
 
     // The line as the model reads it, ahead of the request: no failed turn but the earlier words of the one this
     // retries, which it answers too, and a message rerolled only once, in the request.
@@ -61,6 +72,29 @@ public sealed class TurnOnLine(
         lock (_telling)
         {
             _streamed.Add(update);
+        }
+    }
+
+    // What was streamed before, by a turn this one stands for (JournaledTurn).
+    public void Resume(IReadOnlyList<ChatMessage> said) =>
+        new AgentResponse([.. said]).ToAgentResponseUpdates().ToList().ForEach(Stream);
+
+    // What the turn went through since this last told it: at once where a tool's result is the latest of it, which no turn
+    // may do again, else every so often, and null in between.
+    public TurnProgress? TakeProgress(DateTimeOffset now)
+    {
+        lock (_telling)
+        {
+            if (_streamedTold == _streamed.Count
+                || (now - _toldAt < _toldEvery && !_streamed[^1].Contents.Any(c => c is FunctionResultContent)))
+            {
+                return null;
+            }
+
+            var said = _streamed.Skip(_streamedTold).ToAgentResponse().Messages;
+            var added = _addedTold ? [] : Volatile.Read(ref _added);
+            (_streamedTold, _addedTold, _toldAt) = (_streamed.Count, true, now);
+            return new TurnProgress(added, [.. said]);
         }
     }
 

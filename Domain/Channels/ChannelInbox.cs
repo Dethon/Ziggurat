@@ -30,8 +30,11 @@ public sealed class ChannelInbox(
 
     // Somebody polls who was not there before: the first, one back after having been gone (not live), or another than
     // the one before it, whose process began again. Raised before that poll drains, so whatever is enqueued on it
-    // goes with its answer.
-    public event Action? PollerArrived;
+    // goes with its answer. Told by the name it gives itself, none where it gives none.
+    public event Action<string?>? PollerArrived;
+
+    // What no poll has taken yet.
+    public IReadOnlyList<ChannelInboxItem> Waiting() => [.. _subscribers.Values.SelectMany(subscriber => subscriber.Waiting())];
 
     // How long a subscriber still counts as "someone is actually listening" after its last poll.
     // Sized to the worst legitimate quiet gap rather than a round number: a subscriber is stamped
@@ -221,7 +224,7 @@ public sealed class ChannelInbox(
             {
                 if (arrived)
                 {
-                    PollerArrived?.Invoke();
+                    PollerArrived?.Invoke(cursor?.Poller);
                 }
 
                 return subscriber.ReceiveAsync(
@@ -307,6 +310,14 @@ public sealed class ChannelInbox(
                 _hasPolled = true;
                 _poller = poller;
                 return true;
+            }
+        }
+
+        public IReadOnlyList<ChannelInboxItem> Waiting()
+        {
+            lock (_gate)
+            {
+                return [.. _items];
             }
         }
 

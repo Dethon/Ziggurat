@@ -191,13 +191,24 @@ public sealed partial class ChatHubQueueTests
 
     private async Task DrainInboxAsync()
     {
-        var items = await _inbox.ReceiveAsync(Subscriber, TimeSpan.Zero, CancellationToken.None);
+        var items = await PollAsync();
         lock (_receivedLock)
         {
             _received.AddRange(items.Select(i => i.Message).OfType<ChannelMessageNotification>());
             _cancels.AddRange(items.Select(i => i.Cancel).OfType<ChannelCancelNotification>());
             _arrived.AddRange(items.Select(i => i.Message?.Content ?? (i.Cancel is not null ? "cancel" : i.Kind.ToString())));
         }
+    }
+
+    // The agent polling: its process's name, and the last batch it was handed.
+    private PollerCursor _agent = new("agent-1", 0);
+
+    private async Task<IReadOnlyList<ChannelInboxItem>> PollAsync()
+    {
+        var (items, batch) = await _inbox.ReceiveAsync(
+            Subscriber, TimeSpan.Zero, (items, batch) => (items, batch), CancellationToken.None, _agent);
+        _agent = _agent with { Received = batch ?? _agent.Received };
+        return items;
     }
 
     // As send_reply finishes a turn: its last words, marked complete.

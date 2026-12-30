@@ -74,7 +74,12 @@ public sealed class RedisChatMessageStore(
         {
             while (await nextAsync())
             {
-                underWay.Turn?.Stream(updates.Current);
+                if (underWay.Turn is { } running)
+                {
+                    running.Stream(updates.Current);
+                    await _turns.WentOnAsync(ResolveRedisKey(session), running);
+                }
+
                 yield return updates.Current;
             }
         }
@@ -83,7 +88,7 @@ public sealed class RedisChatMessageStore(
             // However it ended, and after it was kept: until then a side chat finds it here alone.
             if (underWay.Turn is { } turn)
             {
-                _turns.End(ResolveRedisKey(session), turn);
+                await _turns.EndAsync(ResolveRedisKey(session), turn);
             }
         }
 
@@ -169,7 +174,7 @@ public sealed class RedisChatMessageStore(
         IReadOnlyList<ChatMessage> request = [.. context.RequestMessages];
         var turn = new TurnOnLine(line, request, await CaughtUpAsync(line, request));
         _underWay.GetValue(context.Session, _ => new UnderWay(new TurnSteering())).Turn = turn;
-        _turns.Begin(redisKey, turn);
+        await _turns.BeginAsync(redisKey, turn);
         return turn.AsRead();
     }
 

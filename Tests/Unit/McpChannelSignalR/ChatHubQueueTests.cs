@@ -32,6 +32,7 @@ namespace Tests.Unit.McpChannelSignalR;
 //   ChatHubQueueTests.Steering.cs      steer now: who may, and what pages are told
 //   ChatHubQueueTests.SteersDrawn.cs   how waiting steers are drawn at the running turn's end
 //   ChatHubQueueTests.SteeringStop.cs  a stop with steers waiting
+//   ChatHubQueueTests.LostAgent.cs     a reply whose agent died in it
 //   ChatHubQueueTests.TurnEnds.cs      where each turn on the stream ends, and whose end it is
 //   ChatHubQueueTests.Helpers.cs       playing the agent and reading what pages were told
 //   ChatHubQueueTests.Fakes.cs         the wire reader, inbox clock, closing caller and accounts
@@ -56,6 +57,7 @@ public sealed partial class ChatHubQueueTests : IAsyncLifetime
     private readonly RecentSends _recentSends = new(TimeProvider.System);
     private readonly QueueDispatcher _dispatcher;
     private readonly ApprovalService _approvals;
+    private readonly LostReplies _lostReplies;
     private readonly MutableAgentCatalog _catalog = new();
     private readonly HouseholdSpacesAccounts _households = new();
     private readonly Lock _receivedLock = new();
@@ -81,6 +83,8 @@ public sealed partial class ChatHubQueueTests : IAsyncLifetime
         _approvals = new ApprovalService(
             _streamService, _sessionService, _store.Object, _sender.Object,
             new Mock<IPushNotificationService>().Object, new AccountConnections(), NullLogger<ApprovalService>.Instance);
+
+        _lostReplies = new LostReplies(_streamService, _emitter, _news, _approvals, NullLogger<LostReplies>.Instance);
 
         // Jack reads pictures, so a message carrying one is queued rather than refused.
         _catalog.Replace([
@@ -111,8 +115,9 @@ public sealed partial class ChatHubQueueTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await _inbox.ReceiveAsync(Subscriber, TimeSpan.Zero, CancellationToken.None);
+        await _lostReplies.StartAsync(CancellationToken.None);
         await _dispatcher.StartAsync(CancellationToken.None);
+        await PollAsync();
     }
 
     public async Task DisposeAsync()

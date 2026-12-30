@@ -12,4 +12,7 @@ public static class TurnFailure
         failure is TurnRefusedException ? failure.Message : $"{ErrorOpening}{failure.Message}";
 
     public const string ErrorOpening = "An error occurred: ";
+
+    // A turn whose agent's process ended under it (LostTurns), told in the same words by the channel that showed it.
+    public const string AgentRestarted = "The assistant restarted before it finished this reply.";
 }
