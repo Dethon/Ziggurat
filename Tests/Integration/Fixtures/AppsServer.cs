@@ -109,10 +109,16 @@ public sealed class AppsServer : IAsyncDisposable
 
     // The mount's own, for a record a call read before it waited its turn.
     public AppActions Actions => new(
-        Store, _app.Services.GetRequiredService<AppChecks>(), _app.Services.GetRequiredService<AskModels>(),
+        Store, Copies, _app.Services.GetRequiredService<AppChecks>(), _app.Services.GetRequiredService<AskModels>(),
         _app.Services.GetRequiredService<AppErrorLog>(), AppsDomain, maxScriptBytes: 1 << 20);
 
     public BuiltAppStore Store => _app.Services.GetRequiredService<BuiltAppStore>();
+
+    public WorkingCopies Copies => _app.Services.GetRequiredService<WorkingCopies>();
+
+    // The working files of the app as the conversation every call below names sees them.
+    public Task<WorkingFiles> FilesAsync(BuiltApp app) =>
+        Copies.SeenByAsync(app, TurnOf(app.Author).Workspace, CancellationToken.None);
 
     public IServiceProvider Services => _app.Services;
 
@@ -249,9 +255,13 @@ public sealed class AppsServer : IAsyncDisposable
     // The id a created app's note names, and the label its published origin and preview answer to.
     public static string IdIn(string note) => Regex.Match(note, @"\(id ([a-z0-9]{6})\)").Groups[1].Value;
 
-    public string Published(string slug, string id) => $"{slug}-{id}.{Settings.AppsDomain}";
+    public string Published(string slug, string id) => AppOrigin.Published(id).HostOf(slug, Settings.AppsDomain);
 
-    public string Preview(string slug, string id) => $"{slug}-{id}{AppOrigin.PreviewSuffix}.{Settings.AppsDomain}";
+    // Of the conversation her calls below name.
+    public string Preview(string slug, string id) => PreviewOf(slug, id, TurnOf(Her));
+
+    public string PreviewOf(string slug, string id, ConversationContext turn) =>
+        AppOrigin.PreviewOf(id, WorkingCopyName.Of(turn.Workspace)).HostOf(slug, Settings.AppsDomain);
 
     // A browser on an app origin, its own cookie for that origin sent when it holds a session there,
     // through the proxy, which says the browser's scheme was https.
@@ -425,6 +435,9 @@ public sealed class AppsServer : IAsyncDisposable
     public static ConversationContext TurnOf(Account person, string agentId = "jonas") => new(
         agentId, "conversation-1", person.UserId, new ReplyTarget("signalr", "conversation-1"),
         Principal: new Principal("signalr", person.UserId, person));
+
+    // Another conversation of this person's than the one every call below names.
+    public AppsConversation Conversation(Account person, string id, string? sideOf = null) => new(this, person, id, sideOf);
 
     // The mount as the agent holds it on a turn of this person's.
     public IFileSystemBackend MountFor(Account person) =>

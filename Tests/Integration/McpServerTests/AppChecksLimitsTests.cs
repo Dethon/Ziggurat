@@ -236,7 +236,7 @@ public sealed class AppChecksLimitsTests(PlaywrightBrowserServer browserServer) 
         ran["stdout"]!.GetValue<string>().ShouldContain("waited 2 s for another check to finish");
         ran["stdout"]!.GetValue<string>().ShouldNotContain("stopped at its deadline");
         (await deleted)["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.NotFound, (await deleted).ToJsonString());
-        Directory.Exists(Path.GetDirectoryName(store.ChecksDirectory(recipes))).ShouldBeFalse();
+        Directory.Exists(Path.GetDirectoryName(store.Shared(recipes).ChecksDirectory)).ShouldBeFalse();
     }
 
     // A page that never finishes is stopped at the check's deadline, its browser closed, and the report

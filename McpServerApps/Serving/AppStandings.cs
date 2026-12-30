@@ -35,7 +35,7 @@ public sealed class AppStandings(
     }
 
     private async Task<AppStanding> OnAsync(BuiltApp app, Account person, ViewerProof.Assertion proof, CancellationToken ct) =>
-        await access.OfAsync(person, proof, new AppOrigin(app.Id, Preview: false), ct) switch
+        await access.OfAsync(person, proof, AppOrigin.Published(app.Id), ct) switch
         {
             AppOpening.Closed { Ended: true } => new AppStanding.AccessOver(),
             AppOpening.Open { Approval: ApprovalReading.Settled } open when await FeatureOnAsync(app, proof, ct) =>

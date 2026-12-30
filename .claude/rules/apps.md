@@ -26,6 +26,9 @@ paths:
 - **A shared server, never in the tenant kit.** Only the household's own agents create or change a manifest.
 - **The git directory is never inside the working tree** (a writable git dir runs code here); git runs only through `AppRepository`.
 - **An app's source lives only in `/apps`** (user's decision, 2026-12-20): the sandbox tests and builds a copy remade from it.
+- **A published app's changes are one conversation's until it publishes** (`WorkingCopies`, keyed by `ConversationContext.Workspace`); before the first publish all share the files.
+- The household gate is taken before a copy's turn, never after, and is not re-entrant.
+- A copy ends by a publish or the agent's sweep; the sweep's leaves a commit, so it skips the doubted-store guard (`KeptServer.Recoverable`).
 - A deleted app's id stays taken, so nothing inherits its storage; deleting a shared app is refused.
 
 ## Serving

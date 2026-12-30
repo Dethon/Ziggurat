@@ -12,7 +12,8 @@ namespace Domain.Channels;
 //   - a built app's page calls share one workspace that is no conversation's;
 //   - a conversation is there while the store knows it, a turn of it is running here, or a fire
 //     is at work in its workspace;
-//   - where nothing kept reads as there, the store is what is wrong (flushed, restored empty);
+//   - where nothing kept reads as there, the store is what is wrong (flushed, restored empty), but
+//     for a server whose removal loses nothing (recoverable), where one thing kept is the usual case;
 //   - a workspace a schedule or a watch still names is its fires', whatever became of the
 //     conversation it was written in, and where a server that keeps delegations could not be
 //     asked, nobody knows which those are.
@@ -20,6 +21,7 @@ public sealed class KeptConversationSweep(IThreadStateStore store, Func<Conversa
 {
     public async Task<IReadOnlyList<ConversationRef>> GoneAsync(
         IReadOnlyList<ConversationRef> kept,
+        bool recoverable,
         IReadOnlySet<string> agents,
         Func<CancellationToken, Task<IReadOnlyList<ConversationRef>?>> namedByDelegations,
         CancellationToken ct)
@@ -37,7 +39,7 @@ public sealed class KeptConversationSweep(IThreadStateStore store, Func<Conversa
             return [];
         }
 
-        if (gone.Count == answerable.Count)
+        if (!recoverable && gone.Count == answerable.Count)
         {
             logger.LogWarning(
                 "None of the {Count} conversations a server keeps something of is known to the store; nothing is removed on that",

@@ -237,13 +237,14 @@ public sealed class ColdStartTests
 
         connecting.SetResult();
 
+        // All of it waited for: one action closes it, which the stores take one after another.
         await Tests.Eventually.Until(
             () => client.Transport.Calls.Any(c => c.MethodName == "GetStreamState")
-                  && client.Topics.State.SelectedTopicId is null, "the conversation to be closed");
+                  && client.Topics.State.SelectedTopicId is null
+                  && !client.Messages.State.MessagesByTopic.ContainsKey("topic-2")
+                  && client.Messages.State.RestoredTopics.Count == 0
+                  && client.Streaming.State.StreamingTopics.Count == 0, "the conversation to be closed, with all that was kept of it");
         client.Topics.State.Find("topic-2").ShouldBeNull();
-        client.Messages.State.MessagesByTopic.ShouldNotContainKey("topic-2");
-        client.Messages.State.RestoredTopics.ShouldBeEmpty();
-        client.Streaming.State.StreamingTopics.ShouldBeEmpty();
     }
 
     // Every state of the open conversation the stores passed through, as its rows: what was kept of it and

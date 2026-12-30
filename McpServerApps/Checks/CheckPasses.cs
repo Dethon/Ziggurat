@@ -11,9 +11,9 @@ namespace McpServerApps.Checks;
 // same source, at the same route, from the same settings, whatever else changed in the app (a whole check before
 // publishing answers for that); and `./publish`, which says how they stand on the code it serves (StandingAsync).
 // A check says nothing of a file it never ran, so after one its deadline cut the next --failed takes the suite up
-// where it stopped. Kept beside the repository (BuiltAppStore.PassesFile), rewritten whole by one check at a time,
-// since checks of one app may end together.
-internal sealed class CheckPasses(BuiltAppStore store)
+// where it stopped. Kept beside the working files they ran on (WorkingFiles.PassesFile), rewritten whole by one check at a
+// time, since checks of one app may end together.
+internal sealed class CheckPasses
 {
     // Code: the fingerprint of what it ran on; none where the app was edited under it, which says nothing of either.
     private sealed record Outcome(bool Passed, string? Code);
@@ -29,11 +29,11 @@ internal sealed class CheckPasses(BuiltAppStore store)
     private const int MaxCodes = 4;
 
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _apps = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _files = new(StringComparer.Ordinal);
 
-    public async Task<IReadOnlyList<CheckAssertion>> NotPassedAsync(BuiltApp app, CheckRequest request, CancellationToken ct)
+    public async Task<IReadOnlyList<CheckAssertion>> NotPassedAsync(WorkingFiles on, CheckRequest request, CancellationToken ct)
     {
-        var files = (await ReadAsync(app, ct)).Files;
+        var files = (await ReadAsync(on, ct)).Files;
         return
         [
             .. request.Assertions.Where(assertion =>
@@ -46,9 +46,9 @@ internal sealed class CheckPasses(BuiltAppStore store)
     // How those files stand on that code: at the route and the viewports each last ran at, since which to run is
     // the agent's to choose (a file that is not about layout needs no second one).
     public async Task<CheckStanding> StandingAsync(
-        BuiltApp app, IReadOnlyList<CheckAssertion> assertions, string? settings, AppCode code, CancellationToken ct)
+        WorkingFiles on, IReadOnlyList<CheckAssertion> assertions, string? settings, AppCode code, CancellationToken ct)
     {
-        var kept = await ReadAsync(app, ct);
+        var kept = await ReadAsync(on, ct);
         var ran = assertions.ToLookup(assertion =>
             kept.Files.GetValueOrDefault(assertion.File) is not { } last || last.As != As(last.Path, settings, assertion) ? Stood.NeverRun
             : last.Viewports.Values.Where(outcome => outcome.Code == code.Fingerprint).ToList() is not { Count: > 0 } here ? Stood.Stale
@@ -70,7 +70,7 @@ internal sealed class CheckPasses(BuiltAppStore store)
     private enum Stood { Passed, Failed, Stale, NeverRun }
 
     // `code`: what the check ran on from its start to its end, or none where that was not one code.
-    public async Task RecordAsync(BuiltApp app, CheckRequest request, CheckReport report, AppCode? code, CancellationToken ct)
+    public async Task RecordAsync(WorkingFiles on, CheckRequest request, CheckReport report, AppCode? code, CancellationToken ct)
     {
         var outcomes = report.Viewports
             .SelectMany(viewport => viewport.Assertions.Select(outcome => (outcome.File, Viewport: viewport.Name, outcome.Passed)))
@@ -80,11 +80,11 @@ internal sealed class CheckPasses(BuiltAppStore store)
             return;
         }
 
-        var gate = _apps.GetOrAdd(app.Id, _ => new SemaphoreSlim(1, 1));
+        var gate = _files.GetOrAdd(on.PassesFile, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try
         {
-            var kept = await ReadAsync(app, ct);
+            var kept = await ReadAsync(on, ct);
             var now = request.Assertions.Where(assertion => outcomes.Contains(assertion.File)).Select(assertion =>
             {
                 var identity = As(request.Path, request.Settings, assertion);
@@ -103,14 +103,32 @@ internal sealed class CheckPasses(BuiltAppStore store)
                 code is null
                     ? kept.Codes
                     : [.. kept.Codes.Where(before => before.Fingerprint != code.Fingerprint).Append(code).TakeLast(MaxCodes)]);
-            var file = store.PassesFile(app);
+            var file = on.PassesFile;
             var temp = file + ".tmp";
             await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(written, _json), ct);
             File.Move(temp, file, overwrite: true);
         }
         catch (DirectoryNotFoundException)
         {
-            // The app was deleted while its check ran: nothing to remember it for.
+            // The app, or this copy of it, was deleted while its check ran: nothing to remember it for.
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    // How they came out on files that were just published is how they did on the ones those became.
+    public async Task HandOverAsync(WorkingFiles from, WorkingFiles to, CancellationToken ct)
+    {
+        var gate = _files.GetOrAdd(to.PassesFile, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (File.Exists(from.PassesFile))
+            {
+                File.Move(from.PassesFile, to.PassesFile, overwrite: true);
+            }
         }
         finally
         {
@@ -119,11 +137,11 @@ internal sealed class CheckPasses(BuiltAppStore store)
     }
 
     // A file kept by an older server, or cut by a crash, is as none: every file runs once more.
-    private async Task<Kept> ReadAsync(BuiltApp app, CancellationToken ct)
+    private static async Task<Kept> ReadAsync(WorkingFiles on, CancellationToken ct)
     {
         try
         {
-            return JsonSerializer.Deserialize<Kept>(await File.ReadAllTextAsync(store.PassesFile(app), ct), _json)
+            return JsonSerializer.Deserialize<Kept>(await File.ReadAllTextAsync(on.PassesFile, ct), _json)
                 is { Files: not null, Codes: not null } kept
                 ? kept
                 : Kept.None;

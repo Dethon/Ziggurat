@@ -28,6 +28,10 @@ public sealed record BuiltApp
     // kept, whose commit's own time stands in.
     public DateTimeOffset? ServedSince { get; init; }
 
+    // The commit the shared working files (BuiltAppStore.Shared) were last made; any other than the served one is for
+    // WorkingCopies to settle.
+    public string? TreeCommit { get; init; }
+
     // The outside code each published commit's pages were found pinned with at its publish, by commit: all
     // the served policy lets them load from a CDN. A rollback moves only PublishedCommit, so each commit
     // keeps its own; a commit with none recorded loads no outside code.
@@ -37,7 +41,8 @@ public sealed record BuiltApp
 }
 
 // The volume: `<storage>/<household>/<id>/` holds an app's metadata (`app.meta.json`), its git
-// directory (`git/`), its working tree (`tree/`), what its checks saw (`checks/`), what its pages reported
+// directory (`git/`), its shared working files (`tree/`), its conversations' own (`copies/`, WorkingCopies), what its
+// checks saw (`checks/`), what its pages reported
 // (`errors`), how many asks it was sent (`asks`), who turned its notifications on (`choices`),
 // how many it sent them (`notified`) and what its script remembers of them (`state`). Repositories are
 // named by id, never by slug, so a renamed app keeps its links. Creating, renaming, deleting and publishing run one at a time per
@@ -213,13 +218,21 @@ public sealed class BuiltAppStore(AppsSettings settings, TimeProvider clock)
         return manifest;
     }
 
-    public AppRepository Repository(BuiltApp app) =>
-        new(Path.Combine(AppDirectory(app), "git"), Path.Combine(AppDirectory(app), "tree"));
+    // The app's repository, for what its commits hold: whose working files a call is about is WorkingCopies' to say.
+    public AppRepository Repository(BuiltApp app) => Shared(app).Repository;
 
-    // What the app's checks saw, beside its repository and never in it: inside the working tree a publish
-    // would commit the screenshots and the preview serve them. The mount shows it read-only as
-    // `/<slug>/.checks/`.
-    public string ChecksDirectory(BuiltApp app) => Path.Combine(AppDirectory(app), "checks");
+    // The working files of every conversation that has none of its own.
+    public WorkingFiles Shared(BuiltApp app) => FilesIn(app, AppDirectory(app), null);
+
+    // One set of working files, as a directory of the app's holds it. What its checks saw is beside its tree and never
+    // in it: there a publish would commit the screenshots and the preview serve them. The mount shows it read-only as
+    // `/<slug>/.checks/`. Which of its assertion files have passed as they are (Checks/CheckPasses) is shown nowhere:
+    // `./check --failed` is what reads it.
+    public WorkingFiles FilesIn(BuiltApp app, string directory, WorkingCopy? copy) =>
+        new(new AppRepository(Path.Combine(AppDirectory(app), "git"), Path.Combine(directory, "tree")),
+            Path.Combine(directory, "checks"), Path.Combine(directory, "passes"), copy);
+
+    public string CopiesDirectory(BuiltApp app) => Path.Combine(AppDirectory(app), "copies");
 
     // The runtime errors its pages reported (Serving/AppErrorLog), beside the repository for the same reason,
     // newest first. The mount shows it read-only as `/<slug>/errors`.
@@ -244,25 +257,46 @@ public sealed class BuiltAppStore(AppsSettings settings, TimeProvider clock)
     // What each person picked in it (ViewerSettings/ViewerSettingsStore). Shown to them alone.
     public string ViewerSettingsFile(BuiltApp app) => Path.Combine(AppDirectory(app), "settings");
 
-    // Which of its assertion files have passed as they are (Checks/CheckPasses). Shown nowhere: `./check
-    // --failed` is what reads it.
-    public string PassesFile(BuiltApp app) => Path.Combine(AppDirectory(app), "passes");
-
-    // The repository as a whole: its working tree and its history. A check's output, the reported errors, the
-    // ask counts, who turned notifications on, the notifications sent, what its script remembers, what people
-    // picked and which assertions passed are the server's, bounded by the server, and spend nothing of the app's.
+    // The repository as a whole: its history, its shared working files and what each conversation's own have beside
+    // those, by length and date, as they were copied: how many conversations are at work on an app is none of its size. A
+    // check's output, the reported errors, the ask counts, who turned notifications on, the notifications sent, what its
+    // script remembers, what people picked and which assertions passed are the server's, bounded by the server, and
+    // spend nothing of the app's.
     public long SizeOf(BuiltApp app)
     {
-        var checks = ChecksDirectory(app) + Path.DirectorySeparatorChar;
-        string[] servers =
-        [
-            ErrorsFile(app), AskCountsFile(app), ChoicesFile(app), NotifiedFile(app), StateFile(app), ViewerSettingsFile(app), PassesFile(app)
-        ];
-        return new DirectoryInfo(AppDirectory(app)).EnumerateFiles("*", SearchOption.AllDirectories)
-            .Where(file => !file.FullName.StartsWith(checks, StringComparison.Ordinal)
-                           && !servers.Any(kept => file.FullName.StartsWith(kept, StringComparison.Ordinal)))
-            .Sum(file => file.Length);
+        var shared = Shared(app).Repository;
+        var copies = Directory.Exists(CopiesDirectory(app)) ? Directory.GetDirectories(CopiesDirectory(app)) : [];
+        return FilesUnder(shared.GitDirectory).Concat(FilesUnder(shared.WorkTree)).Sum(file => file.Length)
+               + copies.Select(copy => FilesIn(app, copy, null).Repository.WorkTree)
+                   .SelectMany(tree => FilesUnder(tree).Where(file =>
+                       !IsSameFile(file, new FileInfo(Path.Combine(shared.WorkTree, Path.GetRelativePath(tree, file.FullName))))))
+                   .Sum(file => file.Length);
     }
+
+    // Whatever is gone by the time it is looked at counts for nothing: another conversation may publish, or end its copy,
+    // while they are counted.
+    private static IEnumerable<FileInfo> FilesUnder(string directory)
+    {
+        FileSystemInfo[] entries;
+        try
+        {
+            entries = new DirectoryInfo(directory).GetFileSystemInfos();
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return [];
+        }
+
+        return entries.SelectMany(entry => entry switch
+        {
+            DirectoryInfo { LinkTarget: null } => FilesUnder(entry.FullName),
+            FileInfo { Exists: true } file => [file],
+            _ => (IEnumerable<FileInfo>)[]
+        });
+    }
+
+    private static bool IsSameFile(FileInfo one, FileInfo other) =>
+        other.Exists && one.Length == other.Length && one.LastWriteTimeUtc == other.LastWriteTimeUtc;
 
     private string Root => Path.GetFullPath(settings.StoragePath);
 

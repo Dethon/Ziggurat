@@ -85,15 +85,15 @@ public class LauncherRunner(BashRunnerOptions options, string socketPath, string
 
     // The launcher alone can list the directories that keep each conversation's own (they are closed
     // to the server), and it alone can end a session, whose first process is root's.
-    public async Task<IReadOnlyList<ConversationKey>> ListAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<KeptConversation>> ListAsync(CancellationToken ct)
     {
         var answer = await AskAsync(new { Do = "list" }, ct);
         var kept = Answered<LauncherKept>(answer)?.Conversations
                    ?? throw new IOException($"The sandbox launcher could not list what it keeps: {answer}");
-        return [.. kept.Select(ConversationKey.TryRead).OfType<ConversationKey>()];
+        return [.. kept.Select(ConversationKey.TryRead).OfType<ConversationKey>().Select(conversation => new KeptConversation(conversation))];
     }
 
-    public async Task DropAsync(ConversationKey conversation, CancellationToken ct)
+    public async Task DropAsync(ConversationKey conversation, string? household, CancellationToken ct)
     {
         var answer = await AskAsync(new { Do = "drop", Conversation = conversation.Segment }, ct);
         if (Answered<LauncherDropped>(answer) is not { Dropped: true })

@@ -291,12 +291,14 @@ land.
 | `mcp-timers`        | `/timers`                 | deployment | Countdown timers per household; they ring on the satellites through voice's tunnel; `./dismiss` silences them |
 | `mcp-sugary`        | `/sugary`, `/watchers`    | deployment | A person's Sugary log as Parquet tables queried with DuckDB SQL (`query`); glucose watches share `/watchers` with the home's |
 | `mcp-idealista`     | —                         | deployment | Real-estate search on Idealista using the household's own key                                                |
-| `mcp-apps`          | `/apps`                   | deployment | A person's built apps, one git repository each: writing `app.json` creates one, `./check` tries it, `./publish`, `./history`, `./rollback`, `./diff` and `./restore` version it; offered once the operator turns the household's `apps` feature on |
+| `mcp-apps`          | `/apps`                   | deployment | A person's built apps, one git repository each: writing `app.json` creates one, `./check` tries it, `./publish`, `./history`, `./rollback`, `./diff`, `./restore` and `./update` version it; offered once the operator turns the household's `apps` feature on |
 | outpost             | `outpost:<name>`          | any machine | A real machine's own files. See below                                                                        |
 
 **Built apps.** Caddy serves each app at `<slug>-<id>.<apps domain>`, a domain apart from the
 deployment's so that no cookie of the deployment reaches an app's code. Its author also has a
-preview of the working tree. An owner can share an app with the household as a space, within the
+preview of what is not published yet. Several conversations can change one app at once: each has a
+working copy and a preview of its own until it publishes, and `./update` merges in what another
+published meanwhile. An owner can share an app with the household as a space, within the
 reach they approve. A check runs the preview in `apps-browser`, a sandboxed Chromium. A background
 script runs in `apps-runner` with no permissions: it can read and notify, never change anything or
 ask the agent.

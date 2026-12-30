@@ -11,11 +11,13 @@ using ModelContextProtocol.Protocol;
 
 namespace Infrastructure.Agents;
 
-// A household's server the sweep may ask, dialled as the agent dials it and signed for nobody.
+// A server the sweep may ask, dialled as the agent dials it and signed for nobody. Household: the one whose
+// own it is, whatever it names itself; none for a server the deployment runs for every household, which
+// says whose each conversation is. Recoverable: what it removes can be had back.
 public sealed record KeptServer(
-    string Household, string Name, Func<CancellationToken, Task<McpClient>> ConnectAsync, bool Home = false);
+    string? Household, string Name, Func<CancellationToken, Task<McpClient>> ConnectAsync, bool Home = false, bool Recoverable = false);
 
-// Removes what a household's servers keep of conversations that are gone: asks each server that
+// Removes what servers keep of conversations that are gone: asks each server that
 // offers the sweep's tools which conversations it keeps anything of, has KeptConversationSweep say
 // which of them are gone, and has the server drop those. Only the agent knows which conversations
 // exist, so only it can start this; the server never decides.
@@ -26,7 +28,7 @@ public sealed record KeptServer(
 public sealed class KeptConversationSweeper(
     Func<IReadOnlyList<KeptServer>> servers,
     KeptConversationSweep sweep,
-    Func<KeptServer, CancellationToken, Task<IReadOnlySet<string>>> agentsOf,
+    Func<KeptServer, string, CancellationToken, Task<IReadOnlySet<string>>> agentsOf,
     Func<string, CancellationToken, Task<IReadOnlyList<ConversationRef>?>> namedByDelegations,
     TimeProvider time,
     ILogger<KeptConversationSweeper> logger) : BackgroundService
@@ -98,32 +100,61 @@ public sealed class KeptConversationSweeper(
 
             var kept = JsonSerializer.Deserialize<List<Kept>>(
                 Said(await client.CallToolAsync(ChannelProtocol.ListKeptConversationsTool, cancellationToken: ct)), _json) ?? [];
+            var removed = 0;
+            foreach (var household in kept.GroupBy(k => server.Household ?? k.Household))
+            {
+                removed += household.Key is { } named ? await SweepAsync(client, server, named, [.. household], ct) : 0;
+            }
+
+            return removed;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            NotSwept(server, server.Household, ex);
+            return 0;
+        }
+    }
+
+    // One household's of what a server keeps, so that one that cannot be read holds up no other's.
+    private async Task<int> SweepAsync(
+        McpClient client, KeptServer server, string household, IReadOnlyList<Kept> kept, CancellationToken ct)
+    {
+        try
+        {
             var gone = await sweep.GoneAsync(
                 [.. kept.Select(k => new ConversationRef(k.AgentId, k.ConversationId))],
-                await agentsOf(server, ct),
-                asked => namedByDelegations(server.Household, asked),
+                server.Recoverable,
+                await agentsOf(server, household, ct),
+                asked => namedByDelegations(household, asked),
                 ct);
             foreach (var conversation in gone)
             {
-                Said(await client.CallToolAsync(
-                    ChannelProtocol.DropConversationTool,
-                    new Dictionary<string, object?> { ["agentId"] = conversation.AgentId, ["conversationId"] = conversation.ConversationId },
-                    cancellationToken: ct));
+                var named = new Dictionary<string, object?> { ["agentId"] = conversation.AgentId, ["conversationId"] = conversation.ConversationId };
+                // Only to a server that says whose each is: a household's own may be of a version that takes none.
+                if (server.Household is null)
+                {
+                    named["household"] = household;
+                }
+
+                Said(await client.CallToolAsync(ChannelProtocol.DropConversationTool, named, cancellationToken: ct));
                 logger.LogInformation(
                     "Removed what {Server} of household {Household} kept of {AgentId}'s conversation {ConversationId}, which is gone",
-                    server.Name, server.Household, conversation.AgentId, conversation.ConversationId);
+                    server.Name, household, conversation.AgentId, conversation.ConversationId);
             }
 
             return gone.Count;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            logger.LogWarning(
-                "What {Server} of household {Household} keeps of gone conversations was not swept: {Error}",
-                server.Name, server.Household, ex.Message);
+            NotSwept(server, household, ex);
             return 0;
         }
     }
+
+    private void NotSwept(KeptServer server, string? household, Exception why) =>
+        logger.LogWarning(
+            "What {Server} of household {Household} keeps of gone conversations was not swept: {Error}",
+            server.Name, household ?? "every one", why.Message);
 
     // A refusal comes back as a result, not a throw: read as one, so nothing is parsed out of it.
     private static string Said(CallToolResult result)
@@ -134,5 +165,5 @@ public sealed class KeptConversationSweeper(
             : text;
     }
 
-    private sealed record Kept(string AgentId, string ConversationId);
+    private sealed record Kept(string AgentId, string ConversationId, string? Household = null);
 }

@@ -26,7 +26,7 @@ public sealed class CheckPassesTests : IDisposable
     public CheckPassesTests()
     {
         _store = new BuiltAppStore(new AppsSettings { AppsDomain = "apps.test", StoragePath = _storage }, TimeProvider.System);
-        _passes = new CheckPasses(_store);
+        _passes = new CheckPasses();
     }
 
     public void Dispose()
@@ -191,7 +191,7 @@ public sealed class CheckPassesTests : IDisposable
 
         (await StandingAsync(app, code, _one, _two)).NeverRun.ShouldBe([_two.File]);
         (await StandingAsync(app, code, _one with { Source = "return 'one, edited';" })).NeverRun.ShouldBe([_one.File]);
-        (await _passes.StandingAsync(app, [_one], """{"level":180}""", code, CancellationToken.None)).NeverRun.ShouldBe([_one.File]);
+        (await _passes.StandingAsync(_store.Shared(app), [_one], """{"level":180}""", code, CancellationToken.None)).NeverRun.ShouldBe([_one.File]);
     }
 
     // A check the app was edited under says nothing of either version, and --failed goes by the file as it did.
@@ -220,13 +220,13 @@ public sealed class CheckPassesTests : IDisposable
             await RanAsync(app, Request([_phone], file), Code([("app.js", $"{version}"), .. many]), (_phone, file, true));
         }
 
-        new FileInfo(_store.PassesFile(app)).Length.ShouldBeLessThan(200_000);
+        new FileInfo(_store.Shared(app).PassesFile).Length.ShouldBeLessThan(200_000);
         (await StandingAsync(app, Code([("app.js", "30"), .. many]), new CheckAssertion("checks/00.js", "return 1;"))).Stale
             .ShouldBe(["checks/00.js"]);
     }
 
     private Task<CheckStanding> StandingAsync(BuiltApp app, AppCode code, params CheckAssertion[] assertions) =>
-        _passes.StandingAsync(app, assertions, null, code, CancellationToken.None);
+        _passes.StandingAsync(_store.Shared(app), assertions, null, code, CancellationToken.None);
 
     private static AppCode Code(params (string Path, string Content)[] files) =>
         AppCode.Of(files.ToDictionary(file => file.Path, file => file.Content));
@@ -235,11 +235,11 @@ public sealed class CheckPassesTests : IDisposable
         RanAsync(app, request, Code(("app.js", "1")), outcomes);
 
     private async Task<IReadOnlyList<string>> NotPassedAsync(BuiltApp app, CheckRequest request) =>
-        [.. (await _passes.NotPassedAsync(app, request, CancellationToken.None)).Select(assertion => assertion.File)];
+        [.. (await _passes.NotPassedAsync(_store.Shared(app), request, CancellationToken.None)).Select(assertion => assertion.File)];
 
     private Task RanAsync(
         BuiltApp app, CheckRequest request, AppCode? code, params (CheckViewport Viewport, CheckAssertion Assertion, bool Passed)[] outcomes) =>
-        _passes.RecordAsync(app, request, new CheckReport
+        _passes.RecordAsync(_store.Shared(app), request, new CheckReport
         {
             App = app.Slug,
             Origin = "https://glucose-abc123-preview.apps.test",
@@ -288,7 +288,7 @@ public sealed class CheckPassesTests : IDisposable
             BuildingAgent = "jonas",
             CreatedAt = DateTimeOffset.UnixEpoch
         };
-        Directory.CreateDirectory(Path.GetDirectoryName(_store.PassesFile(app))!);
+        Directory.CreateDirectory(Path.GetDirectoryName(_store.Shared(app).PassesFile)!);
         await _store.SaveAsync(app, CancellationToken.None);
         return app;
     }

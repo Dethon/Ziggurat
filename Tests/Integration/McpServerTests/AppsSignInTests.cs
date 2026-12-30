@@ -140,7 +140,7 @@ public class AppsSignInTests(RedisFixture redis) : IClassFixture<RedisFixture>
         await using var apps = await AppsFor(accounts);
         var host = await PublishedAsync(apps, new Account(fran.TenantId, fran.UserId));
         var (callback, state) = await apps.SignInCallbackAsync(accounts, host, "/", await accounts.MintSessionAsync(fran.UserId));
-        var preview = host.Insert(host.IndexOf('.'), AppOrigin.PreviewSuffix);
+        var preview = host.Insert(host.IndexOf('.'), "-preview");
 
         (await apps.GetAsync(preview, callback, navigate: true, signInState: state)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await apps.GetAsync(host, callback, navigate: true, signInState: state)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);

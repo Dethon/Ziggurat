@@ -11,6 +11,8 @@ description-budget: 125
 # version: that part is the image's `modelkit` now (McpServerSandbox/modelkit), and the body names its commands.
 # It also called its own work finished over hands, feet and a second figure still crude, hence the review by
 # a worker told nothing of the work; what that is worth is not yet measured.
+# What a ring loses under Subdivision is geometry, not a setting: (4 + 2 cos(360°/n)) / 6 of its radius is left
+# (measured the same in Blender 5.3.1 for 6 to 24 points, 2026-12-30).
 # Read once by a conversation that models. Raised from 1,750 for what the file is for, the kit's commands
 # and the review (measured 2,006 on 2026-12-28); the recipes the kit took over left the body.
 body-budget: 2050
@@ -45,7 +47,7 @@ Each stage is fitted to the one before it, so a mistake left in an early stage i
 
 ### Shaping a surface
 
-- A body reads best from rings of quads lofted along the bones under a Subdivision modifier. Whatever a form is made with, keep the vertex order between passes, so what was fitted to the surface can follow it. Primitives fused by a voxel remesh are for the blockout.
+- A body reads best from rings of quads lofted along the bones under a Subdivision modifier. It pulls the surface inside its rings (an 8-point ring loses 10% of its radius, a 12-point one 4%): measure the subdivided surface, not the cage, and widen the rings. Whatever a form is made with, keep the vertex order between passes, so what was fitted to the surface can follow it. Primitives fused by a voxel remesh are for the blockout.
 - Reshape a form over its whole extent and fade out well past the fault. A patch the size of the fault leaves a ridge or a groove at its edge.
 - Where the amount is a matter of taste (rounder, narrower, less prominent), render three amounts from one camera and choose. "Tone it down" is part of the way back.
 

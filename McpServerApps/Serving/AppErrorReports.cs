@@ -61,7 +61,7 @@ public sealed class AppErrorReports(AppErrorLog log, AppsSettings settings, Time
     {
         var (report, app, session, request) = ((AppErrorReport)asked.Said!, asked.App, asked.Session, asked.Http);
         var userAgent = request.Headers.UserAgent.ToString();
-        var label = $"{app.Slug}-{app.Id}{(session.Origin.Preview ? AppOrigin.PreviewSuffix : "")}";
+        var label = session.Origin.Label(app.Slug);
         var entry = new AppErrorEntry
         {
             Time = clock.GetUtcNow(),

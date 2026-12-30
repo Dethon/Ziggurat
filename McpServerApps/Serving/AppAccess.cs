@@ -26,7 +26,7 @@ namespace McpServerApps.Serving;
 // nobody's data but theirs — but for its writes, which need an owner's approval while it is shared, so an
 // approval not read grants none. Which of the two it was is the answer's (ApprovalReading), for a caller
 // to hold it to more than a page does. The preview asks nothing of the section.
-public sealed class AppAccess(BuiltAppStore store, IHouseholdConfiguration households, ILogger<AppAccess> logger)
+public sealed class AppAccess(BuiltAppStore store, WorkingCopies copies, IHouseholdConfiguration households, ILogger<AppAccess> logger)
 {
     internal async Task<AppOpening> OfAsync(Account person, ViewerProof proof, AppOrigin origin, CancellationToken ct)
     {
@@ -80,14 +80,14 @@ public sealed class AppAccess(BuiltAppStore store, IHouseholdConfiguration house
     }
 
     // What an origin serves: the served commit's root for the published app (nothing until the first
-    // publish), the working tree's for the preview, each with the manifest it was written with — the
+    // publish), its conversation's working files' for a preview, each with the manifest it was written with — the
     // published one's reach, while the app is shared, no more than an owner approved, so every policy,
     // read, write and ask on that origin is granted only that; an approval not read grants no writes.
     private async Task<ServedFiles?> ServedAsync(BuiltApp app, AppOrigin origin, Sharing.Open sharing, CancellationToken ct)
     {
-        var repository = store.Repository(app);
         if (origin.Preview)
         {
+            var repository = (await copies.SeenAsync(app, origin.Copy, ct)).Repository;
             var manifestFile = Path.Combine(repository.WorkTree, AppManifest.FileName);
             return File.Exists(manifestFile) && AppManifest.Parse(await File.ReadAllTextAsync(manifestFile, ct)) is
                 AppManifestParse.Valid { Manifest: var manifest }
@@ -101,7 +101,7 @@ public sealed class AppAccess(BuiltAppStore store, IHouseholdConfiguration house
                 { SharedAs: { } sharedAs } => Granted(published, sharedAs.Approved),
                 { Approval: not ApprovalReading.Settled } => published with { Writes = [] },
                 _ => published
-            }, repository, commit, app.PinnedAt(commit))
+            }, store.Repository(app), commit, app.PinnedAt(commit))
             : null;
     }
 

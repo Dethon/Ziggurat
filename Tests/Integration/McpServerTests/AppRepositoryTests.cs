@@ -125,7 +125,7 @@ public sealed class AppRepositoryTests : IDisposable
         }
 
         var before = await repository.TreeFilesAsync(CancellationToken.None);
-        var kept = await repository.RestoreAsync(published, "kept", CancellationToken.None);
+        var kept = await repository.RestoreAsync(published, "kept", published, CancellationToken.None);
 
         (await repository.TreeFilesAsync(CancellationToken.None)).ShouldBe(await repository.FilesOfAsync(published, CancellationToken.None), ignoreOrder: true);
         (await repository.FilesOfAsync(kept.Sha, CancellationToken.None)).ShouldBe(before, ignoreOrder: true);

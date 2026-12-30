@@ -223,14 +223,14 @@ public sealed partial class AppChecks
     }
 
     // As the preview serves it: a file under the tree's root, never a link.
-    private byte[]? IconDrawing(BuiltApp app, AppManifest manifest)
+    private static byte[]? IconDrawing(WorkingFiles files, AppManifest manifest)
     {
         if (manifest.Icon is not { } icon)
         {
             return null;
         }
 
-        var file = Path.Combine(store.Repository(app).WorkTree, manifest.Root, AppIcon.Relative(icon));
+        var file = Path.Combine(files.Repository.WorkTree, manifest.Root, AppIcon.Relative(icon));
         return File.Exists(file) && new FileInfo(file).LinkTarget is null && new FileInfo(file).Length <= AppIcon.MaxBytes
             ? File.ReadAllBytes(file)
             : null;

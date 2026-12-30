@@ -6,12 +6,17 @@ namespace McpServerApps.Vfs;
 
 public sealed partial class AppsFileSystem
 {
-    private IReadOnlyList<ListedPath> Listing(BuiltApp app)
+    private async Task<IReadOnlyList<(BuiltApp App, ListedPath Path)>> ListingAsync(IReadOnlyList<BuiltApp> apps, CancellationToken ct) =>
+    [
+        .. (await Task.WhenAll(apps.Select(async app => (App: app, Files: await copies.SeenByAsync(app, _workspace!, ct)))))
+            .SelectMany(seen => Listing(seen.App, seen.Files).Select(path => (seen.App, path)))
+    ];
+
+    private IReadOnlyList<ListedPath> Listing(BuiltApp app, WorkingFiles files)
     {
-        var tree = store.Repository(app).WorkTree;
+        var tree = files.Repository.WorkTree;
         var errors = store.ErrorsFile(app);
-        var checksDirectory = store.ChecksDirectory(app);
-        var latest = Path.Combine(checksDirectory, AppChecks.LatestDirectory);
+        var latest = files.LatestCheck;
         var latestPath = $"{app.Slug}/{ChecksOutput}/{AppChecks.LatestDirectory}";
         return
         [
@@ -21,7 +26,7 @@ public sealed partial class AppsFileSystem
             .. File.Exists(errors) ? [new ListedPath($"{app.Slug}/{ErrorsOutput}", errors, IsDirectory: false)] : Array.Empty<ListedPath>(),
             .. Directory.Exists(latest)
                 ? [
-                    new ListedPath($"{app.Slug}/{ChecksOutput}", checksDirectory, IsDirectory: true),
+                    new ListedPath($"{app.Slug}/{ChecksOutput}", files.ChecksDirectory, IsDirectory: true),
                     new ListedPath(latestPath, latest, IsDirectory: true),
                     .. Entries(latestPath, latest)
                 ]
@@ -77,13 +82,20 @@ public sealed partial class AppsFileSystem
             (null, _) => new AppNode.Missing(segments[0], relative),
             (_, [_]) => new AppNode.AppDirectory(app),
             (_, [_, var action]) when AppActions.Actions.Contains(action) => new AppNode.Action(app, action),
-            // The server's, beside the tree: a write there is refused as a reserved name's.
-            (_, [_, ChecksOutput, ..]) => new AppNode.Entry(app, relative,
-                Path.Combine([store.ChecksDirectory(app), .. segments[2..]]), store.ChecksDirectory(app)),
-            (_, [_, ErrorsOutput]) => new AppNode.Entry(app, relative, store.ErrorsFile(app), Path.GetDirectoryName(store.ErrorsFile(app))!),
-            _ => new AppNode.Entry(app, relative, Path.Combine(store.Repository(app).WorkTree, relative), store.Repository(app).WorkTree)
+            _ => EntryIn(await copies.SeenByAsync(app, _workspace!, ct), app, relative)
         };
     }
+
+    private AppNode.Entry EntryIn(WorkingFiles files, AppNode.Entry met) => EntryIn(files, met.App, met.Relative);
+
+    // Where a path of the app's is kept, seen through one set of its working files. The checks' output and the errors are
+    // the server's, beside the tree: a write there is refused as a reserved name's.
+    private AppNode.Entry EntryIn(WorkingFiles files, BuiltApp app, string relative) => relative.Split('/', 2) switch
+    {
+        [ChecksOutput, .. var inside] => new AppNode.Entry(app, relative, Path.Combine([files.ChecksDirectory, .. inside]), files.ChecksDirectory),
+        [ErrorsOutput] => new AppNode.Entry(app, relative, store.ErrorsFile(app), Path.GetDirectoryName(store.ErrorsFile(app))!),
+        _ => new AppNode.Entry(app, relative, Path.Combine(files.Repository.WorkTree, relative), files.Repository.WorkTree)
+    };
 
     private abstract record AppNode
     {

@@ -20,7 +20,7 @@ public sealed partial class AppsFileSystem
         }
 
         var apps = await store.ListAsync(author.TenantId, author, ct);
-        var candidates = apps.SelectMany(app => Listing(app).Select(c => (c.Path, c.IsDirectory))).ToList();
+        var candidates = (await ListingAsync(apps, ct)).Select(listed => (listed.Path.Path, listed.Path.IsDirectory)).ToList();
         var actions = apps.SelectMany(app => AppActions.Actions.Select(action => $"/{app.Slug}/{action}")).ToHashSet(StringComparer.Ordinal);
         return Glob(
             pattern,
@@ -97,8 +97,8 @@ public sealed partial class AppsFileSystem
         }
 
         var scope = (path ?? directoryPath ?? "").Trim('/');
-        var files = (await store.ListAsync(author.TenantId, author, ct))
-            .SelectMany(app => Listing(app).Where(c => !c.IsDirectory).Select(c => (App: app, c.Path, c.Full)))
+        var files = (await ListingAsync(await store.ListAsync(author.TenantId, author, ct), ct))
+            .Where(listed => !listed.Path.IsDirectory).Select(listed => (listed.App, listed.Path.Path, listed.Path.Full))
             .Where(f => scope.Length == 0 || f.Path == scope || f.Path.StartsWith(scope + "/", StringComparison.Ordinal))
             .Where(f => !AppActions.Actions.Contains(Path.GetFileName(f.Path)) || f.Path.Count(c => c == '/') > 1)
             .Where(f => admits(Path.GetFileName(f.Path)) && TextFile.HoldsText(f.Full))

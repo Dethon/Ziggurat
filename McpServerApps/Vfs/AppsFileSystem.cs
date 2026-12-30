@@ -12,7 +12,8 @@ namespace McpServerApps.Vfs;
 
 // The calling person's built apps as a mount: /apps/<slug>/ is one app's working tree; removing it deletes the
 // app. Action files (AppActions) run on the mount itself, no sandbox; `.checks/` and `errors` are the server's,
-// read-only. A call naming nobody is refused rather than shown an empty list.
+// read-only. Whose working tree is the calling conversation's workspace's to say (WorkingCopies). A call naming nobody
+// is refused rather than shown an empty list.
 //   AppsFileSystem.cs           the caller's view, the descriptions, exec
 //   AppsFileSystem.Reads.cs     glob, info, read, search, blob reads
 //   AppsFileSystem.Writes.cs    create (and creating an app), edit, delete, blob writes
@@ -21,7 +22,7 @@ namespace McpServerApps.Vfs;
 //   AppsFileSystem.Nodes.cs     what a path is, and every path an app lists
 // CallHouseholdConformanceTests reads this file for the one place the call's token is taken.
 public sealed partial class AppsFileSystem(
-    BuiltAppStore store, StorageLimits limits, AppChecks checks, AskModels models, AppErrorLog errors, ArrivingFiles arriving, string appsDomain,
+    BuiltAppStore store, WorkingCopies copies, StorageLimits limits, AppChecks checks, AskModels models, AppErrorLog errors, ArrivingFiles arriving, string appsDomain,
     int maxScriptBytes)
     : FileSystemBackendBase
 {
@@ -31,7 +32,7 @@ public sealed partial class AppsFileSystem(
 
     public const string ErrorsOutput = "errors";
 
-    // The longest slug whose preview label (`<slug>-<id>-preview`) is still one DNS label.
+    // The longest slug whose preview label (AppOrigin, a conversation's own) is still one DNS label.
     public const int SlugLength = 40;
 
     // Never the agent's to write, so a later release can serve them without colliding with a file. A copy
@@ -39,16 +40,18 @@ public sealed partial class AppsFileSystem(
     public static readonly IReadOnlyList<string> Reserved = [.. AppActions.Actions, ErrorsOutput, ChecksOutput];
 
     private Account? _author;
+    private ConversationRef? _workspace;
     private string? _agentId;
     private ICallHousehold? _household;
     private string? _callToken;
 
-    private readonly AppActions _actions = new(store, checks, models, errors, appsDomain, maxScriptBytes);
+    private readonly AppActions _actions = new(store, copies, checks, models, errors, appsDomain, maxScriptBytes);
 
     public override FileSystemBackendBase For(FileSystemCaller caller)
     {
         var view = (AppsFileSystem)MemberwiseClone();
         view._author = Principal.Of(caller.Conversation)?.Account;
+        view._workspace = caller.Conversation?.Workspace;
         view._agentId = caller.Conversation?.AgentId;
         view._household = caller.Household;
         view._callToken = caller.CallToken;
@@ -109,6 +112,6 @@ public sealed partial class AppsFileSystem(
         return line.Problem is { } unread
             ? AppActions.Unread(path, unread)
             : await _actions.RunAsync(app, path, WithoutDotSlash(line.Words.FirstOrDefault("")), [.. line.Words.Skip(1)],
-                new AppActions.Caller(_agentId, _household, _callToken), ct);
+                new AppActions.Caller(_workspace!, _agentId, _household, _callToken), ct);
     }
 }
