@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
 using Domain.Tools.FileSystem.Bridge;
 using Infrastructure.Agents;
@@ -114,6 +115,9 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
 
     private readonly string _build = $"build-{Guid.NewGuid():N}";
 
+    // The conversation whose turns run the commands, its workspace new to every test.
+    private readonly ConversationContext _turn = AppsServer.TurnOf(AppsServer.Her) with { ConversationId = $"build-{Guid.NewGuid():N}" };
+
     // Where the command finds the build: the home, which is the mount's workspace and not its root.
     private string InTheContainer => $"{SandboxE2EFixture.ContainerWorkspace}/{_build}";
     private AppsServer? _apps;
@@ -145,8 +149,8 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
             await _apps.DisposeAsync();
         }
 
-        // The build, what npm keeps in the home beside it, and app-build's copies and records.
-        foreach (var left in new[] { _build, ".npm", ".npm-global", "apps" }.Select(name => Path.Combine(fixture.WorkspaceOnHost, name))
+        // The build, and what npm keeps in the home beside it.
+        foreach (var left in new[] { _build, ".npm", ".npm-global" }.Select(name => Path.Combine(fixture.WorkspaceOnHost, name))
                      .Where(Directory.Exists))
         {
             Directory.Delete(left, recursive: true);
@@ -212,7 +216,7 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
     }
 
     // The build as the skill teaches it, run as taught: the app's project is in /apps, where it is edited;
-    // app-build remakes its copy in the shared home from it, installs and builds there as the command's
+    // app-build remakes its conversation's copy, in the workspace, from it, installs and builds there as the command's
     // user (with what the image ships and nothing from the registry) and brings back the build, and the
     // lockfile as a file the command changed. What the .gitignore names stays in the copy. The app's
     // root also lists the server's own actions, which cannot be read: a copy that does not leave them
@@ -229,10 +233,10 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
 
         ExitCode(result).ShouldBe(0, result.ToString());
         result.GetProperty("stderr").GetString()!.ShouldNotContain("rsync", Case.Sensitive, result.ToString());
-        Stdout(result).ShouldEndWith($"app-build: built /apps/{Slug}/dist from the app's source, in {SandboxE2EFixture.ContainerWorkspace}/apps/{Slug}\n");
-        InTheCopy().ShouldBe([.. _source.Keys, "app.json", "src/generated.js"], ignoreOrder: true);
-        _source.Where(f => File.ReadAllText(Path.Combine(Copy, f.Key)) != f.Value).Select(f => f.Key)
-            .ShouldBeEmpty("every file of the copy is the app's");
+        Stdout(result).ShouldEndWith($"app-build: built /apps/{Slug}/dist from the app's source, in /workspace/apps/{Slug}\n");
+        var copy = await CopyAsync(cts.Token);
+        copy.Keys.ShouldBe([.. _source.Keys, "app.json", "src/generated.js"], ignoreOrder: true);
+        _source.Where(f => copy[f.Key] != f.Value).Select(f => f.Key).ShouldBeEmpty("every file of the copy is the app's");
         Changes(call).ShouldBe(
             Built(Main).Append("package-lock.json").Select(path => ($"/apps/{Slug}/{path}", "create", "applied")),
             ignoreOrder: true, customMessage: Described(call));
@@ -255,21 +259,17 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
         edited.Length.ShouldBe(Main.Length);
         await _apps!.CreateAsync(AppsServer.Her, $"/{Slug}/src/main.js", edited, overwrite: true);
         await ExecAsync($"rm /apps/{Slug}/src/lib/util.js", await MintAsync(cts.Token), cts.Token);
-        var kept = new[] { Path.Combine(Copy, "node_modules", ".cache", "kept"), Path.Combine(Copy, "coverage", "kept") };
-        foreach (var file in kept)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.WriteAllText(file, "the copy's own");
-        }
+        await InTheCopyAsync("mkdir -p node_modules/.cache coverage && touch node_modules/.cache/kept coverage/kept", cts.Token);
 
         var (result, call) = await BuildAsync(cts.Token);
 
         ExitCode(result).ShouldBe(0, result.ToString());
-        File.ReadAllText(Path.Combine(Copy, "src", "main.js")).ShouldBe(edited);
-        InTheCopy().ShouldBe(
+        var copy = await CopyAsync(cts.Token);
+        copy["src/main.js"].ShouldBe(edited);
+        copy.Keys.ShouldBe(
             [.. _source.Keys.Where(path => path != "src/lib/util.js"), "app.json", "src/generated.js", "coverage/kept"],
             ignoreOrder: true);
-        kept.ShouldAllBe(file => File.Exists(file));
+        await InTheCopyAsync("test -f node_modules/.cache/kept", cts.Token);
         Changes(call).ShouldBe(
             [
                 ($"/apps/{Slug}/dist/assets/{Bundle(Main)}", "delete", "applied"),
@@ -304,7 +304,7 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
         ExitCode(passed).ShouldBe(0, passed.ToString());
         Changes(call).ShouldBe([($"/apps/{Slug}/snapshots/main.snap", "create", "applied")], customMessage: Described(call));
         File.ReadAllText(Path.Combine(WorkTree(), "snapshots", "main.snap")).ShouldBe(Main);
-        File.Exists(Path.Combine(Copy, "coverage", "report.txt")).ShouldBeTrue("the report is the copy's own");
+        (await CopyAsync(cts.Token)).Keys.ShouldContain("coverage/report.txt", "the report is the copy's own");
     }
 
     // A command that removes a file of the app's in the copy removes it from the app.
@@ -340,7 +340,7 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
         Changes(call).ShouldBe([($"/apps/{Slug}/errors", "create", "refused")], customMessage: Described(call));
         ExitCode(next).ShouldBe(3, next.ToString());
         next.GetProperty("stderr").GetString()!.ShouldContain("  errors\n");
-        File.ReadAllText(Path.Combine(Copy, "errors")).ShouldBe("mine\n");
+        (await CopyAsync(cts.Token))["errors"].ShouldBe("mine\n");
     }
 
     // A fix made by hand where the test ran: in the copy, which the next run would remake from the app,
@@ -355,8 +355,7 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
         await WriteTheProjectAsync();
         await BuildAsync(cts.Token);
         const string fix = "document.title = 'arreglado';\n";
-        File.WriteAllText(Path.Combine(Copy, "src", "main.js"), fix);
-        File.WriteAllText(Path.Combine(Copy, "src", "added.js"), "export const added = 1;\n");
+        await InTheCopyAsync("echo \"document.title = 'arreglado';\" > src/main.js && echo 'export const added = 1;' > src/added.js", cts.Token);
 
         var (stopped, untouched) = await BuildAsync(cts.Token);
 
@@ -365,8 +364,9 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
         said.ShouldContain("  src/main.js\n");
         said.ShouldContain("  src/added.js\n");
         untouched.Changes.ShouldBeEmpty(Described(untouched));
-        File.ReadAllText(Path.Combine(Copy, "src", "main.js")).ShouldBe(fix);
-        File.Exists(Path.Combine(Copy, "src", "added.js")).ShouldBeTrue();
+        var copy = await CopyAsync(cts.Token);
+        copy["src/main.js"].ShouldBe(fix);
+        copy.Keys.ShouldContain("src/added.js");
         File.ReadAllText(Path.Combine(WorkTree(), "src", "main.js")).ShouldBe(Main);
 
         var carry = said.Split('\n').Single(line => line.StartsWith("  cd ", StringComparison.Ordinal)).Trim();
@@ -380,6 +380,39 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
         ExitCode(result).ShouldBe(0, result.ToString());
         File.ReadAllText(Path.Combine(WorkTree(), "src", "main.js")).ShouldBe(fix);
         File.ReadAllText(Path.Combine(WorkTree(), "dist", "assets", Bundle(fix))).ShouldBe(fix);
+    }
+
+    // Two conversations at one published app, each building what it changed: at once, and neither's source nor build in the
+    // other's. Once one has published, the other's update takes its source in and leaves the build to be made again.
+    [SkippableFact]
+    public async Task TwoConversationsBuildingOneApp_EachBuildTheirOwn_AndTheSecondBuildsBoth()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+        await WriteTheProjectAsync();
+        await BuildAsync(cts.Token);
+        await _apps!.ExecAsync(AppsServer.Her, $"/{Slug}", "./publish");
+        var one = _apps.Conversation(AppsServer.Her, $"one-{Guid.NewGuid():N}");
+        var other = _apps.Conversation(AppsServer.Her, $"other-{Guid.NewGuid():N}");
+        const string ones = "document.title = 'one';\n";
+        await one.WriteAsync($"/{Slug}/src/main.js", ones);
+        await other.WriteAsync($"/{Slug}/public/other.txt", "other");
+
+        var built = await Task.WhenAll(BuildAsync(cts.Token, one.Turn), BuildAsync(cts.Token, other.Turn));
+        var (onesCopy, othersCopy) = (await CopyAsync(cts.Token, one.Turn), await CopyAsync(cts.Token, other.Turn));
+        await one.RunAsync(Slug, "./publish");
+        var updated = await other.RunAsync(Slug, "./update");
+        var (again, call) = await BuildAsync(cts.Token, other.Turn);
+        await other.RunAsync(Slug, "./publish");
+
+        built.ShouldAllBe(build => ExitCode(build.Result) == 0);
+        (onesCopy["src/main.js"], onesCopy.ContainsKey("public/other.txt")).ShouldBe((ones, false));
+        (othersCopy["src/main.js"], othersCopy.ContainsKey("public/other.txt")).ShouldBe((Main, true));
+        updated.ShouldContain("dist/ is built");
+        ExitCode(again).ShouldBe(0, again.ToString());
+        call.Changes.ShouldAllBe(change => change.Path.StartsWith($"/apps/{Slug}/dist/"), Described(call));
+        (await one.ReadAsync($"/{Slug}/dist/assets/{Bundle(ones)}")).ShouldBe(ones);
+        (await one.ReadAsync($"/{Slug}/dist/other.txt")).ShouldBe("other");
     }
 
     // A build that fails brings no build back: only the lockfile its install wrote before it failed, as
@@ -419,7 +452,7 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
         Changes(call).ShouldBe(
             Built(Main).Select(path => ($"/apps/{Slug}/{path}", "create", "applied")),
             ignoreOrder: true, customMessage: Described(call));
-        File.Exists(Path.Combine(Copy, "package-lock.json")).ShouldBeFalse("npm did not run");
+        await InTheCopyAsync("test ! -e package-lock.json", cts.Token);
     }
 
     // An app served from its own directory has no build to bring back: the build says what to name and
@@ -433,12 +466,12 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
         await _apps!.CreateAsync(AppsServer.Her, "/plain/app.json", manifest);
 
         var built = await ExecAsync(TaughtBuild.BuildOf("plain"), await MintAsync(cts.Token), cts.Token);
-        var copied = Directory.Exists(Path.Combine(fixture.WorkspaceOnHost, "apps", "plain"));
+        var copied = Stdout(await ExecAsync("test -e ~/apps/plain && echo copied || echo none", null, cts.Token));
         var ran = await ExecAsync(TaughtBuild.RunIn("plain", "cat app.json"), await MintAsync(cts.Token), cts.Token);
 
         ExitCode(built).ShouldBe(2, built.ToString());
         built.GetProperty("stderr").GetString()!.ShouldContain("\"root\": \"dist\"");
-        copied.ShouldBeFalse("a refused build copies nothing");
+        copied.ShouldBe("none\n", "a refused build copies nothing");
         ExitCode(ran).ShouldBe(0, ran.ToString());
         Stdout(ran).ShouldBe(manifest);
     }
@@ -490,9 +523,6 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
         Stdout(result).ShouldBe("v24.22.3\n11.19.1\n0.36.0\n/usr/local/bin/pnpm\n/usr/local/bin/yarn\nchecked\n", result.ToString());
     }
 
-    // The copy app-build makes: under the home every conversation shares, at apps/<slug>.
-    private string Copy => Path.Combine(fixture.WorkspaceOnHost, "apps", Slug);
-
     private async Task WriteTheProjectAsync()
     {
         foreach (var (path, text) in _source)
@@ -501,10 +531,10 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
         }
     }
 
-    private async Task<(JsonElement Result, VfsCall Call)> BuildAsync(CancellationToken ct)
+    private async Task<(JsonElement Result, VfsCall Call)> BuildAsync(CancellationToken ct, ConversationContext? turn = null)
     {
-        var call = await MintAsync(ct);
-        return (await ExecAsync(TaughtBuild.BuildOf(Slug), call, ct), call);
+        var call = await MintAsync(ct, turn);
+        return (await ExecAsync(TaughtBuild.BuildOf(Slug), call, ct, turn), call);
     }
 
     private async Task<(JsonElement Result, VfsCall Call)> RunAsync(string command, CancellationToken ct)
@@ -515,14 +545,28 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
 
     private static int ExitCode(JsonElement result) => result.GetProperty("exitCode").GetInt32();
 
-    // The copy's files but for its repository, its dependencies, its build and the lockfile an install wrote.
-    private IReadOnlyList<string> InTheCopy() =>
-    [
-        .. Directory.EnumerateFiles(Copy, "*", SearchOption.AllDirectories)
-            .Select(f => Path.GetRelativePath(Copy, f).Replace('\\', '/'))
-            .Where(f => !new[] { ".git/", "node_modules/", "dist/" }.Any(own => f.StartsWith(own, StringComparison.Ordinal))
-                        && f != "package-lock.json")
-    ];
+    // The copy app-build makes, in its conversation's workspace, which only that conversation's commands enter: its files
+    // but for its repository, its dependencies, its build and the lockfile an install wrote.
+    private async Task<IReadOnlyDictionary<string, string>> CopyAsync(CancellationToken ct, ConversationContext? turn = null)
+    {
+        const string read =
+            """
+            node -e "
+              const fs = require('node:fs'), path = require('node:path'), held = {};
+              const walk = d => fs.readdirSync(d, { withFileTypes: true }).filter(e => !['.git', 'node_modules', 'dist', 'package-lock.json'].includes(e.name))
+                .forEach(e => e.isDirectory() ? walk(path.join(d, e.name)) : held[path.join(d, e.name)] = fs.readFileSync(path.join(d, e.name), 'utf8'));
+              walk('.');
+              console.log(JSON.stringify(held));"
+            """;
+        return JsonSerializer.Deserialize<Dictionary<string, string>>(await InTheCopyAsync(read, ct, turn))!;
+    }
+
+    private async Task<string> InTheCopyAsync(string command, CancellationToken ct, ConversationContext? turn = null)
+    {
+        var ran = await ExecAsync($"cd ~/apps/{Slug} && {command}", null, ct, turn);
+        ExitCode(ran).ShouldBe(0, ran.ToString());
+        return Stdout(ran);
+    }
 
     // What the build script leaves in dist/ for this source, by its path in the app.
     private static IReadOnlyList<string> Built(string main) =>
@@ -544,12 +588,11 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
 
     // The session's mounts as discovery builds them from the apps server, and a call acting for the
     // person whose turn ran the command: the apps server refuses a call for nobody.
-    private async Task<VfsCall> MintAsync(CancellationToken ct)
+    private async Task<VfsCall> MintAsync(CancellationToken ct, ConversationContext? turn = null)
     {
         var registry = new VirtualFileSystemRegistry();
         (await Discovery.MountAsync(registry, _appsClient!)).ShouldBeEmpty();
-        var call = fixture.Bridge.Mint(registry, BridgeFixtures.Everything, null,
-            AppsServer.TurnOf(AppsServer.Her));
+        var call = fixture.Bridge.Mint(registry, BridgeFixtures.Everything, null, turn ?? _turn);
         call.ServedNames.ShouldBe(["apps"]);
         return call;
     }
@@ -575,9 +618,10 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
     private static string Stdout(JsonElement result) =>
         result.TryGetProperty("stdout", out var stdout) ? stdout.GetString()! : result.ToString();
 
-    private async Task<JsonElement> ExecAsync(string command, VfsCall call, CancellationToken ct)
+    // call: what reaches the mounts, none for a command on the workspace alone.
+    private async Task<JsonElement> ExecAsync(string command, VfsCall? call, CancellationToken ct, ConversationContext? turn = null)
     {
-        await using var client = await fixture.ConnectAsync(ct);
+        await using var client = await fixture.ConnectAsync(ct, turn ?? _turn);
         var result = await client.CallToolAsync(new CallToolRequestParams
         {
             Name = "fs_exec",
@@ -586,7 +630,7 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
                 ["path"] = JsonSerializer.SerializeToElement(""),
                 ["command"] = JsonSerializer.SerializeToElement(command)
             },
-            Meta = new JsonObject { [VfsBridgeGrant.MetaKey] = new VfsBridgeGrant(call.Token).ToMeta() }
+            Meta = call is null ? null : new JsonObject { [VfsBridgeGrant.MetaKey] = new VfsBridgeGrant(call.Token).ToMeta() }
         }, cancellationToken: ct);
 
         return JsonDocument.Parse(string.Join("\n", result.Content.OfType<TextContentBlock>().Select(c => c.Text)))

@@ -1,4 +1,4 @@
-# apps — description 130 / 130 tokens, body 5898 / 5910 tokens, served by mcp-apps
+# apps — description 130 / 130 tokens, body 5935 / 5940 tokens, served by mcp-apps
 
 ================================================================================================
 
@@ -127,12 +127,12 @@ What the viewer picks (a level, hours) is `await apps.settings.get()`, as their 
 
 ### Tests and builds (a household with a sandbox)
 
-The app's source lives in `/apps/<slug>`: edit it there. `node_modules` is refused under `/apps`, so two sandbox commands work in a copy of the app in the shared home (`apps/<slug>`), remade from the app each time:
+The app's source lives in `/apps/<slug>`: edit it there. `node_modules` is refused under `/apps`, so two sandbox commands work in a copy of the app in this conversation's workspace (`~/apps/<slug>`), remade from the app each time:
 
 - `app-run <slug> <command>` runs the command there (`npm test`, `npm install <package>`) and copies what it changed back into the app.
 - `app-build <slug>` does so with `npm install && npm run build` (or the command after the slug) and brings back the build (`"root": "dist"` in app.json).
 
-The dependencies, the build and what the app's `.gitignore` names stay in the copy. Neither runs while a file you changed in the copy yourself is not what the app holds, which remaking would lose: it names each, to copy into the app or remove. Never bring a build back by hand: it would publish without its source. Keep what the app cannot hold (raw media) in the home outside the copy. Read `vfsChanges`. Publishing commits everything in the app, whatever a `.gitignore` says. Without a sandbox, write static files.
+The dependencies, the build and what the app's `.gitignore` names stay in the copy. Neither runs while a file you changed in the copy yourself is not what the app holds, which remaking would lose: it names each, to copy into the app or remove. Never bring a build back by hand: it would publish without its source. Keep what the app cannot hold (raw media) in the shared home, where the next conversation finds it. Read `vfsChanges`. Publishing commits everything in the app, whatever a `.gitignore` says. Without a sandbox, write static files.
 
 ### Checking
 
@@ -168,7 +168,7 @@ A check's asks are real and counted, answering within the check's 5 minutes; its
 - `./publish` commits the working tree and serves it, answering the link. It refuses an invalid manifest, a missing root, an instructions file missing, empty or over its bound, and unpinned outside code, naming each.
 - An app the household shares as an **app space** is granted only the reads, origins, ask servers and write patterns (as written) an owner approved; the preview is not held to that. When the publish answer names what waits on an owner, tell the person: an owner approves it on the spaces page.
 - `./history [--limit N]` lists commits newest first, the served one marked; `./rollback <rev>` (a hash or `HEAD~1`) serves an earlier one, history kept, and leaves unpublished work as it is.
-- What you change in a published app is this conversation's alone until you publish; others see the served version and change files of their own. Once another has published, `./publish` refuses: `./update` brings its work into your files and names each conflict for you to settle; check again, then publish.
+- What you change in a published app is this conversation's alone until you publish; others see the served version and change files of their own. Once another has published, `./publish` refuses: `./update` brings its work into your files and names each conflict for you to settle; check again, then publish. `./history` also names conversations with unpublished work, and `./restore <name>` brings theirs here.
 - `./restore [rev]` puts the working files back to the served commit, or to `<rev>`: what "go back to the published version" asks after edits. What they held is kept as a commit it names. `./diff [rev]` lists the files that differ: say that they match only once it does.
 - Rename by moving `/apps/<slug>` to `/apps/<new-slug>`; old links keep working. Delete with `domain__filesystem__remove` on `/apps/<slug>`, refused while it is an app space: an owner removes the space first.
 - A limit (apps, bytes, checks) is refused naming it and its value: tell the person rather than retrying.

@@ -2,10 +2,11 @@
 # app-run <slug> <command...>     runs the command in the sandbox's copy of the app
 # app-build <slug> [command...]   the same with the app's build, and brings the build back
 #
-# An app's source is in /apps/<slug>, where it is edited and published from. The apps mount refuses
-# node_modules, so what needs the dependencies (a test, a build) runs in a copy in the home every
-# conversation shares. The copy is remade from the app first; right after that nothing else differs,
-# so what the command then changes is the app's source too and is copied back.
+# An app's source is in /apps/<slug>, where it is edited and published from, each conversation its own
+# files of it. The apps mount refuses node_modules, so what needs the dependencies (a test, a build)
+# runs in a copy in the conversation's workspace, as its files are its own. The copy is remade from the
+# app first; right after that nothing else differs, so what the command then changes is the app's source
+# too and is copied back.
 #
 # Remaking deletes what the app lacks and overwrites what differs, so a file changed in the copy by
 # hand would be lost, and a build brought back by hand would be published from source the app does
@@ -33,7 +34,7 @@ if [ $# -eq 0 ]; then
 fi
 
 app=/apps/$slug
-copy=${SHARED_HOME:?$name: SHARED_HOME is not set}/apps/$slug
+copy=${HOME:?$name: HOME is not set}/apps/$slug
 
 [ -f "$app/app.json" ] || { echo "$name: there is no app at $app" >&2; exit 2; }
 root=$(jq -r '.root // "."' "$app/app.json")
