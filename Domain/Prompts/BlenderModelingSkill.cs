@@ -28,6 +28,9 @@ public static class BlenderModelingSkill
     public static readonly PromptClaim ReviewedByFreshEyes =
         _document.Claim("blender-modeling.reviewed-by-fresh-eyes");
 
+    public static readonly PromptClaim AWorseCorrectionIsUndone =
+        _document.Claim("blender-modeling.a-worse-correction-is-undone");
+
     public static readonly PromptClaim OpensAsItRenders =
         _document.Claim("blender-modeling.opens-as-it-renders");
 }

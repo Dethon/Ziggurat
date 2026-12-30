@@ -1,4 +1,4 @@
-# blender-modeling — description 123 / 125 tokens, body 2049 / 2050 tokens, served by mcp-sandbox
+# blender-modeling — description 123 / 125 tokens, body 2299 / 2350 tokens, served by mcp-sandbox
 
 ================================================================================================
 
@@ -38,13 +38,17 @@ Each stage is fitted to the one before it, so a mistake left in an early stage i
 
 Read the sheet and write down every fault before you correct one. Look hardest where forms meet: neck, shoulder and armpit, hip and thigh, the back of the knee, wrist, heel, the corners of the mouth. The angles of the references are the ones you have already fitted; the faults people find are at the sides and the back. Judge shape in clay, because a highlight changes how wide a part looks.
 
-`modelkit compare` puts the picture, the model's outline drawn on it and the model side by side through the fitted camera, with an earlier version if you name one. A close outline proves that view and no other.
+`modelkit compare` puts the picture, the model's outline drawn on it and the model side by side through the fitted camera, with an earlier version if you name one. It says how much of the two outlines is shared (cut the subject out of a busy background yourself and give it as `--mask`) and, with `--marks`, how far off each landmark is. For that a landmark's `at` names a point of the model, such as `Body/chin` for a vertex group: coordinates do not move when the model does. A close outline proves that view and no other.
 
 ### The review
 
 You see what you meant to make. Before a stage is done, and before each delivery, have a worker look, unless the thing is a simple prop. It changes nothing. Give it the paths of the reference pictures and of the sheets, what the thing is and its style, and what stage this is; leave out what you changed, what you think of it and what you already know is wrong. Ask for every fault, the worst first, each with its view, its place, and how it differs from the reference or from real anatomy. Start a new worker each time: one that has seen the last version looks for what it named.
 
 Find each fault in the sheet yourself, then correct it or write in `notes.md` why it stays. When two reviews in a row find only trifles, the stage is done.
+
+### Better or worse than before
+
+Save each correction as a version of its own and hold it against the one before: `modelkit compare` with `--before`, through every fitted camera, once the model stands as in the pictures; and the two clay sheets. If it is worse, in the place you corrected or in another, go back to the version before and correct it another way: a patch over a wrong correction leaves two faults. The numbers warn, they do not decide. They know nothing of a face, a chest or a side no picture shows, and a model fitted to them alone is right in the pictures and wrong all round. Where only a number is worse and the sheet is better, keep it, and say why in `notes.md`.
 
 ### Checks by number
 
