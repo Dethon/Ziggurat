@@ -4,12 +4,13 @@ using Domain.DTOs.WebChat;
 using Domain.Extensions;
 using Domain.Memory;
 using Domain.Prompts;
+using Domain.Skills;
 using Microsoft.Extensions.AI;
 
 namespace Domain.Conversations;
 
-// A conversation as a model reads it once it has been summarised: the person's own latest messages
-// it covers, word for word, the summary, the message the person's turn began with if the summary
+// A conversation as a model reads it once it has been summarised: the skills loaded in what it covers and the
+// person's own latest messages there, word for word, the summary, the message the person's turn began with if the summary
 // covers it, and everything after the round the summary ended on. A view of the copy that goes to
 // the wire: the stored conversation is whole, and a reader is shown all of it.
 //
@@ -86,11 +87,27 @@ public static class CompactedConversation
         return
         [
             .. covered.Where(m => m.Role == ChatRole.System),
+            .. SkillsLoaded(covered),
             .. words,
             summary,
             .. turn >= 0 ? [covered[turn]] : Array.Empty<ChatMessage>(),
             .. messages.Skip(end + 1)
         ];
+    }
+
+    // Whoever asks whether a skill is loaded asks the stored conversation (SkillLoadTool.LoadedIn), and the model is told a
+    // loaded one stays: so its text stays, never cut, as the summary is not. First, where it reads the same from one summary
+    // to the next for as long as no other skill is loaded.
+    private static IEnumerable<ChatMessage> SkillsLoaded(IReadOnlyList<ChatMessage> covered)
+    {
+        if (SkillLoadTool.TextsIn(covered) is not { Count: > 0 } texts)
+        {
+            return [];
+        }
+
+        var skills = new ChatMessage(ChatRole.User, CompactionPrompt.SkillsKept(texts));
+        skills.MarkSummary();
+        return [skills];
     }
 
     // The summary a rewritten conversation keeps. One that covers what the rewrite changed stands for nothing from

@@ -14,12 +14,17 @@
 # them the same way): the part that says so is picked where any were kept, and the plain one where
 # none were. A message too long for what is left of their budget is cut in the middle, at "cut".
 #
+# Ahead of both stand the texts of the skills the covered part had loaded ('skills'), as they were: the
+# base prompt says a loaded skill's text stays in the conversation and is never loaded again, and the
+# host never offers one the conversation holds, so a summary that took the text away left the model
+# without it for good. A message of its own, so that it reads the same after the next summary.
+#
 # Unmeasured wording: the suite proves when it is asked and how the answer is read back.
 name: compaction
 purpose: A conversation too long to keep sending whole is summarised by its own model, which then reads the summary in place of what it covers.
 priority: ChannelOverride
 budget: 400
-placeholders: summary
+placeholders: summary, skills
 ---
 
 [By the host: this conversation has grown too long to keep sending whole. Your next reply is not read by the person and does not end their turn: it takes the place of everything above as your own record of it, and you carry on from it afterwards. Call no tool. Write the handoff you would want if you had to resume this work knowing nothing else:
@@ -41,6 +46,11 @@ Be specific and complete rather than short. Leave out pleasantries and whatever 
 [By the host: the conversation up to this point was too long to send whole. The person's messages just above are the latest they wrote in it, word for word: any older are left out, and the oldest kept may be cut short. What follows is the summary you wrote of all of it, your work so far included. Carry on from it: do not redo what it says is done, and read a file again rather than trust a detail you are unsure of.]
 
 {{summary}}
+
+<!-- part: skills -->
+[By the host: the skills loaded in the part of this conversation you read below as a summary, each word for word. They are still loaded: do not load them again.]
+
+{{skills}}
 
 <!-- part: cut -->
 [… the host cut the middle of this message …]

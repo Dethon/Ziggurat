@@ -9,12 +9,14 @@ using Domain.DTOs.Metrics;
 using Domain.DTOs.WebChat;
 using Domain.Extensions;
 using Domain.Prompts;
+using Domain.Skills;
 using Infrastructure.Agents.ChatClients;
 using Infrastructure.Agents.Mcp;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Moq;
 using Shouldly;
+using Tests.Unit.Domain.Skills;
 
 namespace Tests.Unit.Infrastructure.Agents.ChatClients;
 
@@ -347,6 +349,28 @@ public class OpenRouterChatClientCompactionTests
 
         Texts(summarised.Bodies.ShouldHaveSingleItem()).ShouldBe(
             ["hello", CompactionPrompt.SummarisedAfterWords(_summary), "make the animation as good as you can", "Done.", "thanks"]);
+    }
+
+    // Both ways a skill is loaded, by the host's note and by the model's call, end in one message ahead of the summary, and
+    // the next summary leaves that as it was: the provider has it cached.
+    [Fact]
+    public async Task ASkillLoadedBeforeASummary_IsStillRead_AndReadsTheSameAfterTheNext()
+    {
+        var wire = new Wire(Said(_summary), Said("ok"), Said(_summary + " And thicker."), Said("ok"));
+        var client = Client(wire);
+        List<ChatMessage> messages = [.. AWorkedTurn(persistently: false)];
+        messages.InsertRange(messages.FindIndex(m => m.Role == ChatRole.User) + 1, SkillLoadTool.AsLoaded([TestSkills.Home], "preload-1a2b3c4d"));
+        await client.GetStreamingResponseAsync(messages, AtAFixedEffort()).ToListAsync();
+
+        messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("c2", "look")]));
+        messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c2", new string('y', 8_000))]));
+        await client.GetStreamingResponseAsync(messages, AtAFixedEffort()).ToListAsync();
+
+        wire.Bodies.Count.ShouldBe(4);
+        var kept = CompactionPrompt.SkillsKept([SkillLoadTool.Wrapped(TestSkills.Home)]);
+        Texts(wire.Bodies[1])[0].ShouldBe(kept);
+        Texts(wire.Bodies[3])[0].ShouldBe(kept);
+        Texts(wire.Bodies[3]).Count(text => text.Contains("Call the house.")).ShouldBe(1);
     }
 
     // A turn summarised midway is the long one, and the next message is the one that must not pay for
