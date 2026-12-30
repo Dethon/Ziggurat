@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
@@ -484,11 +485,13 @@ internal static class OpenRouterHttpHelpers
 
         private void ProcessBytes(ReadOnlySpan<byte> bytes)
         {
+            // Rented, never on the stack: a read is as large as what was sent, and an overflow ends the process
+            // where the catch below cannot see it.
+            var chars = ArrayPool<char>.Shared.Rent(Encoding.UTF8.GetMaxCharCount(bytes.Length));
             try
             {
-                Span<char> chars = stackalloc char[Encoding.UTF8.GetMaxCharCount(bytes.Length)];
                 _decoder.Convert(bytes, chars, flush: false, out _, out var charsUsed, out _);
-                _buffer.Append(chars[..charsUsed]);
+                _buffer.Append(chars, 0, charsUsed);
 
                 var text = _buffer.ToString();
                 if (!text.Contains('\n'))
@@ -533,6 +536,10 @@ internal static class OpenRouterHttpHelpers
             catch
             {
                 // best-effort
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(chars);
             }
         }
 

@@ -1,3 +1,5 @@
+using System.Net.ServerSentEvents;
+using System.Text;
 using Infrastructure.Agents.ChatClients;
 using Shouldly;
 
@@ -82,5 +84,22 @@ public class OpenRouterHttpHelpersCostTests
     {
         OpenRouterHttpHelpers.ExtractCostFromSseData(data).ShouldBeNull();
         OpenRouterHttpHelpers.ExtractCachedTokensFromSseData(data).ShouldBeNull();
+    }
+
+    // A plan's socket hands over an event whole, and a long thought comes back sealed in one of many megabytes. The
+    // reader's buffer grows with it, so one read is as large, and a read must never be copied to the thread's stack: on
+    // prod that ended the agent's process, and every reply it was writing (2026-12-29). A regression ends the test host.
+    [Fact]
+    public async Task AnEventOfManyMegabytes_IsReadPast_AndTheUsageAfterItIsStillTapped()
+    {
+        var tap = new OpenRouterUsageTap();
+        var sealedThought = "{\"type\":\"response.output_item.done\",\"thought\":\"" + new string('x', 24 * 1024 * 1024) + "\"}";
+        const string completed = """{"type":"response.completed","response":{"usage":{"cost":0.5}}}""";
+        using var answer = tap.On(new ByteArrayContent(Encoding.UTF8.GetBytes($"data: {sealedThought}\n\ndata: {completed}\n\n")));
+
+        var events = await SseParser.Create(await answer.ReadAsStreamAsync()).EnumerateAsync().Select(e => e.Data.Length).ToListAsync();
+
+        events.ShouldBe([sealedThought.Length, completed.Length]);
+        tap.TakeCost().ShouldBe(0.5m);
     }
 }
