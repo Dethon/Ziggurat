@@ -349,6 +349,14 @@ public sealed class AppsServer : IAsyncDisposable
         string host, string body, string? session, string? origin = null, CancellationToken ct = default) =>
         PostAsync(host, AppAsks.OriginPath, body, session, origin, ct: ct);
 
+    // Answering a call of a tool the page carries out itself, and giving up an ask while it has one.
+    public Task<HttpResponseMessage> AnswerCallAsync(
+        string host, string body, string? session, string? origin = null, CancellationToken ct = default) =>
+        PostAsync(host, AppAsks.ResultPath, body, session, origin, ct: ct);
+
+    public Task<HttpResponseMessage> StopAskAsync(string host, string body, string? session) =>
+        PostAsync(host, AppAsks.StopPath, body, session);
+
     // An ask with images, as the client library sends one: a form of the ask's JSON and a part per image,
     // each with the name and type the page gave it.
     public Task<HttpResponseMessage> AskWithImagesAsync(

@@ -119,7 +119,8 @@ public record AppSessionSettings
 // (AppAsks.MaxInstructionsBytes), which no deployment may raise.
 public record AppAskSettings
 {
-    // How long the page waits for the whole answer before the turn is stopped and the page told so.
+    // How long the page waits for the whole answer before the turn is stopped and the page told so; where it carries
+    // out tools of its own, for the answer or the next call, each time it waits.
     public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes(2);
 
     // The longest text one ask may carry, in characters.
@@ -136,6 +137,20 @@ public record AppAskSettings
     // an owner sets otherwise (AskCaps): what bounds a page asking in a loop, since each ask is a model's turn
     // paid from the household's credit.
     public int DailyCap { get; init; } = 200;
+
+    // How many tools of its own one ask may offer the model, and how much they may say of themselves together, in UTF-8
+    // bytes as the page wrote them: every request of the ask's turn sends them all.
+    public int MaxTools { get; init; } = 16;
+
+    public int MaxToolsBytes { get; init; } = 16 * 1024;
+
+    // How many times one ask's model may call them. Each call is one more request to the model on an ask counted once
+    // (DailyCap), so this is what bounds what an ask costs; one past it is refused to the model, which then answers.
+    public int MaxToolCalls { get; init; } = 50;
+
+    // How long the page may take over one call before its ask is stopped: long enough for a tool that asks the person
+    // something, and what ends the turn of a page that was closed meanwhile.
+    public TimeSpan ToolTimeout { get; init; } = TimeSpan.FromMinutes(5);
 
     // How many images one ask may carry: more angles of one plate stop adding anything, and each is a picture
     // the model is sent again on every turn of the conversation within the hydration distance.

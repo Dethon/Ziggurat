@@ -61,6 +61,7 @@ public static class ConfigModule
             .AddSingleton<AskConversations>()
             .AddSingleton<AskCaps>()
             .AddSingleton<AskCounts>()
+            .AddSingleton<RunningAsks>()
             .AddSingleton<AgentAsks>()
             .AddSingleton<IPageCallKind>(sp => sp.GetRequiredService<AgentAsks>())
             // The one way this server reaches an address an app chose.
@@ -153,6 +154,8 @@ public static class ConfigModule
             // buffered for an agent that may never come.
             .AddChannelServer(DeliveryPolicy.GateOnLive)
             .WithTools<Asks.RegisterAgentsTool>()
+            // The agent's calls of the tools an ask's own page carries out.
+            .WithTools<CallPageToolTool>()
             .AddFileSystemTools<AppsFileSystem>()
             .AddFileSystemResource<AppsFileSystem>()
             // A deleted conversation's working copies go at the agent's word.

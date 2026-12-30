@@ -23,6 +23,7 @@ namespace Tests.Integration.McpServerTests;
 //   AppsAsksTests.Failures.cs   a turn the agent refused, failed, ended empty or never ended
 //   AppsAsksTests.Checks.cs     a check's ask: its call token, mocked writes, cap and deadline
 //   AppsAsksTests.Caps.cs       the daily cap
+//   AppsAsksTests.Tools.cs      an ask's page tools: called, answered, bounded and given up
 //   AppsAsksTests.Images.cs     an ask's images: kept, fetched, refused and swept
 //   AppsAsksTests.Helpers.cs    servers, manifests and the agent's side of a turn
 public sealed partial class AppsAsksTests : IAsyncLifetime

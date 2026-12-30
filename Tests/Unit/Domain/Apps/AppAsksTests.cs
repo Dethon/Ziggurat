@@ -95,7 +95,7 @@ public class AppAsksTests
     [Fact]
     public void AnAsksText_IsRead()
     {
-        var request = AppAskRequest.Parse("""{"text":"How much is this?"}"""u8, maxText: 100, maxSchemaBytes: 100)
+        var request = AppAskRequest.Parse("""{"text":"How much is this?"}"""u8, Bounds(100, 100))
             .ShouldBeOfType<AppAskRequestParse.Valid>().Request;
 
         request.Text.ShouldBe("How much is this?");
@@ -108,12 +108,12 @@ public class AppAsksTests
     [InlineData("c1-topic")]
     [InlineData("")]
     public void AnAsksConversation_IsReadAsWritten(string conversation) =>
-        AppAskRequest.Parse(Encoding.UTF8.GetBytes($$"""{"text":"Hi","conversation":"{{conversation}}"}"""), maxText: 100, maxSchemaBytes: 100)
+        AppAskRequest.Parse(Encoding.UTF8.GetBytes($$"""{"text":"Hi","conversation":"{{conversation}}"}"""), Bounds(100, 100))
             .ShouldBeOfType<AppAskRequestParse.Valid>().Request.Conversation.ShouldBe(conversation);
 
     [Fact]
     public void AnAskWithoutAConversation_ContinuesNone() =>
-        AppAskRequest.Parse("""{"text":"Hi","conversation":null}"""u8, maxText: 100, maxSchemaBytes: 100)
+        AppAskRequest.Parse("""{"text":"Hi","conversation":null}"""u8, Bounds(100, 100))
             .ShouldBeOfType<AppAskRequestParse.Valid>().Request.Conversation.ShouldBeNull();
 
     // A conversation the app may not continue is one code whatever the reason, and asking it again cannot
@@ -135,7 +135,7 @@ public class AppAsksTests
     {
         var schema = AppAskRequest.Parse(
                 """{"text":"Hi","schema":{"name":"meal_estimate","schema":{"type":"object","properties":{"grams":{"type":"number","minimum":0}},"required":["grams"],"additionalProperties":false}}}"""u8,
-                maxText: 100, maxSchemaBytes: 1000)
+                Bounds(100, 1000))
             .ShouldBeOfType<AppAskRequestParse.Valid>().Request.Schema.ShouldNotBeNull();
 
         schema.Name.ShouldBe("meal_estimate");
@@ -149,7 +149,7 @@ public class AppAsksTests
         var schema = """{"type":"object"}""";
 
         AppAskRequest.Parse(Encoding.UTF8.GetBytes("""{"text":"Hi","schema":{"name":"n","schema":""" + schema + "}}"),
-                maxText: 10, maxSchemaBytes: Encoding.UTF8.GetByteCount(schema))
+                Bounds(10, Encoding.UTF8.GetByteCount(schema)))
             .ShouldBeOfType<AppAskRequestParse.Valid>();
     }
 
@@ -168,7 +168,7 @@ public class AppAsksTests
     [InlineData("""{"text":"hi","schema":{"name":"meal","schema":{"type":"object","description":"twenty-nine characters"}}}""", "over the 40 bytes")]
     public void AnAskOutsideItsShape_IsRefusedWhole(string body, string words)
     {
-        AppAskRequest.Parse(Encoding.UTF8.GetBytes(body), maxText: 10, maxSchemaBytes: 40)
+        AppAskRequest.Parse(Encoding.UTF8.GetBytes(body), Bounds(10, 40))
             .ShouldBeOfType<AppAskRequestParse.Refused>().Problem.ShouldContain(words);
     }
 
@@ -186,13 +186,76 @@ public class AppAsksTests
     [InlineData("""["hi"]""", "one JSON object")]
     public void AnAskSentWrong_IsToldInTheWiresOwnWords(string body, string words)
     {
-        var problem = AppAskRequest.Parse(Encoding.UTF8.GetBytes(body), maxText: 10, maxSchemaBytes: 40)
+        var problem = AppAskRequest.Parse(Encoding.UTF8.GetBytes(body), Bounds(10, 40))
             .ShouldBeOfType<AppAskRequestParse.Refused>().Problem;
 
         problem.ShouldContain(words);
         new[] { ".NET", "Domain.", "System.", "Path: $", "LineNumber", "BytePositionInLine", "literal" }
             .ShouldAllBe(internals => !problem.Contains(internals, StringComparison.Ordinal), problem);
     }
+
+    private static AppAskBounds Bounds(int text, int schemaBytes) =>
+        new(MaxText: text, MaxSchemaBytes: schemaBytes, MaxTools: 2, MaxToolsBytes: 200);
+
+    // As the model is to be sent them: a schema as the page wrote it, and one that takes nothing where it wrote none.
+    [Fact]
+    public void AnAsksTools_AreReadAsWritten()
+    {
+        const string parameters = """{"type":"object","properties":{"by":{"type":"string"}}}""";
+
+        var tools = AppAskRequest.Parse(Encoding.UTF8.GetBytes(
+                """{"text":"Hi","tools":[{"name":"find","description":"Finds.","parameters":""" + parameters
+                + """},{"name":"clear","description":"Clears."}]}"""), Bounds(10, 40))
+            .ShouldBeOfType<AppAskRequestParse.Valid>().Request.Tools;
+
+        tools.Select(tool => (tool.Name, tool.Description)).ShouldBe([("find", "Finds."), ("clear", "Clears.")]);
+        tools[0].Parameters.GetRawText().ShouldBe(parameters);
+        tools[1].Parameters.GetProperty("type").GetString().ShouldBe("object");
+    }
+
+    [Theory]
+    [InlineData("""{"find":{}}""", "must be a list")]
+    [InlineData("""["find"]""", "must be an object")]
+    [InlineData("""[{"name":"find","description":"Finds.","run":"x"}]""", "unknown field 'run'")]
+    [InlineData("""[{"name":"find it","description":"Finds."}]""", "letters, digits, _ and -")]
+    [InlineData("""[{"name":"x123456789x123456789x123456789x123456789x123456789x123456789","description":"Finds."}]""", "1 to 59")]
+    [InlineData("""[{"name":"find","description":" "}]""", "'find' has no description")]
+    [InlineData("""[{"name":"find","description":"Finds.","parameters":{"type":"string"}}]""", "no JSON schema of an object")]
+    [InlineData("""[{"name":"find","description":"Finds."},{"name":"find","description":"Again."}]""", "'find' twice")]
+    [InlineData("""[{"name":"a","description":"A."},{"name":"b","description":"B."},{"name":"c","description":"C."}]""", "at most 2 tools")]
+    [InlineData("""[{"name":"a","description":"A description that says a great deal more of what this one tool does than any model needs to be told of it before it calls it, and so takes more bytes than all of an ask's tools together may, whatever they are."}]""", "over the 200 bytes")]
+    public void ToolsOutsideTheirShape_RefuseTheAskWhole(string tools, string words) =>
+        AppAskRequest.Parse(Encoding.UTF8.GetBytes($$"""{"text":"Hi","tools":{{tools}}}"""), Bounds(10, 40))
+            .ShouldBeOfType<AppAskRequestParse.Refused>().Problem.ShouldContain(words);
+
+    // A string is the model's to read as it is, anything else its JSON; a failure is the envelope every tool fails by.
+    [Theory]
+    [InlineData("""{"turn":"t","call":"c","result":"Two eggs"}""", "Two eggs")]
+    [InlineData("""{"turn":"t","call":"c","result":{"eggs": 2}}""", """{"eggs": 2}""")]
+    [InlineData("""{"turn":"t","call":"c","result":null}""", "null")]
+    public void AToolsAnswer_IsTheTextItsModelReads(string body, string text) =>
+        AppAskToolAnswer.Parse(Encoding.UTF8.GetBytes(body)).ShouldBe(new AppAskToolAnswer("t", "c", text));
+
+    [Fact]
+    public void AToolThatFailed_IsTheToolsEnvelope()
+    {
+        var envelope = System.Text.Json.Nodes.JsonNode.Parse(
+            AppAskToolAnswer.Parse("""{"turn":"t","call":"c","error":"The fridge is shut."}"""u8)!.Text)!;
+
+        envelope["ok"]!.GetValue<bool>().ShouldBeFalse();
+        envelope["message"]!.GetValue<string>().ShouldBe("The fridge is shut.");
+    }
+
+    [Theory]
+    [InlineData("""{"turn":"t","call":"c"}""")]
+    [InlineData("""{"turn":"t","call":"c","result":1,"error":"both"}""")]
+    [InlineData("""{"turn":"t","call":"c","error":5}""")]
+    [InlineData("""{"call":"c","result":1}""")]
+    [InlineData("""{"turn":"t","call":"c","result":1,"more":2}""")]
+    [InlineData("""[1]""")]
+    [InlineData("""{"turn":""")]
+    public void AToolsAnswerOfAnotherShape_IsNone(string body) =>
+        AppAskToolAnswer.Parse(Encoding.UTF8.GetBytes(body)).ShouldBeNull();
 
     [Fact]
     public void Instructions_AreTheFilesText()

@@ -28,19 +28,29 @@ namespace McpServerApps.Asks;
 // the app's daily cap (AskCounts, AskCaps), and one past it is refused before anything is sent. The page
 // waits on the whole reply; its giving up, or the wait running out, cancels the turn.
 //
+// An ask naming tools of the page's own is answered with each call the model makes of one, which the page carries out
+// and answers (POST /_ask/result) for the next, until the turn ends (RunningAsks): one ask, counted once.
+//
 // The clock is the wait's alone: the inbox decides whether the agent is listening on the server's own, and
 // a test moving this one must not make an agent polling in real time look gone.
 public sealed class AgentAsks(
-    AgentTurns turns, AskConversations conversations, AskCaps caps, AskCounts counts, UploadStore uploads,
+    RunningAsks running, AskConversations conversations, AskCaps caps, AskCounts counts, UploadStore uploads,
     IHouseholdConfiguration households, TimeProvider clock, AppsSettings settings) : IPageCallKind
 {
     // What a form's part carries besides its bytes (its boundary and headers), generously.
     private const int PartOverhead = 1024;
 
-    // The longest body an ask of MaxTextLength characters and a schema of MaxSchemaBytes can arrive as: JSON
-    // writes a character as six bytes at most (\uXXXX), the schema is measured as written, and the object
+    // The longest body an ask of MaxTextLength characters, a schema of MaxSchemaBytes and tools of MaxToolsBytes can
+    // arrive as: JSON writes a character as six bytes at most (\uXXXX), those two are measured as written, and the object
     // around them, a conversation id among it, is small.
-    private int MaxBodyBytes => settings.Asks.MaxTextLength * 6 + settings.Asks.MaxSchemaBytes + 1024;
+    private int MaxBodyBytes =>
+        settings.Asks.MaxTextLength * 6 + settings.Asks.MaxSchemaBytes + settings.Asks.MaxToolsBytes + 1024;
+
+    // A tool's answer and what names it.
+    private const int MaxResultBodyBytes = AppAsks.MaxToolResultBytes + 1024;
+
+    private static readonly (OriginAnswer Viewer, OriginAnswer Access) _unchecked =
+        PageCall.Alike("nothing was asked", "Ask again in a moment.");
 
     // The longest form an ask with images can arrive as: that JSON, and each image at its bound.
     private long MaxFormBytes =>
@@ -57,9 +67,31 @@ public sealed class AgentAsks(
             MaxBytes = MaxBodyBytes,
             Malformed = InvalidAsk($"An ask's body is one JSON object of at most {MaxBodyBytes} bytes."),
             Form = (MaxFormBytes, InvalidAsk(FormShape)),
-            Unchecked = PageCall.Alike("nothing was asked", "Ask again in a moment."),
+            Unchecked = _unchecked,
             Answer = AskAsync,
             Listed = (asked, answer) => Failed(asked, answer) is { } failed ? [failed] : null
+        },
+        new()
+        {
+            Path = AppAsks.ResultPath,
+            Kind = AppErrors.Kinds.Ask,
+            MaxBytes = MaxResultBodyBytes,
+            Shape = body => AppAskToolAnswer.Parse(body),
+            Malformed = InvalidAsk($"{AppAskToolAnswer.Shape}, of at most {MaxResultBodyBytes} bytes."),
+            Unchecked = _unchecked,
+            Answer = AnsweredByThePageAsync,
+            Listed = (asked, answer) => Failed(asked, answer) is { } failed ? [failed] : null
+        },
+        new()
+        {
+            Path = AppAsks.StopPath,
+            // A check refusing asks starts none, so there is none to refuse giving up.
+            Kind = null,
+            MaxBytes = 1024,
+            Shape = body => AppAskStop.Parse(body),
+            Malformed = InvalidAsk("Giving an ask up is one JSON object, {\"turn\": \"...\"}."),
+            Unchecked = _unchecked,
+            Answer = StopAsync
         }
     ];
 
@@ -68,14 +100,13 @@ public sealed class AgentAsks(
         var (app, session, served) = (asked.App, asked.Session, asked.Served);
 
         // Who the agent is to believe it is for, and the household its cap is read on: the viewer's own `apps`
-        // assertion; or a check's call token, never both, and its wait never past the check's end, when the
-        // token is good no longer.
-        var (assertion, checkCall, household, wait) = session.Proof switch
+        // assertion; or a check's call token, never both.
+        var (assertion, checkCall, household) = session.Proof switch
         {
             ViewerProof.Assertion { Token: var token } =>
-                (token, null, CallHousehold.OfPerson(app.HouseholdId, token, households), settings.Asks.Timeout),
+                (token, null, CallHousehold.OfPerson(app.HouseholdId, token, households)),
             ViewerProof.CheckCall { Token: var token, Household: var proved } =>
-                ((string?)null, token, (ICallHousehold)proved, Min(settings.Asks.Timeout, session.ExpiresAt - clock.GetUtcNow())),
+                ((string?)null, token, (ICallHousehold)proved),
             _ => throw new InvalidOperationException("A session is proved by an assertion or a check's call token.")
         };
 
@@ -86,7 +117,8 @@ public sealed class AgentAsks(
             return InvalidAsk(FormShape);
         }
 
-        var parsed = AppAskRequest.Parse(body, settings.Asks.MaxTextLength, settings.Asks.MaxSchemaBytes);
+        var parsed = AppAskRequest.Parse(body, new AppAskBounds(
+            settings.Asks.MaxTextLength, settings.Asks.MaxSchemaBytes, settings.Asks.MaxTools, settings.Asks.MaxToolsBytes));
         if (parsed is AppAskRequestParse.Refused { Problem: var invalid })
         {
             return InvalidAsk(invalid);
@@ -191,7 +223,7 @@ public sealed class AgentAsks(
             throw;
         }
 
-        var reply = await turns.SendAsync(new ChannelMessageNotification
+        var started = running.Start(new ChannelMessageNotification
         {
             ConversationId = conversation,
             AgentId = app.BuildingAgent,
@@ -203,26 +235,75 @@ public sealed class AgentAsks(
             CheckCallToken = checkCall,
             Content = ask.Text,
             Attachments = attachments.Count > 0 ? attachments : null,
-            AppTurn = new AppTurn { AppId = app.Id, Instructions = instructions, Servers = served.Manifest.Asks },
+            AppTurn = new AppTurn { AppId = app.Id, Instructions = instructions, Servers = served.Manifest.Asks, Tools = ask.Tools },
             ResponseFormat = ask.Schema is { } schema ? new ResponseFormat { Name = schema.Name, Schema = schema.Schema } : null,
             ConfigPatch = served.Manifest.Model is { } model ? new AgentConfigPatch { Model = model } : null,
             Timestamp = clock.GetUtcNow()
-        }, wait, clock, ct);
+        }, new AskedFrom(session.Origin, viewer, conversation, ask.Schema is not null, Clipped(ask.Text)), clock);
 
+        return await NextAsync(started, asked, neverSentAsync, ct);
+    }
+
+    // The page's answer to a call of a tool of its own, itself answered with what comes next.
+    private async Task<OriginAnswer> AnsweredByThePageAsync(PageRequest asked, CancellationToken ct)
+    {
+        var answer = (AppAskToolAnswer)asked.Said!;
+        var ask = running.Find(answer.Turn, asked.Session.Origin, asked.Session.Person);
+        if (ask is null || !ask.TryAnswer(answer.Call, answer.Text))
+        {
+            return OriginAnswer.Envelope(StatusCodes.Status504GatewayTimeout, AppAsks.Over);
+        }
+
+        return await NextAsync(ask, asked, () => Task.CompletedTask, ct) with { Asked = ask.From.Text };
+    }
+
+    // Answered alike whether there was one to stop: what the page wants is that there is none.
+    private Task<OriginAnswer> StopAsync(PageRequest asked, CancellationToken ct)
+    {
+        running.Find((string)asked.Said!, asked.Session.Origin, asked.Session.Person)?.End();
+        return Task.FromResult(OriginAnswer.Empty(StatusCodes.Status204NoContent));
+    }
+
+    // The model's next call for the page to carry out, or what its turn came to. No wait goes past a check's end, when
+    // its call token is good no longer.
+    private async Task<OriginAnswer> NextAsync(RunningAsk ask, PageRequest asked, Func<Task> neverSentAsync, CancellationToken ct)
+    {
+        TimeSpan within(TimeSpan most) => asked.Session.Proof is ViewerProof.CheckCall
+            ? Min(most, asked.Session.ExpiresAt - clock.GetUtcNow())
+            : most;
+
+        var wait = within(settings.Asks.Timeout);
+        var step = await ask.NextAsync(wait, within(settings.Asks.ToolTimeout), ct);
+        if (step is AskStep.Called called)
+        {
+            return Answered(new AppAskCall
+            {
+                Conversation = ask.From.Conversation,
+                Turn = ask.Key,
+                Call = new AppAskCalled(called.Id, called.Tool, called.Arguments)
+            });
+        }
+
+        var reply = ((AskStep.Ended)step).Reply;
         if (reply is TurnReply.NotListening)
         {
             await neverSentAsync();
-            ct.ThrowIfCancellationRequested();
         }
 
+        ct.ThrowIfCancellationRequested();
+        return AnswerOf(reply, ask.From, wait, asked.Check);
+    }
+
+    private static OriginAnswer AnswerOf(TurnReply reply, AskedFrom from, TimeSpan wait, CheckRecord.Viewport? check)
+    {
         // What a check's ask wrote nowhere rides the preview's answer alone, as `reply` and `failure` do: only a
         // check mocks, and a published viewer may be anyone of the household.
-        var preview = session.Origin.Preview;
+        var (conversation, preview) = (from.Conversation, from.Origin.Preview);
         var askWrites = AppAsks.MockedWritesIn(reply.Data);
         var mocked = preview && askWrites.Count > 0 ? askWrites : null;
         var answered = reply switch
         {
-            TurnReply.Answered { Text: var answer } when ask.Schema is null =>
+            TurnReply.Answered { Text: var answer } when !from.HasSchema =>
                 Answered(new AppAskAnswer { Conversation = conversation, Text = answer, MockedWrites = mocked }),
             TurnReply.Answered { Text: var answer } => AppAsks.ReadReply(answer) switch
             {
@@ -247,7 +328,7 @@ public sealed class AgentAsks(
         // What its turn wrote nowhere, as the agent said it, is listed whatever the page is told.
         if (askWrites.Count > 0)
         {
-            asked.Check?.Keep(new CheckAskWrites(answered.Status, Clipped(ask.Text), askWrites));
+            check?.Keep(new CheckAskWrites(answered.Status, from.Text, askWrites));
         }
 
         return answered;
@@ -294,7 +375,7 @@ public sealed class AgentAsks(
         }
 
         var body = JsonNode.Parse(answer.Body);
-        return new FailedAsk(answer.Status, Clipped(TextOf(asked)), failed.ErrorCode, failed.Message, failed.Hint,
+        return new FailedAsk(answer.Status, answer.Asked ?? Clipped(TextOf(asked)), failed.ErrorCode, failed.Message, failed.Hint,
             body?[AppAsks.ReplyField]?.GetValue<string>(), body?[AppAsks.FailureField]?.GetValue<string>());
     }
 
@@ -325,7 +406,7 @@ public sealed class AgentAsks(
 
     private static TimeSpan Min(TimeSpan one, TimeSpan other) => one <= other ? one : other;
 
-    private static OriginAnswer Answered(AppAskAnswer answer) =>
+    private static OriginAnswer Answered<T>(T answer) =>
         new(StatusCodes.Status200OK, "application/json; charset=utf-8", JsonSerializer.SerializeToUtf8Bytes(answer, JsonSerializerOptions.Web));
 
     private static OriginAnswer InvalidAsk(string problem) =>
