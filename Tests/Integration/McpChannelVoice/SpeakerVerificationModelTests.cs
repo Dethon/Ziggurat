@@ -1,45 +1,19 @@
 using Domain.DTOs.Voice;
+using McpChannelVoice.Services;
 using McpChannelVoice.Services.Verification;
 using McpChannelVoice.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
+using Tests.Integration.Fixtures;
 using Xunit.Abstractions;
 
 namespace Tests.Integration.McpChannelVoice;
 
-// Exercises the real ONNX speaker-embedding model against the committed piper-voice
-// fixtures. Downloads the model once into a temp cache; skips when offline.
+// The real speaker model against the committed piper voices; skips where it cannot be built.
 public class SpeakerVerificationModelTests(ITestOutputHelper output)
 {
-    // Same artifact the Dockerfile bakes into the image (same URL, same SHA pin).
-    public const string ModelUrl =
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2netv2_sv_zh-cn_16k-common.onnx";
-
-    // Model-specific cache name: a stale cache from a previous model must not be reused.
-    private static readonly string _cachePath =
-        Path.Combine(Path.GetTempPath(), "jackbot-speaker-embedding-eres2netv2.onnx");
-
     private static string FixtureRoot => Path.Combine(
         AppContext.BaseDirectory, "Integration", "McpChannelVoice", "Fixtures", "speaker-wavs");
-
-    private static async Task<string?> TryGetModelAsync()
-    {
-        if (File.Exists(_cachePath) && new FileInfo(_cachePath).Length > 5_000_000)
-        {
-            return _cachePath;
-        }
-        try
-        {
-            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
-            var bytes = await http.GetByteArrayAsync(ModelUrl);
-            await File.WriteAllBytesAsync(_cachePath, bytes);
-            return _cachePath;
-        }
-        catch
-        {
-            return null;
-        }
-    }
 
     private static byte[] Pcm(string wavPath)
     {
@@ -51,8 +25,8 @@ public class SpeakerVerificationModelTests(ITestOutputHelper output)
     [SkippableFact]
     public async Task Embeddings_SeparateEnrolledSpeakerFromStranger()
     {
-        var model = await TryGetModelAsync();
-        Skip.If(model is null, "speaker model not downloadable (offline?)");
+        var (model, skipReason) = await SpeakerModel.GetAsync();
+        Skip.If(model is null, skipReason);
 
         using var embedder = new OnnxSpeakerEmbedder(model!);
         var profiles = new SpeakerProfileStore(
@@ -73,16 +47,17 @@ public class SpeakerVerificationModelTests(ITestOutputHelper output)
 
         aliceSame.ShouldBeGreaterThan(aliceCross + 0.15);
         bobSame.ShouldBeGreaterThan(bobCross + 0.15);
-        // Shipped SimilarityThreshold (SpeakerVerificationSettings): enrolled voices must clear it.
-        aliceSame.ShouldBeGreaterThan(0.70);
-        bobSame.ShouldBeGreaterThan(0.70);
+        // Enrolled voices must clear the shipped bar to be named.
+        var bar = new SpeakerVerificationSettings().IdentifyThreshold;
+        aliceSame.ShouldBeGreaterThan(bar);
+        bobSame.ShouldBeGreaterThan(bar);
     }
 
     [SkippableFact]
     public async Task Verifier_AcceptsEnrolledRejectsStranger_WithRealModel()
     {
-        var model = await TryGetModelAsync();
-        Skip.If(model is null, "speaker model not downloadable (offline?)");
+        var (model, skipReason) = await SpeakerModel.GetAsync();
+        Skip.If(model is null, skipReason);
 
         using var embedder = new OnnxSpeakerEmbedder(model!);
         var aliceOnly = Path.Combine(Path.GetTempPath(), $"voices-{Guid.NewGuid()}");
@@ -93,11 +68,8 @@ public class SpeakerVerificationModelTests(ITestOutputHelper output)
             {
                 File.Copy(wav, Path.Combine(aliceOnly, "alice", Path.GetFileName(wav)));
             }
-            // 0.7 matches the shipped SpeakerVerificationSettings default and sits cleanly in
-            // the measured ERes2NetV2 gap for these fixtures (same ~0.92-0.96, cross ~0.26-0.27);
-            // satellites refine it further in the field via SatelliteConfig.Verification.
             var verifier = new SpeakerVerifier(
-                new SpeakerVerificationSettings { Enabled = true, SimilarityThreshold = 0.7 },
+                new SpeakerVerificationSettings { Enabled = true },
                 () => (embedder, new SpeakerProfileStore(
                     aliceOnly, embedder, NullLogger<SpeakerProfileStore>.Instance).Load()),
                 NullLogger<SpeakerVerifier>.Instance);

@@ -321,9 +321,10 @@ household's open outposts only when its definition sets `usesOutposts`.
 flowchart LR
     sat["nabu-satellite<br/>wake word · mic · cues · LED ring"]
     subgraph hub["mcp-channel-voice (tenant kit)"]
-        gate["silence gate"] --> verify["speaker verification<br/>(optional)"]
-        verify --> tse["target-speech extraction<br/>(optional)"]
-        tse --> stt["Whisper STT"]
+        gate["silence gate"] -->|"quiet room"| verify["speaker verification<br/>(optional)"]
+        gate -->|"loud room"| tse["each enrolled voice<br/>extracted (optional)"]
+        tse --> verify
+        verify --> stt["Whisper STT"]
         tts["Kokoro TTS<br/>resampled to 22 050 Hz"]
     end
     lem["lemonade-speech<br/>(tenant kit)"]

@@ -98,6 +98,17 @@ public class BackCallGatewayTests(RedisFixture redis) : IClassFixture<RedisFixtu
         _relay.Reached.ShouldHaveSingleItem().ShouldBe(new ReachedTarget(TopicMinting.Path, _home, "voice", null));
     }
 
+    [Fact]
+    public async Task TheTopicsBackCall_ReachesPromptPrimingNamingTheHouseholdsServer()
+    {
+        var port = await VoiceOfAsync(_home, BackCallProtocol.Topics);
+        var prompts = new AgentPromptsClient(new HttpClient { BaseAddress = Loopback(port) });
+
+        await prompts.PrimeAsync(new PromptPrimeRequest(""), "an-assertion", CancellationToken.None);
+
+        _relay.Reached.ShouldHaveSingleItem().ShouldBe(new ReachedTarget(PromptPriming.Path, _home, "voice", null));
+    }
+
     // What the server says about who it is never reaches the target: the relay's word replaces it.
     [Fact]
     public async Task ABackCall_ReachesItsTargetNamingTheHouseholdsServerOverWhatTheServerClaimed()
@@ -229,34 +240,14 @@ public class BackCallGatewayTests(RedisFixture redis) : IClassFixture<RedisFixtu
         using var daemon = new HttpClient { BaseAddress = Loopback(port) };
         daemon.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", call.Token);
 
-        var fastest = await FastestMsAsync(async () =>
+        var fastest = await DelayedAck.FastestMsAsync(async () =>
         {
             using var answer = await daemon.PostAsync(
                 $"{BackCallTargets.BridgeRoute.TrimStart('/')}/write?path=/notes/done.md", new ByteArrayContent("eggs"u8.ToArray()));
             answer.EnsureSuccessStatusCode();
         });
 
-        fastest.ShouldBeLessThan(DelayedAckFloorMs, "every back-call waited on the relay socket's delayed acknowledgement");
-    }
-
-    // Half Linux's 40 ms minimum delayed ACK: a request held back is never under it — with Nagle on,
-    // all fifteen read 43.6 to 50 ms — and one that is not runs in a couple of milliseconds. The
-    // fastest rather than the median: load only ever adds time, and with a second suite running the
-    // median of requests that were not held back read 28 and 42 ms.
-    private const double DelayedAckFloorMs = 20;
-
-    private static async Task<double> FastestMsAsync(Func<Task> request)
-    {
-        await request();
-        var times = new List<double>();
-        for (var i = 0; i < 15; i++)
-        {
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            await request();
-            times.Add(clock.Elapsed.TotalMilliseconds);
-        }
-
-        return times.Min();
+        fastest.ShouldBeLessThan(DelayedAck.FloorMs, "every back-call waited on the relay socket's delayed acknowledgement");
     }
 
     public static TheoryData<string, string> OtherPaths => new()
@@ -295,6 +286,7 @@ public class BackCallGatewayTests(RedisFixture redis) : IClassFixture<RedisFixtu
         { "vault", BackCallProtocol.Accounts, "accounts/internal/household-config/brave-search" },
         { OutpostServerName.For("laptop"), BackCallProtocol.Accounts, "accounts/internal/resolve" },
         { "printer", BackCallProtocol.Topics, TopicMinting.Path.TrimStart('/') },
+        { "printer", BackCallProtocol.Topics, PromptPriming.Path.TrimStart('/') },
         { HouseholdServerNames.Voice, BackCallProtocol.VfsBridge, $"{BackCallTargets.BridgeRoute.TrimStart('/')}/read?path=/notes/todo.md" },
         { OutpostServerName.For("laptop"), BackCallProtocol.Metrics, BackCallProtocol.MetricsPath.TrimStart('/') }
     };

@@ -14,18 +14,22 @@ public record AgentClientConfig
     public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(5);
 }
 
-public static class AgentTopicsRegistration
+public static class AgentClientRegistration
 {
     // A named client, so a server that reaches the agent another way — over its tunnel — configures
-    // that client's handler and leaves the minter as it is.
-    public static IServiceCollection AddTopicMinter(this IServiceCollection services, AgentClientConfig config)
+    // that client's handler and leaves what asks over it as it is.
+    public static IServiceCollection AddAgentClient(this IServiceCollection services, AgentClientConfig config)
     {
         services.AddHttpClient(AgentTopicsClient.ClientName, http =>
         {
             http.BaseAddress = new Uri(config.BaseUrl.TrimEnd('/') + "/");
             http.Timeout = config.RequestTimeout;
         });
-        return services.AddSingleton<ITopicMinter>(sp => new AgentTopicsClient(
-            sp.GetRequiredService<IHttpClientFactory>().CreateClient(AgentTopicsClient.ClientName)));
+        return services
+            .AddSingleton<ITopicMinter>(sp => new AgentTopicsClient(clientOf(sp)))
+            .AddSingleton<IAgentPrompts>(sp => new AgentPromptsClient(clientOf(sp)));
+
+        static HttpClient clientOf(IServiceProvider sp) =>
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(AgentTopicsClient.ClientName);
     }
 }

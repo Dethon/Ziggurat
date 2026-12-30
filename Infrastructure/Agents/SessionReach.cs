@@ -56,7 +56,8 @@ internal sealed record ServerReach(
 // offers on top of its servers' tools.
 internal sealed record SessionShape(
     string Name,
-    string UserId,
+    // Who the prompt says opened the conversation; null where it names nobody (AgentSpec.NamesItsPerson).
+    string? UserId,
     string Description,
     IReadOnlyList<AIFunction> DomainTools,
     IReadOnlySet<string> FilesystemEnabledTools,

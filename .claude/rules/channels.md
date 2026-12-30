@@ -12,6 +12,7 @@ paths:
   - "Agent/App/ChatMonitoring.cs"
   - "Agent/App/AlertRinging.cs"
   - "Agent/App/TopicMintingApi.cs"
+  - "Agent/App/PromptPrimingApi.cs"
   - "Agent/Modules/AlertModule.cs"
 ---
 

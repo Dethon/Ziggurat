@@ -66,7 +66,7 @@ internal sealed class McpClientManager : IAsyncDisposable
 
     public static async Task<McpClientManager> CreateAsync(
         string name,
-        string userId,
+        string? userId,
         string description,
         IReadOnlyList<McpServerEndpoint> endpoints,
         McpClientHandlers handlers,
@@ -89,7 +89,9 @@ internal sealed class McpClientManager : IAsyncDisposable
         List<DialledServer> servers = [.. reached.Select(r => r.Server)];
         PromptSection[] prompts =
         [
-            PromptManifest.Bind(PromptManifest.UserContext, UserContextPrompt.Build(userId)),
+            .. userId is null
+                ? Array.Empty<PromptSection>()
+                : [PromptManifest.Bind(PromptManifest.UserContext, UserContextPrompt.Build(userId))],
             .. reached.SelectMany(r => r.Prompts).Where(p => !string.IsNullOrWhiteSpace(p.Text))
         ];
         return new McpClientManager(

@@ -46,7 +46,7 @@ internal sealed class ThreadSession : IAsyncDisposable
     public static async Task<ThreadSession> CreateAsync(
         IReadOnlyList<McpServerEndpoint> endpoints,
         string name,
-        string userId,
+        string? userId,
         string description,
         IReadOnlyList<AIFunction> domainTools,
         IReadOnlySet<string> filesystemEnabledTools,
@@ -82,7 +82,7 @@ internal sealed class ThreadSessionBuilder(
     IReadOnlyList<McpServerEndpoint> endpoints,
     string name,
     string description,
-    string userId,
+    string? userId,
     IReadOnlyList<AIFunction> domainTools,
     IReadOnlySet<string> filesystemEnabledTools,
     ILoggerFactory? loggerFactory,

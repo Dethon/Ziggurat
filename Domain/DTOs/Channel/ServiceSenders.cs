@@ -14,7 +14,11 @@ public static class ServiceSenders
     // A glucose watch's prompt, which Sugary puts on its channel when the watch fires.
     public const string GlucoseWatch = "glucose-watch";
 
-    private static readonly HashSet<string> _all = [Scheduler, Watch, Login, SugaryApp, GlucoseWatch, ChannelProtocol.SystemSender];
+    // A prompt sent ahead of the conversation that will open with it (IPromptPrimer), which nobody asked for.
+    public const string PromptPrime = "prompt-prime";
+
+    private static readonly HashSet<string> _all =
+        [Scheduler, Watch, Login, SugaryApp, GlucoseWatch, PromptPrime, ChannelProtocol.SystemSender];
 
     public static bool IsService(string sender) => _all.Contains(sender);
 }

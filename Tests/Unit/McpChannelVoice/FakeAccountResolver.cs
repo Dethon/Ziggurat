@@ -25,6 +25,8 @@ internal sealed class FakeAccountResolver : IAccountResolver
         return this;
     }
 
+    public void Up() => _down = false;
+
     public Task<ResolvedAccount?> ResolveAsync(string channel, string identity, CancellationToken ct)
     {
         Asked.Add((channel, identity));

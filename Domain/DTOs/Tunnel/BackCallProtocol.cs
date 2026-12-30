@@ -14,7 +14,7 @@ public static class BackCallProtocol
     // The metrics feed: a server's events, published onto the deployment's feed by the relay.
     public const string Metrics = "metrics";
 
-    // The agent's topic minting (voice).
+    // The agent's topic minting and prompt priming (voice).
     public const string Topics = "topics";
 
     // Where a server posts one metric event, as JSON, on its metrics back-call.

@@ -1,4 +1,5 @@
 using Domain.DTOs.Voice;
+using McpChannelVoice.Services.Tse;
 using McpChannelVoice.Settings;
 
 namespace McpChannelVoice.Services.Verification;
@@ -22,9 +23,8 @@ public readonly record struct SpeakerVerification(
 
 public interface ISpeakerVerifier
 {
-    // captureAudio: the full continuous capture (enrollment-matching — embedding silence-cut
-    // speech-only fragments collapses similarity); speechMs the gate's speech total, used only
-    // for the short-utterance skip. enforceMinSpeech=false opts out of that skip for follow-up
+    // captureAudio: the capture whole, but for the silence after its speech (CaptureListener); speechMs
+    // the gate's speech total, which the short-utterance skip and the bars go by. enforceMinSpeech=false opts out of that skip for follow-up
     // terminal verification (a follow-up window holds the mic open beside a talking TV, so even
     // a short follow-up burst must be judged rather than passed through). The early-close check
     // keeps the skip: a capture still open at that mark is not necessarily someone speaking, and
@@ -34,4 +34,14 @@ public interface ISpeakerVerifier
     Task<SpeakerVerification> VerifyAsync(
         IReadOnlyList<AudioChunk> captureAudio, long speechMs, SatelliteConfig config, CancellationToken ct,
         bool enforceMinSpeech = true);
+
+    // Every enrolled voice alone, out of one capture (never none), each compared with its own person's profile
+    // alone: extracted for somebody else, a voice is bent towards theirs. Never Skipped; however little speech
+    // there was, what to make of it is the caller's.
+    Task<SpeakerVerification> VerifyExtractedAsync(
+        IReadOnlyList<ExtractedVoice> voices, long speechMs, SatelliteConfig config, CancellationToken ct);
+
+    // Whether a capture with this much speech would be let through unjudged. Only when it would not may a
+    // check made ahead, before anybody knew which kind of turn it was for, stand in for this one.
+    bool Skips(long speechMs, SatelliteConfig config, bool enforceMinSpeech = true);
 }

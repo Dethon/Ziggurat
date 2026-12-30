@@ -162,6 +162,11 @@ internal sealed class RelayHost : IAsyncDisposable
 
                 return http.Response.HasStarted ? Results.Empty : Results.Json(new TopicMinted("topic-1", "conversation-1"));
             });
+            app.MapPost(PromptPriming.Path, (HttpContext http) =>
+            {
+                reached.Enqueue(ReachedTarget.Of(http));
+                return Results.NoContent();
+            });
             return app;
         }
 

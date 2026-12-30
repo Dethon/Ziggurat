@@ -6,7 +6,7 @@ using Domain.DTOs.Metrics.Enums;
 using Domain.DTOs.Voice;
 using Infrastructure.Voice.Endpointing;
 using McpChannelVoice.Services.Stt;
-using McpChannelVoice.Services.Tse;
+using McpChannelVoice.Services.Tts;
 using McpChannelVoice.Services.Verification;
 using McpChannelVoice.Services.WyomingProtocol;
 using McpChannelVoice.Settings;
@@ -33,7 +33,9 @@ public sealed class WyomingSatelliteHost(
     WakeArbiter arbiter,
     SilenceGateFactory gates,
     ILogger<WyomingSatelliteHost> logger,
-    ISpeakerVerifier? speakerVerifier = null) : IHostedService
+    CaptureListener? listener = null,
+    SpeechWarmUp? speechWarmUp = null,
+    PromptWarmUp? promptWarmUp = null) : IHostedService
 {
     private CancellationTokenSource? _cts;
     private readonly List<Task> _connections = [];
@@ -189,9 +191,19 @@ public sealed class WyomingSatelliteHost(
             // Reached only by a wake turn, carrying what the satellite reported about the wake that
             // opened it. A follow-up has no counterpart, so it cannot report a loudness it never
             // measured.
-            onWakeTurn: announcement => PublishVoiceMetric(
-                VoiceMetric.WakeTriggered, session,
-                wakeRms: announcement?.Rms, wakeScore: announcement?.Score),
+            onWakeTurn: announcement =>
+            {
+                PublishVoiceMetric(
+                    VoiceMetric.WakeTriggered, session,
+                    wakeRms: announcement?.Rms, wakeScore: announcement?.Score);
+                speechWarmUp?.Start(session.ResolveVoice(voiceSettings));
+                listener?.WarmUp(session, announcement?.RoomRms);
+                // One going on was read minutes ago, under its own session.
+                if (conversationManager.GetActiveConversationId(session.SatelliteId) is null)
+                {
+                    promptWarmUp?.Start();
+                }
+            },
             pauses: speculation);
 
         return new FollowUpConversation(followUp, time)
@@ -220,27 +232,31 @@ public sealed class WyomingSatelliteHost(
                     session.SatelliteId, followUp.ReplyTimeoutMs);
                 return Task.CompletedTask;
             },
-            EarlyVerifyMs = speakerVerifier is null ? 0 : voiceSettings.SpeakerVerification.EarlyVerifyMs,
+            EarlyVerifyMs = listener is null ? 0 : voiceSettings.SpeakerVerification.EarlyVerifyMs,
             EarlyReject = (utterance, token) => EarlyRejectAsync(session, utterance, token)
         };
     }
 
-    // The decode runs before the speaker check, so it never goes through TSE: it is the raw chain
-    // under that stage, and a turn TSE would extract from does not take it (TranscribeAsync).
-    private SpeculativeTranscription? Speculation(SatelliteSession session) =>
+    // Listens however little speech there was, since only the claim knows whether it was a follow-up's.
+    private SpeculativeTurn? Speculation(SatelliteSession session) =>
         voiceSettings.Stt.SpeculateAfterMs <= 0
             ? null
-            : new SpeculativeTranscription(
-                speechToText is TseSpeechToText tse ? tse.Inner : speechToText,
+            : new SpeculativeTurn(
+                speechToText,
                 TimeSpan.FromMilliseconds(voiceSettings.Stt.SpeculateAfterMs),
-                stats => TranscriptionOptionsFactory.Create(session.SatelliteId, session.Config, null, stats),
+                TranscriptionOptionsFactory.Create(session.Config),
                 (outcome, durationMs) => metrics.Publish(new VoiceEvent
                 {
                     Metric = VoiceMetric.SpeculativeSttMs,
                     Outcome = outcome,
                     DurationMs = durationMs,
                     ConversationId = conversationManager.GetActiveConversationId(session.SatelliteId)
-                }.About(session)));
+                }.About(session)),
+                listener is null
+                    ? null
+                    : (pause, token) => listener.HearAsync(
+                        session, pause.Audio, pause.Stats, token, enforceMinSpeech: false),
+                stats => listener?.ExtractsFrom(stats, session.Config) ?? false);
 
     // Early-close speaker check: verify the audio captured so far and, if it is an unknown voice
     // (e.g. background TV that latched as speech), reject it now so the loop closes the capture
@@ -249,40 +265,39 @@ public sealed class WyomingSatelliteHost(
     private async Task<bool> EarlyRejectAsync(
         SatelliteSession session, UtteranceCapture capture, CancellationToken ct)
     {
-        if (speakerVerifier is null)
+        // A capture still open at the early mark is not necessarily someone speaking — a follow-up window holds
+        // the mic open regardless of whether anyone has said anything, so there may be nothing to tell a voice
+        // from yet, and silence is no unknown voice.
+        var stats = capture.Stats;
+        if (listener is null || listener.Skips(stats, session.Config))
         {
             return false;
         }
 
-        var stats = capture.Stats;
-        // A capture still open at the early mark is not necessarily someone speaking — a
-        // follow-up window holds the mic open regardless of whether anyone has said anything, so
-        // a capture can sit here with zero gate-classified speech (pure room noise). Keep the
-        // short-utterance skip: with nothing to embed yet, VerifyAsync returns Skipped rather than
-        // judging silence as an unknown voice, so the capture keeps running instead of being
-        // rejected on a foregone conclusion. Once real speech (TV or otherwise) has latched, it
-        // clears MinVerifySpeechMs on its own and this check still applies to it as before.
+        // Its own asker: whoever is still speaking may pause meanwhile, and what is heard at that pause must
+        // not end this, nor this it.
         var sw = Stopwatch.StartNew();
-        var verification = await speakerVerifier.VerifyAsync(
-            capture.BufferedAudio, stats.SpeechMs, session.Config, ct, enforceMinSpeech: true);
+        var heard = await listener.HearAsync(
+            session, capture.BufferedAudio, stats, ct, asker: $"{session.SatelliteId}:early");
         sw.Stop();
         PublishVerifyLatency(
-            VoiceMetric.SpeakerVerifyEarlyMs, session, sw.ElapsedMilliseconds, verification.Similarity, "early");
-        if (verification.Decision != SpeakerDecision.Rejected)
+            VoiceMetric.SpeakerVerifyEarlyMs, session, sw.ElapsedMilliseconds, heard.Speaker.Similarity, "early");
+        if (heard.Speaker.Decision != SpeakerDecision.Rejected)
         {
             return false;
         }
 
         logger.LogInformation(
             "Early-rejecting capture from {Id}: unknown speaker (similarity {Similarity:F3})",
-            session.SatelliteId, verification.Similarity);
-        PublishUnknownSpeaker(session, stats, verification.Similarity, "unknown_speaker_early");
+            session.SatelliteId, heard.Speaker.Similarity);
+        listener.Report(session, stats, heard);
+        PublishUnknownSpeaker(session, stats, heard.Speaker.Similarity, "unknown_speaker_early");
         return true;
     }
 
-    // Verification runs before the STT stopwatch starts, so without this the ONNX embedding is pure
-    // invisible latency. The two passes report under
-    // DIFFERENT metrics — the final inline pass (SpeakerVerifyMs) is additive within the turn
+    // Verification runs before the STT stopwatch starts, so without this what the turn waits for the ONNX
+    // embedding, and in a loud room for the voices to come apart first, is pure invisible latency. The two
+    // passes report under DIFFERENT metrics — the final inline pass (SpeakerVerifyMs) is additive within the turn
     // decomposition, while the early pass (SpeakerVerifyEarlyMs) runs concurrently with the user
     // still speaking and overlaps the utterance, so averaging them together is meaningless. Outcome
     // still carries "early"/"final" for readers that want it in one place.
@@ -318,7 +333,7 @@ public sealed class WyomingSatelliteHost(
     // than the loop blocking forever on a reply handshake the agent will never complete.
     private async Task<bool> TranscribeAndDispatchAsync(
         SatelliteSession session, UtteranceCapture capture, bool isFollowUp,
-        SpeculativeTranscription? speculation, CancellationToken ct)
+        SpeculativeTurn? speculation, CancellationToken ct)
     {
         // Claimed before anything can return early, so a capture that is rejected or fails never
         // leaves its decode running into the next turn; Discard is a no-op once the turn used it.
@@ -339,34 +354,35 @@ public sealed class WyomingSatelliteHost(
 
             double? similarity = null;
             string? identifiedSpeaker = null;
-            SpeakerVerification? verification = null;
-            if (speakerVerifier is not null)
+            HeardCapture? heard = null;
+            var heardAhead = false;
+            if (listener is not null)
             {
                 // Follow-up captures skip the short-utterance protection: a follow-up window
                 // reopens the mic wake-free beside a talking TV, so a short TV burst must be
                 // verified and rejected rather than passed through. First-turn captures keep the
                 // skip so a genuinely brief opening command stays safe.
                 var verifySw = Stopwatch.StartNew();
-                verification = await speakerVerifier.VerifyAsync(
-                    capture.BufferedAudio, capture.Stats.SpeechMs, session.Config, ct,
-                    enforceMinSpeech: !isFollowUp);
+                (heard, heardAhead) = await HearAsync(
+                    listener, session, capture, enforceMinSpeech: !isFollowUp, speculative, ct);
                 verifySw.Stop();
+                var speaker = heard.Speaker;
+                listener.Report(session, capture.Stats, heard);
                 PublishVerifyLatency(
                     VoiceMetric.SpeakerVerifyMs, session, verifySw.ElapsedMilliseconds,
-                    verification.Value.Similarity, "final");
-                if (verification.Value.Decision == SpeakerDecision.Rejected)
+                    speaker.Similarity, "final");
+                if (speaker.Decision == SpeakerDecision.Rejected)
                 {
                     logger.LogInformation(
                         "Rejecting capture from {Id}: unknown speaker (similarity {Similarity:F3})",
-                        session.SatelliteId, verification.Value.Similarity);
-                    PublishUnknownSpeaker(
-                        session, capture.Stats, verification.Value.Similarity, "unknown_speaker");
+                        session.SatelliteId, speaker.Similarity);
+                    PublishUnknownSpeaker(session, capture.Stats, speaker.Similarity, "unknown_speaker");
                     return false;
                 }
-                similarity = verification.Value.Similarity;
+                similarity = speaker.Similarity;
                 // A conclusive match names the speaker's profile, which the dispatcher resolves to
                 // their account; the doubtful band leaves this null, and the turn is the guest's.
-                identifiedSpeaker = verification.Value.IdentifiedSpeaker;
+                identifiedSpeaker = speaker.IdentifiedSpeaker;
                 if (similarity is not null)
                 {
                     // Accepted scores only reach Redis telemetry; log them too so threshold
@@ -380,11 +396,10 @@ public sealed class WyomingSatelliteHost(
             var sw = Stopwatch.StartNew();
             // Honor a per-satellite STT language override (symmetric with the per-satellite
             // Tts.OpenAi.Voice override resolved in SendReplyTool/AnnouncementService); null falls
-            // back to the global Stt.OpenAi.Language inside the backend. The factory also derives
-            // the TSE hints (target speaker, noise floor) from the speaker gate's verdict.
-            var options = TranscriptionOptionsFactory.Create(
-                session.SatelliteId, session.Config, verification, capture.Stats);
-            var result = await TranscribeAsync(capture, options, speculative, ct);
+            // back to the global Stt.OpenAi.Language inside the backend.
+            var result = await TranscribeAsync(
+                capture, heard?.Extracted, TranscriptionOptionsFactory.Create(session.Config),
+                heardAhead || heard?.Extracted is null ? speculative : null, ct);
             sw.Stop();
 
             metrics.Publish(new VoiceEvent
@@ -439,26 +454,29 @@ public sealed class WyomingSatelliteHost(
         }
     }
 
-    // The decode started at the pause the capture ended on, when it can stand in for the chain's:
-    // TSE would have passed this turn through untouched (it has no target, or the room is quiet).
-    // Otherwise, or if it failed, the capture is decoded the ordinary way. SttLatencyMs, timed by
-    // the caller, is then what the turn still had to wait — the part of the decode not hidden in
-    // the endpoint tail — which keeps the turn's spans tiling.
-    private async Task<TranscriptionResult> TranscribeAsync(
-        UtteranceCapture capture, TranscriptionOptions options,
-        SpeculativeTranscription.Attempt? speculative, CancellationToken ct)
+    // What was heard at the pause the capture ended on; or the capture itself, when there was none or it failed.
+    // SpeakerVerifyMs, timed by the caller, is then what the turn still had to wait, as SttLatencyMs is for the
+    // decode.
+    private static async Task<(HeardCapture Heard, bool Ahead)> HearAsync(
+        CaptureListener listener, SatelliteSession session, UtteranceCapture capture, bool enforceMinSpeech,
+        SpeculativeTurn.Attempt? speculative, CancellationToken ct)
     {
-        var tse = speechToText as TseSpeechToText;
-        if (speculative is not null && (tse is null || tse.Skips(options))
-            && await speculative.UseAsync(ct) is { } decoded)
-        {
-            tse?.ReportSkipped(options);
-            return decoded;
-        }
-
-        speculative?.Discard();
-        return await speechToText.TranscribeAsync(capture.Audio, options, ct);
+        var stats = capture.Stats;
+        return speculative is not null && await speculative.HeardAsync(ct) is { } early
+            ? (listener.ForTurn(early, speculative.Pause.Stats, session.Config, enforceMinSpeech), true)
+            : (await listener.HearAsync(session, capture.BufferedAudio, stats, ct, enforceMinSpeech), false);
     }
+
+    // The decode started at the pause the capture ended on, when it is of the same audio (the caller passes none
+    // otherwise). Without one, or if it failed, the capture is decoded now. SttLatencyMs, timed by the caller, is
+    // then what the turn still had to wait — the part of the decode not hidden in the endpoint tail — which keeps
+    // the turn's spans tiling.
+    private async Task<TranscriptionResult> TranscribeAsync(
+        UtteranceCapture capture, IReadOnlyList<AudioChunk>? extracted, TranscriptionOptions options,
+        SpeculativeTurn.Attempt? speculative, CancellationToken ct) =>
+        speculative is not null && await speculative.UseAsync(ct) is { } decoded
+            ? decoded
+            : await speechToText.TranscribeAsync(extracted?.ToAsyncEnumerable() ?? capture.Audio, options, ct);
 
     private async Task EnqueueChimeAsync(SatelliteSession session, CancellationToken ct)
     {

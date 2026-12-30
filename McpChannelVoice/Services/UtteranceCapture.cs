@@ -81,9 +81,8 @@ public sealed class UtteranceCapture(
     // the listener's mark, or there is no listener).
     public CapturePause? Pause => Volatile.Read(ref _pause);
 
-    // The full continuous capture — every fed chunk, buffered so the speaker verifier embeds
-    // enrollment-matching continuous audio (silence-cut speech-only fragments collapse CAM++
-    // similarity). Returned as a snapshot under lock: the early-close check reads it mid-capture
+    // The full continuous capture — every fed chunk, pauses included, as the enrolment takes the speaker is
+    // compared with are. Returned as a snapshot under lock: the early-close check reads it mid-capture
     // on the conversation task while Feed appends on the Wyoming read loop.
     public IReadOnlyList<AudioChunk> BufferedAudio
     {

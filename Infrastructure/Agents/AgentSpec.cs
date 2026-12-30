@@ -25,6 +25,12 @@ public sealed record AgentSpec
     public required string RoutingSessionId { get; init; }
     public required string ConversationId { get; init; }
     public required string UserId { get; init; }
+
+    // Whether the prompt says who opened the conversation. Not at a satellite, where anyone in the room
+    // speaks next: every message says who sent it, and a name near the head of the prompt made each
+    // person's another one to the provider's cache.
+    public bool NamesItsPerson { get; init; } = true;
+
     public required string Model { get; init; }
     public int? MaxContextTokens { get; init; }
     public string? ReasoningEffort { get; init; }

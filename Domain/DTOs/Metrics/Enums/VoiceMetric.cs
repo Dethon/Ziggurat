@@ -40,8 +40,9 @@ public enum VoiceMetric
     AgentRoundTripMs = 25,
     ReplyQueueWaitMs = 26,
     SpeechEndToFirstAudioMs = 27,
-    // SpeakerVerifyMs is the FINAL, inline verification pass (capture close -> STT), which is part of
-    // the tiling above. The early mid-capture pass runs while the capture is still open, concurrent
+    // SpeakerVerifyMs is the FINAL verification pass (capture close -> STT), which is part of the tiling
+    // above: what the turn still waited for it, since it starts at the pause the capture ends on when the
+    // decode does (SpeculativeSttMs). The early mid-capture pass runs while the capture is still open, concurrent
     // with the user speaking, so it overlaps the utterance and is NOT part of it — separate member so
     // a grouping that isn't keyed on Outcome cannot blend an overlapping span into an additive one.
     SpeakerVerifyEarlyMs = 28,

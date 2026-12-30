@@ -601,7 +601,7 @@ public sealed class PlaybackQueue(
                     firstAudio = BuildFirstAudioTiming(job, synthesisStart, firstChunkTimestamp, time);
                 }
             }
-            totalAudio += DurationOf(chunk);
+            totalAudio += chunk.Duration;
             queued.ChunksWritten++;
             await AwaitSocketWriteAsync(sink.Writer(chunk, jobToken));
             // Deliberately after the write: OnFirstAudio carries several awaited metric
@@ -780,14 +780,5 @@ public sealed class PlaybackQueue(
         // sweep can both release the same in-flight job, and a job that drained has nothing left to
         // cancel.
         public ValueTask ReleaseAudioAsync() => prefetch?.DisposeAsync() ?? ValueTask.CompletedTask;
-    }
-
-    private static TimeSpan DurationOf(AudioChunk chunk)
-    {
-        var format = chunk.Format;
-        var bytesPerSecond = format.SampleRateHz * format.SampleWidthBytes * format.Channels;
-        return bytesPerSecond <= 0
-            ? TimeSpan.Zero
-            : TimeSpan.FromSeconds((double)chunk.Data.Length / bytesPerSecond);
     }
 }

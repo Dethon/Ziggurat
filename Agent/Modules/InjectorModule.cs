@@ -224,6 +224,7 @@ public static class InjectorModule
                         sp.GetRequiredService<IDomainToolRegistry>(),
                         sp.GetRequiredService<IMetricsPublisher>(),
                         sp.GetService<ILoggerFactory>()))
+                .AddSingleton(sp => (IPromptPrimer)sp.GetRequiredService<IAgentFactory>())
                 // A household agent's mounts read outside any conversation (a built app's reads), over
                 // what its turns are built from. Optional parts as the factory's: a host with no relay
                 // reaches no household server, and one with no call tokens signs nothing.

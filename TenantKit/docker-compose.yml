@@ -493,8 +493,6 @@ services:
       Stt__OpenAi__Model: &stt-model ${STT_MODEL:-Whisper-Large-v3-Turbo}
       Tse__Mode: "${Tse__Mode:-Off}"
       Tse__Endpoint: http://tse-extractor:9098
-      Tse__TimeoutMs: "${Tse__TimeoutMs:-90000}"
-      Tse__NoiseFloorThreshold: "${Tse__NoiseFloorThreshold:-400}"
       Tse__AuditDir: "${Tse__AuditDir:-}"
     networks:
       - kit
@@ -570,7 +568,7 @@ services:
     networks:
       - kit
 
-  # Speech extraction beside voice: it reads the enrolled profiles and keeps its own models.
+  # Speech extraction beside voice: it reads the enrolled profiles, and its models are in its image.
   tse-extractor:
     image: tse-extractor:latest
     logging: *logging
@@ -578,12 +576,7 @@ services:
       context: ${REPOSITORY_PATH}/DockerCompose/tse-extractor
     restart: unless-stopped
     user: ${PUID:-1654}:${PGID:-1654}
-    environment:
-      TSE_TORCH_THREADS: "${TSE_TORCH_THREADS:-0}"
-      TSE_ONNX: "${TSE_ONNX:-1}"
-      ENROLL_CACHE: /models/enroll-cache
     volumes:
-      - ./volumes/tse-models:/models
       - ./volumes/voices:/voices:ro
     networks:
       - kit

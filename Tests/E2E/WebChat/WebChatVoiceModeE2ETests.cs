@@ -53,13 +53,22 @@ public sealed class WebChatVoiceModeE2ETests(WebChatE2EFixture fixture) : Dictat
                         await ctx.resume();
                         return out.stream;
                     };
+                    const send = WebSocket.prototype.send;
                     window.__voice = {
                         speak: ms => {
                             level.gain.setValueAtTime(0.5, ctx.currentTime);
                             level.gain.setValueAtTime(0.002, ctx.currentTime + ms / 1000);
                         },
                         phases: [],
-                        close: () => ctx.close()
+                        framesSent: 0,
+                        close: () => {
+                            WebSocket.prototype.send = send;
+                            return ctx.close();
+                        }
+                    };
+                    WebSocket.prototype.send = function (data) {
+                        if (window.voiceMode._run && this === window.voiceMode._run.socket) window.__voice.framesSent++;
+                        return send.call(this, data);
                     };
                     new MutationObserver(() => {
                         const strip = document.querySelector('[data-testid=voice-strip]');
@@ -77,11 +86,11 @@ public sealed class WebChatVoiceModeE2ETests(WebChatE2EFixture fixture) : Dictat
             await Assertions.Expect(strip).ToHaveAttributeAsync(
                 "data-phase", "listening", new LocatorAssertionsToHaveAttributeOptions { Timeout = 30_000 });
 
-            // The gate takes the first audio it hears for the room, so the room is heard first.
+            // The gate takes the first audio it hears for the room, so the room is heard first: half a second
+            // of it sent, and not half a second gone by, in which a busy page may have sent none.
             await page.WaitForFunctionAsync(
-                "() => window.voiceMode._run && window.voiceMode._run.listening",
+                "() => window.__voice.framesSent >= 4",
                 null, new PageWaitForFunctionOptions { Timeout = 30_000 });
-            await Task.Delay(500);
             await page.EvaluateAsync("() => window.__voice.speak(900)");
 
             // Sent as the person's own message, with nobody pressing send.
