@@ -34,4 +34,8 @@ public interface ISpeakerVerifier
     Task<SpeakerVerification> VerifyAsync(
         IReadOnlyList<AudioChunk> captureAudio, long speechMs, SatelliteConfig config, CancellationToken ct,
         bool enforceMinSpeech = true);
+
+    // Whether a capture with this much speech would be let through unjudged. Only when it would not may a
+    // check made ahead, before anybody knew which kind of turn it was for, stand in for this one.
+    bool Skips(long speechMs, SatelliteConfig config, bool enforceMinSpeech = true);
 }

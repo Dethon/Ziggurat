@@ -27,7 +27,7 @@ public sealed class TseSpeechToText(
             ? inner
             : new TseSpeechToText(inner, settings, client, audit, metrics, loggers.CreateLogger<TseSpeechToText>());
 
-    // What this stage wraps. A decode started before the speaker check (SpeculativeTranscription)
+    // What this stage wraps. A decode started before the speaker check (SpeculativeTurn)
     // runs on it, since nobody yet knows whether there is a target to extract.
     public ISpeechToText Inner => inner;
 

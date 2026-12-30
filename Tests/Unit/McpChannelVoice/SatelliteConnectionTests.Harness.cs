@@ -208,6 +208,8 @@ public partial class SatelliteConnectionTests
             IReadOnlyList<AudioChunk> speechAudio, long speechMs, SatelliteConfig config, CancellationToken ct,
             bool enforceMinSpeech = true) =>
             Task.FromResult(new SpeakerVerification(SpeakerDecision.Rejected, 0.12, null));
+
+        public bool Skips(long speechMs, SatelliteConfig config, bool enforceMinSpeech = true) => false;
     }
 
     private sealed class IdentifyingVerifier(string name) : ISpeakerVerifier
@@ -216,7 +218,49 @@ public partial class SatelliteConnectionTests
             IReadOnlyList<AudioChunk> speechAudio, long speechMs, SatelliteConfig config, CancellationToken ct,
             bool enforceMinSpeech = true) =>
             Task.FromResult(new SpeakerVerification(SpeakerDecision.Accepted, 0.91, name, name));
+
+        public bool Skips(long speechMs, SatelliteConfig config, bool enforceMinSpeech = true) => false;
     }
+
+    // Answers each check, in order, with what it is told, and keeps what it was given to check. The real
+    // verifier's short-utterance skip applies.
+    private sealed class ScriptedVerifier(
+        long minSpeechMs, params Func<Task<SpeakerVerification>>[] answers) : ISpeakerVerifier
+    {
+        private readonly List<int> _checked = [];
+
+        // The length of each check's audio, in chunks.
+        public int[] Checked()
+        {
+            lock (_checked)
+            { return _checked.ToArray(); }
+        }
+
+        public Task<SpeakerVerification> VerifyAsync(
+            IReadOnlyList<AudioChunk> speechAudio, long speechMs, SatelliteConfig config, CancellationToken ct,
+            bool enforceMinSpeech = true)
+        {
+            if (Skips(speechMs, config, enforceMinSpeech))
+            {
+                return Task.FromResult(new SpeakerVerification(SpeakerDecision.Skipped));
+            }
+
+            lock (_checked)
+            {
+                _checked.Add(speechAudio.Count);
+                return answers[Math.Min(_checked.Count, answers.Length) - 1]();
+            }
+        }
+
+        public bool Skips(long speechMs, SatelliteConfig config, bool enforceMinSpeech = true) =>
+            enforceMinSpeech && speechMs < minSpeechMs;
+    }
+
+    private static Task<SpeakerVerification> Fran() =>
+        Task.FromResult(new SpeakerVerification(SpeakerDecision.Accepted, 0.91, "fran", "fran"));
+
+    private static Task<SpeakerVerification> Stranger() =>
+        Task.FromResult(new SpeakerVerification(SpeakerDecision.Rejected, 0.213));
 
     // The real SpeakerVerifier's short-utterance skip, with the peak PCM sample standing in for the
     // enrolled voice: a test picks Accepted or Rejected by the tone it streams.
@@ -226,7 +270,7 @@ public partial class SatelliteConnectionTests
             IReadOnlyList<AudioChunk> speechAudio, long speechMs, SatelliteConfig config, CancellationToken ct,
             bool enforceMinSpeech = true)
         {
-            if (enforceMinSpeech && speechMs < minSpeechMs)
+            if (Skips(speechMs, config, enforceMinSpeech))
             {
                 return Task.FromResult(new SpeakerVerification(SpeakerDecision.Skipped));
             }
@@ -234,6 +278,9 @@ public partial class SatelliteConnectionTests
                 ? new SpeakerVerification(SpeakerDecision.Accepted, 0.91, "fran", "fran")
                 : new SpeakerVerification(SpeakerDecision.Rejected, 0.213, null));
         }
+
+        public bool Skips(long speechMs, SatelliteConfig config, bool enforceMinSpeech = true) =>
+            enforceMinSpeech && speechMs < minSpeechMs;
 
         private static short PeakSample(IReadOnlyList<AudioChunk> chunks)
         {

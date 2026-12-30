@@ -225,12 +225,13 @@ public sealed class WyomingSatelliteHost(
         };
     }
 
-    // The decode runs before the speaker check, so it never goes through TSE: it is the raw chain
-    // under that stage, and a turn TSE would extract from does not take it (TranscribeAsync).
-    private SpeculativeTranscription? Speculation(SatelliteSession session) =>
+    // The decode does not wait for the speaker check, so it never goes through TSE: it is the raw chain
+    // under that stage, and a turn TSE would extract from does not take it (TranscribeAsync). The check
+    // judges however little speech there was, since only the claim knows whether it was a follow-up's.
+    private SpeculativeTurn? Speculation(SatelliteSession session) =>
         voiceSettings.Stt.SpeculateAfterMs <= 0
             ? null
-            : new SpeculativeTranscription(
+            : new SpeculativeTurn(
                 speechToText is TseSpeechToText tse ? tse.Inner : speechToText,
                 TimeSpan.FromMilliseconds(voiceSettings.Stt.SpeculateAfterMs),
                 stats => TranscriptionOptionsFactory.Create(session.SatelliteId, session.Config, null, stats),
@@ -240,7 +241,12 @@ public sealed class WyomingSatelliteHost(
                     Outcome = outcome,
                     DurationMs = durationMs,
                     ConversationId = conversationManager.GetActiveConversationId(session.SatelliteId)
-                }.About(session)));
+                }.About(session)),
+                speakerVerifier is null
+                    ? null
+                    : (pause, token) => speakerVerifier.VerifyAsync(
+                        pause.EndedAfter(TimeSpan.FromMilliseconds(settings.TrailingSilenceMs)),
+                        pause.Stats.SpeechMs, session.Config, token, enforceMinSpeech: false));
 
     // Early-close speaker check: verify the audio captured so far and, if it is an unknown voice
     // (e.g. background TV that latched as speech), reject it now so the loop closes the capture
@@ -280,8 +286,8 @@ public sealed class WyomingSatelliteHost(
         return true;
     }
 
-    // Verification runs before the STT stopwatch starts, so without this the ONNX embedding is pure
-    // invisible latency. The two passes report under
+    // Verification runs before the STT stopwatch starts, so without this what the turn waits for the ONNX
+    // embedding is pure invisible latency. The two passes report under
     // DIFFERENT metrics — the final inline pass (SpeakerVerifyMs) is additive within the turn
     // decomposition, while the early pass (SpeakerVerifyEarlyMs) runs concurrently with the user
     // still speaking and overlaps the utterance, so averaging them together is meaningless. Outcome
@@ -318,7 +324,7 @@ public sealed class WyomingSatelliteHost(
     // than the loop blocking forever on a reply handshake the agent will never complete.
     private async Task<bool> TranscribeAndDispatchAsync(
         SatelliteSession session, UtteranceCapture capture, bool isFollowUp,
-        SpeculativeTranscription? speculation, CancellationToken ct)
+        SpeculativeTurn? speculation, CancellationToken ct)
     {
         // Claimed before anything can return early, so a capture that is rejected or fails never
         // leaves its decode running into the next turn; Discard is a no-op once the turn used it.
@@ -347,9 +353,8 @@ public sealed class WyomingSatelliteHost(
                 // verified and rejected rather than passed through. First-turn captures keep the
                 // skip so a genuinely brief opening command stays safe.
                 var verifySw = Stopwatch.StartNew();
-                verification = await speakerVerifier.VerifyAsync(
-                    capture.BufferedAudio, capture.Stats.SpeechMs, session.Config, ct,
-                    enforceMinSpeech: !isFollowUp);
+                verification = await CheckSpeakerAsync(
+                    speakerVerifier, session, capture, enforceMinSpeech: !isFollowUp, speculative, ct);
                 verifySw.Stop();
                 PublishVerifyLatency(
                     VoiceMetric.SpeakerVerifyMs, session, verifySw.ElapsedMilliseconds,
@@ -439,6 +444,21 @@ public sealed class WyomingSatelliteHost(
         }
     }
 
+    // The check started at the pause the capture ended on, which was given this capture's audio but for the
+    // silence it stood in for; or the capture's own, when there was none, it failed, or this turn is one
+    // the verifier lets through unjudged. SpeakerVerifyMs, timed by the caller, is then what the turn
+    // still had to wait, as SttLatencyMs is for the decode.
+    private static async Task<SpeakerVerification> CheckSpeakerAsync(
+        ISpeakerVerifier verifier, SatelliteSession session, UtteranceCapture capture, bool enforceMinSpeech,
+        SpeculativeTurn.Attempt? speculative, CancellationToken ct)
+    {
+        var speechMs = capture.Stats.SpeechMs;
+        return speculative is not null && !verifier.Skips(speechMs, session.Config, enforceMinSpeech)
+            && await speculative.CheckedSpeakerAsync(ct) is { } early
+                ? early
+                : await verifier.VerifyAsync(capture.BufferedAudio, speechMs, session.Config, ct, enforceMinSpeech);
+    }
+
     // The decode started at the pause the capture ended on, when it can stand in for the chain's:
     // TSE would have passed this turn through untouched (it has no target, or the room is quiet).
     // Otherwise, or if it failed, the capture is decoded the ordinary way. SttLatencyMs, timed by
@@ -446,7 +466,7 @@ public sealed class WyomingSatelliteHost(
     // the endpoint tail — which keeps the turn's spans tiling.
     private async Task<TranscriptionResult> TranscribeAsync(
         UtteranceCapture capture, TranscriptionOptions options,
-        SpeculativeTranscription.Attempt? speculative, CancellationToken ct)
+        SpeculativeTurn.Attempt? speculative, CancellationToken ct)
     {
         var tse = speechToText as TseSpeechToText;
         if (speculative is not null && (tse is null || tse.Skips(options))

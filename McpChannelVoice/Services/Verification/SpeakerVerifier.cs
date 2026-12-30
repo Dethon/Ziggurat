@@ -40,8 +40,7 @@ public sealed class SpeakerVerifier : ISpeakerVerifier
         IReadOnlyList<AudioChunk> captureAudio, long speechMs, SatelliteConfig config, CancellationToken ct,
         bool enforceMinSpeech = true)
     {
-        if (!config.ResolveVerificationEnabled(_settings)
-            || (enforceMinSpeech && speechMs < _settings.MinVerifySpeechMs))
+        if (Skips(speechMs, config, enforceMinSpeech))
         {
             return new SpeakerVerification(SpeakerDecision.Skipped);
         }
@@ -79,6 +78,10 @@ public sealed class SpeakerVerifier : ISpeakerVerifier
             return new SpeakerVerification(SpeakerDecision.Unavailable);
         }
     }
+
+    public bool Skips(long speechMs, SatelliteConfig config, bool enforceMinSpeech = true) =>
+        !config.ResolveVerificationEnabled(_settings)
+        || (enforceMinSpeech && speechMs < _settings.MinVerifySpeechMs);
 
     // Duration-aware accept bar: embeddings of short utterances are unreliable (genuine speech
     // collapses toward the impostor band under ~2s), so the bar ramps linearly from the short

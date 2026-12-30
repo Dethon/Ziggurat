@@ -1,5 +1,6 @@
 using Domain.DTOs.Metrics.Enums;
 using McpChannelVoice.Services.Tse;
+using McpChannelVoice.Services.Verification;
 using McpChannelVoice.Settings;
 using Moq;
 using Shouldly;
@@ -192,6 +193,141 @@ public partial class SatelliteConnectionTests
         await UntilAsync(() => h.WrittenOfType("transcript").Count > 0, TimeSpan.FromSeconds(10));
         await UntilAsync(() => h.PublishedOf(VoiceMetric.SpeculativeSttMs).Length == 1, TimeSpan.FromSeconds(5));
         h.PublishedOf(VoiceMetric.SpeculativeSttMs).Single().Outcome.ShouldBe("discarded");
+
+        await StopAsync(run, cts);
+    }
+
+    // The check runs beside the decode, inside the trailing silence, rather than after it. It hears the
+    // capture as the gate will end it — 1 + 10 + 2 chunks and the four of silence still to come — since a
+    // shorter tail scores every voice higher against bars tuned on whole captures.
+    [Fact]
+    public async Task Speculation_SpeakerCheck_RunsAtThePauseOnTheAudioTheTurnWillEndWith()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var h = SpeculatingHarness();
+        var verifier = new ScriptedVerifier(minSpeechMs: 800, Fran);
+        h.Verifier = verifier;
+        h.Accounts = new FakeAccountResolver().Holding("fran", "t-home", "Fran");
+        var connection = h.Build();
+        var run = connection.RunAsync(h.Events, cts.Token);
+
+        h.SendWake();
+        h.SendAudio(0, 1);
+        h.SendAudio(8000, 10);
+        h.SendAudio(0, 3);
+        await UntilAsync(() => verifier.Checked().Length == 1, TimeSpan.FromSeconds(10));
+        connection.Mic.IsOpen.ShouldBeTrue();
+
+        h.SendAudio(0, 5);
+        (await h.Emitter.FirstAsync(TimeSpan.FromSeconds(10), cts.Token)).Sender.ShouldBe("Fran");
+        verifier.Checked().ShouldBe([17]);
+        h.PublishedOf(VoiceMetric.SpeakerVerifyMs).ShouldHaveSingleItem().Similarity.ShouldBe(0.91);
+
+        await StopAsync(run, cts);
+    }
+
+    [Fact]
+    public async Task Speculation_SpeechResumesAfterThePause_TheEarlierSpeakerCheckDecidesNothing()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var h = SpeculatingHarness();
+        var verifier = new ScriptedVerifier(minSpeechMs: 800, Stranger, Fran);
+        h.Verifier = verifier;
+        h.Accounts = new FakeAccountResolver().Holding("fran", "t-home", "Fran");
+        var connection = h.Build();
+        var run = connection.RunAsync(h.Events, cts.Token);
+
+        h.SendWake();
+        h.SendAudio(0, 1);
+        h.SendAudio(8000, 10);
+        h.SendAudio(0, 3);
+        await UntilAsync(() => verifier.Checked().Length == 1, TimeSpan.FromSeconds(10));
+        h.SendAudio(8000, 4);
+        h.SendAudio(0, 8);
+
+        (await h.Emitter.FirstAsync(TimeSpan.FromSeconds(10), cts.Token)).Sender.ShouldBe("Fran");
+        verifier.Checked().ShouldBe([17, 24]);
+        h.PublishedOf(VoiceMetric.UtteranceRejected).ShouldBeEmpty();
+
+        await StopAsync(run, cts);
+    }
+
+    // A wake turn too short to judge is let through, whatever the pause's check made of it: the check
+    // starts before anybody asks whether the turn is a wake's or a follow-up's.
+    [Fact]
+    public async Task Speculation_WakeTurnTooShortToJudge_IsNotRejectedByThePausesCheck()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var h = SpeculatingHarness();
+        h.Verifier = new ScriptedVerifier(minSpeechMs: 800, Stranger);
+        var connection = h.Build();
+        var run = connection.RunAsync(h.Events, cts.Token);
+
+        h.SendWake();
+        h.SendAudio(0, 1);
+        h.SendAudio(8000, 4);
+        h.SendAudio(0, 8);
+
+        (await h.Emitter.FirstAsync(TimeSpan.FromSeconds(10), cts.Token)).Content.ShouldBe("chunks:7");
+
+        await StopAsync(run, cts);
+    }
+
+    [Fact]
+    public async Task Speculation_ShortFollowUpByAStranger_IsRejectedByThePausesCheck()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var h = SpeculatingHarness();
+        h.Voice = h.Voice with
+        {
+            FollowUp = new FollowUpSettings { Enabled = true, Chime = false, PlaybackTailMs = 0, WindowMs = 2000 },
+            SpeakerVerification = new SpeakerVerificationSettings { EarlyVerifyMs = 0 }
+        };
+        var verifier = new ScriptedVerifier(minSpeechMs: 800, Fran, Stranger);
+        h.Verifier = verifier;
+        var connection = h.Build();
+        var run = connection.RunAsync(h.Events, cts.Token);
+
+        h.SendWake();
+        h.SendAudio(0, 1);
+        h.SendAudio(8000, 10);
+        h.SendAudio(0, 8);
+        await h.Emitter.ReceivedAtLeastAsync(1, TimeSpan.FromSeconds(10), cts.Token);
+        SpeakOneReplySegment(connection.Session);
+        await UntilAsync(() => connection.Mic.IsOpen, TimeSpan.FromSeconds(10));
+
+        h.SendAudio(0, 1);
+        h.SendAudio(8000, 4);
+        h.SendAudio(0, 8);
+
+        await UntilAsync(() => h.PublishedOf(VoiceMetric.UtteranceRejected).Length == 1, TimeSpan.FromSeconds(10));
+        verifier.Checked().ShouldBe([17, 11]);
+        h.Emitter.Received().Count.ShouldBe(1);
+
+        await StopAsync(run, cts);
+    }
+
+    [Fact]
+    public async Task Speculation_SpeakerCheckFailsAtThePause_TheWholeCaptureIsChecked()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var h = SpeculatingHarness();
+        var verifier = new ScriptedVerifier(
+            minSpeechMs: 800,
+            () => Task.FromException<SpeakerVerification>(new InvalidOperationException("no model")),
+            Fran);
+        h.Verifier = verifier;
+        h.Accounts = new FakeAccountResolver().Holding("fran", "t-home", "Fran");
+        var connection = h.Build();
+        var run = connection.RunAsync(h.Events, cts.Token);
+
+        h.SendWake();
+        h.SendAudio(0, 1);
+        h.SendAudio(8000, 10);
+        h.SendAudio(0, 8);
+
+        (await h.Emitter.FirstAsync(TimeSpan.FromSeconds(10), cts.Token)).Sender.ShouldBe("Fran");
+        verifier.Checked().Length.ShouldBe(2);
 
         await StopAsync(run, cts);
     }

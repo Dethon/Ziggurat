@@ -69,7 +69,7 @@ public sealed class SegmentedSpeechToText(
             {
                 all.Add(chunk);
                 current.Add(chunk);
-                elapsed += ChunkDuration(chunk);
+                elapsed += chunk.Duration;
                 var decision = gate.Process(chunk.Data.Span, chunk.Format.SampleRateHz,
                     chunk.Format.SampleWidthBytes, chunk.Format.Channels);
                 // Ignoring a decision does not disturb the gate: resumed speech resets its
@@ -201,21 +201,7 @@ public sealed class SegmentedSpeechToText(
             : null;
     }
 
-    private static TimeSpan ChunkDuration(AudioChunk chunk)
-    {
-        var bytesPerSecond =
-            chunk.Format.SampleRateHz * chunk.Format.SampleWidthBytes * chunk.Format.Channels;
-        return bytesPerSecond == 0
-            ? TimeSpan.Zero
-            : TimeSpan.FromSeconds((double)chunk.Data.Length / bytesPerSecond);
-    }
-
-    private static double DurationSeconds(IReadOnlyList<AudioChunk> chunks) =>
-        chunks.Sum(c =>
-        {
-            var bytesPerSecond = c.Format.SampleRateHz * c.Format.SampleWidthBytes * c.Format.Channels;
-            return bytesPerSecond == 0 ? 0 : (double)c.Data.Length / bytesPerSecond;
-        });
+    private static double DurationSeconds(IReadOnlyList<AudioChunk> chunks) => chunks.Sum(c => c.Duration.TotalSeconds);
 
     private static void ObserveAndDiscard(Task task) =>
         _ = task.ContinueWith(

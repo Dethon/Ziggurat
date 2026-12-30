@@ -492,4 +492,6 @@ internal sealed class ScriptedSpeakerVerifier : ISpeakerVerifier
         IReadOnlyList<AudioChunk> captureAudio, long speechMs, SatelliteConfig config, CancellationToken ct,
         bool enforceMinSpeech = true) =>
         Task.FromResult(Answer);
+
+    public bool Skips(long speechMs, SatelliteConfig config, bool enforceMinSpeech = true) => false;
 }

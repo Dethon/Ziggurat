@@ -27,7 +27,7 @@ Read `satellite/CLAUDE.md` before touching either side of the wire. All hub audi
 
 - **Whisper and Kokoro are the kit's `lemonade-speech`**, for satellites, WebChat and Telegram alike; the deployment's Lemonade embeds only. A channel never names a model. `STT_MODEL` must agree between the container's pre-pull and the hub's request.
 - **Kokoro pronounces by the voice's language** and detects nothing (`LanguageVoiceTextToSpeech`). A language added needs its `LinguaModel` in the csproj. `VoiceLanguageConfidence` (0.75, user's decision 2026-12-10) moves only with `LinguaLanguageDetectorTests` green.
-- Don't lower `Stt.Streaming.FirstSplitAfterMs` (4 s): split commands decoded as wrong verbs. Speaker verification always sees the full capture.
+- Don't lower `Stt.Streaming.FirstSplitAfterMs` (4 s): split commands decoded as wrong verbs. Speaker verification sees the full capture, or the capture as it will end when it starts at a pause (`CapturePause.EndedAfter`): a shorter silent tail scores strangers higher too.
 - The end-of-utterance noise floor is capped, never raised (an inflated one cuts users off).
 - Every local command carries an explicit local marker: "sube el volumen" is Music Assistant's.
 - **The connection unwind is split on purpose**: release the arbiter registration synchronously before the async drain, or a dead link can win a wake.
