@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Domain.DTOs.Metrics.Enums;
 using Domain.DTOs.Voice;
+using Infrastructure.Clients.Speech;
 using Infrastructure.Voice.Endpointing;
 using McpChannelVoice.Services;
 using McpChannelVoice.Services.WyomingProtocol;
@@ -193,6 +194,42 @@ public partial class SatelliteConnectionTests
 
         await UntilAsync(() => alertCts.IsCancellationRequested, TimeSpan.FromSeconds(5));
         alertCts.IsCancellationRequested.ShouldBeTrue();
+
+        await StopAsync(run, cts);
+    }
+
+    // One a wake, and none for a follow-up, whose reply comes seconds after the last one was said.
+    [Fact]
+    public async Task Wake_WarmsTheSpeechServerInTheSatellitesVoice_AndAFollowUpDoesNot()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var h = new Harness
+        {
+            Voice = new VoiceSettings
+            {
+                AgentId = "mycroft",
+                FollowUp = new FollowUpSettings { Enabled = true, Chime = false, PlaybackTailMs = 0, WindowMs = 2000 },
+                Tts = new TtsSettings { WarmUpAtWake = true, OpenAi = new OpenAiTtsConfig { Voice = "em_santa" } }
+            }
+        };
+        var connection = h.Build();
+        var run = connection.RunAsync(h.Events, cts.Token);
+
+        h.SendWake();
+        await UntilAsync(() => h.Speech.Finished == 1, TimeSpan.FromSeconds(10));
+        h.Speech.Asked.ShouldHaveSingleItem().Voice.ShouldBe("em_santa");
+
+        h.SendAudio(0, 1);
+        h.SendAudio(8000, 4);
+        h.SendAudio(0, 6);
+        await h.Emitter.ReceivedAtLeastAsync(1, TimeSpan.FromSeconds(10), cts.Token);
+        SpeakOneReplySegment(connection.Session);
+        await UntilAsync(() => connection.Mic.IsOpen, TimeSpan.FromSeconds(10));
+        h.SendAudio(0, 1);
+        h.SendAudio(8000, 4);
+        h.SendAudio(0, 6);
+        await h.Emitter.ReceivedAtLeastAsync(2, TimeSpan.FromSeconds(10), cts.Token);
+        h.Speech.Asked.Count.ShouldBe(1);
 
         await StopAsync(run, cts);
     }

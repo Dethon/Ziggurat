@@ -168,17 +168,22 @@ public static class ConfigModule
                 [.. settings.Tts.OpenAi.Voices.Keys], settings.Tts.OpenAi.VoiceLanguageConfidence)
             : null;
 
+        services.AddSingleton(sp => new OpenAiTextToSpeech(
+            sp.GetRequiredService<IHttpClientFactory>(),
+            settings.Tts.OpenAi,
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<OpenAiTextToSpeech>>()));
+        services.AddSingleton(sp => new McpChannelVoice.Services.Tts.SpeechWarmUp(
+            sp.GetRequiredService<OpenAiTextToSpeech>(),
+            settings.Tts,
+            sp.GetRequiredService<ILogger<McpChannelVoice.Services.Tts.SpeechWarmUp>>()));
         // Metered outermost, over everything every caller — replies, announcements, the approval
         // question — is spoken through.
         services.AddSingleton<ITextToSpeech>(sp =>
             new McpChannelVoice.Services.Tts.MeteredTextToSpeech(
                 LanguageVoiceTextToSpeech.Wrap(
                     SilenceTrimmingTextToSpeech.Wrap(
-                        new OpenAiTextToSpeech(
-                            sp.GetRequiredService<IHttpClientFactory>(),
-                            settings.Tts.OpenAi,
-                            sp.GetRequiredService<TimeProvider>(),
-                            sp.GetRequiredService<ILogger<OpenAiTextToSpeech>>()),
+                        sp.GetRequiredService<OpenAiTextToSpeech>(),
                         settings.Tts.OpenAi.TrailingSilenceTrimThreshold),
                     spokenLanguages,
                     settings.Tts.OpenAi),

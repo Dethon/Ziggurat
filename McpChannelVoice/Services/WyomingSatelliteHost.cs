@@ -7,6 +7,7 @@ using Domain.DTOs.Voice;
 using Infrastructure.Voice.Endpointing;
 using McpChannelVoice.Services.Stt;
 using McpChannelVoice.Services.Tse;
+using McpChannelVoice.Services.Tts;
 using McpChannelVoice.Services.Verification;
 using McpChannelVoice.Services.WyomingProtocol;
 using McpChannelVoice.Settings;
@@ -33,7 +34,8 @@ public sealed class WyomingSatelliteHost(
     WakeArbiter arbiter,
     SilenceGateFactory gates,
     ILogger<WyomingSatelliteHost> logger,
-    ISpeakerVerifier? speakerVerifier = null) : IHostedService
+    ISpeakerVerifier? speakerVerifier = null,
+    SpeechWarmUp? speechWarmUp = null) : IHostedService
 {
     private CancellationTokenSource? _cts;
     private readonly List<Task> _connections = [];
@@ -189,9 +191,13 @@ public sealed class WyomingSatelliteHost(
             // Reached only by a wake turn, carrying what the satellite reported about the wake that
             // opened it. A follow-up has no counterpart, so it cannot report a loudness it never
             // measured.
-            onWakeTurn: announcement => PublishVoiceMetric(
-                VoiceMetric.WakeTriggered, session,
-                wakeRms: announcement?.Rms, wakeScore: announcement?.Score),
+            onWakeTurn: announcement =>
+            {
+                PublishVoiceMetric(
+                    VoiceMetric.WakeTriggered, session,
+                    wakeRms: announcement?.Rms, wakeScore: announcement?.Score);
+                speechWarmUp?.Start(session.ResolveVoice(voiceSettings));
+            },
             pauses: speculation);
 
         return new FollowUpConversation(followUp, time)

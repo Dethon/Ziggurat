@@ -10,6 +10,7 @@ using Mcp.Hosting;
 using McpChannelVoice.Services;
 using McpChannelVoice.Services.LocalCommands;
 using McpChannelVoice.Services.Tse;
+using McpChannelVoice.Services.Tts;
 using McpChannelVoice.Services.Verification;
 using McpChannelVoice.Services.WyomingProtocol;
 using McpChannelVoice.Settings;
@@ -46,6 +47,7 @@ public partial class SatelliteConnectionTests
         public string TranscriptText = "hola";
         public ISpeakerVerifier? Verifier;
         public FakeAccountResolver Accounts = new();
+        public readonly WarmedSpeech Speech = new();
         // A conversation's first turn (the usual one-shot command) is a create_conversation round
         // trip to the agent; exaggerated by a test that needs the gap unambiguous.
         public TimeSpan CreateConversationDelay = TimeSpan.Zero;
@@ -142,7 +144,8 @@ public partial class SatelliteConnectionTests
                 TimeProvider.System, Arbiter,
                 new SilenceGateFactory(Voice, Wyoming, TimeProvider.System),
                 NullLogger<WyomingSatelliteHost>.Instance,
-                Verifier);
+                Verifier,
+                new SpeechWarmUp(Speech, Voice.Tts, NullLogger<SpeechWarmUp>.Instance));
 
             return host.CreateConnection(id, Config, WriteAsync);
         }

@@ -173,4 +173,19 @@ public class ConfigModuleTests
         provider.GetRequiredService<IAudioTranscriber>().ShouldBeOfType<MeteredAudioTranscriber>();
         provider.GetRequiredService<ITextToSpeech>().ShouldBeOfType<MeteredTextToSpeech>();
     }
+
+    // The host takes it as an optional service, so one that is not registered goes unnoticed. As shipped it
+    // is on.
+    [Fact]
+    public void ConfigureVoiceChannel_WarmsTheSpeechServerAtAWake()
+    {
+        var shipped = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(
+                Tests.Integration.McpServers.McpServerRegistrations.RepoRoot, "McpChannelVoice/appsettings.json"))
+            .Build().Get<VoiceSettings>()!;
+        using var provider = Build(new VoiceSettings());
+
+        shipped.Tts.WarmUpAtWake.ShouldBeTrue();
+        provider.GetService<SpeechWarmUp>().ShouldNotBeNull();
+    }
 }

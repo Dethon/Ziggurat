@@ -6,6 +6,10 @@ public record TtsSettings
 {
     public OpenAiTtsConfig OpenAi { get; init; } = new();
     public StreamingTtsConfig Streaming { get; init; } = new();
+
+    // Whether a wake has the speech server say something nobody hears, so that a model the box swapped out
+    // since it last spoke is back in memory by the time there is a reply to say.
+    public bool WarmUpAtWake { get; init; }
 }
 
 public record StreamingTtsConfig
