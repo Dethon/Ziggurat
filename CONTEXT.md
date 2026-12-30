@@ -782,9 +782,14 @@ A built app's `app.json`: its name and colour, the directory it serves, what it 
 and fetches, and its background script. Writing one is how a built app is created.
 _Avoid_: config, package.json, web manifest (the apps server makes that one from it)
 
+**Working copy**:
+A published app's files as one conversation has changed them: made at its first write there, its own until
+it publishes, seen by no other. A side chat shares its conversation's.
+_Avoid_: branch, draft, checkout, fork
+
 **Preview**:
-A built app's working tree as it stands, published or not, served on an origin of its own to its
-author alone.
+A built app's files as one conversation sees them, published or not, served on an origin of that
+conversation's own to the app's author alone.
 _Avoid_: draft, staging, dev build
 
 **Page call**:
