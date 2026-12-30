@@ -43,7 +43,7 @@ public sealed partial class AppActions(
         $"Run an app's action in its directory: ./{Publish} commits this conversation's working files and serves them, answering "
         + "the app's link (refused while a served page loads outside code without an exact version and integrity hash, or another conversation "
         + $"published since these files were made: ./{Update} brings what it published into them); "
-        + $"./{History} [--limit N] lists its commits, the served one marked; ./{Rollback} <rev> "
+        + $"./{History} [--limit N] lists its commits, the served one marked, and what other conversations have not published; ./{Rollback} <rev> "
         + $"serves an earlier commit without rewriting history, unpublished work left as it is; ./{Diff} [rev] lists the working files that "
         + $"differ from the served commit, or from <rev>; ./{Restore} [rev] puts them back to it, what they held kept as a commit ./{History} "
         + $"marks, and changes nothing served; ./{Check} [--viewport WxH]... [--path /route] [--only <file>.js]... [--parallel N] opens "
@@ -73,7 +73,8 @@ public sealed partial class AppActions(
             Update when args.Count == 0 => await UpdateAsync(app, cwd, caller, ct),
             Update => Exec(cwd, "", $"{Update} takes no arguments: it brings what is served now into the working files.", 2),
             Restore when args.Count <= 1 => await RestoreAsync(app, cwd, args.FirstOrDefault(), caller, ct),
-            Diff or Restore => Exec(cwd, "", $"usage: ./{action} [rev] — a commit from ./{History}, the served one unless named.", 2),
+            Diff => Exec(cwd, "", $"usage: ./{Diff} [rev] — a commit from ./{History}, the served one unless named.", 2),
+            Restore => Exec(cwd, "", $"usage: ./{Restore} [rev] — a commit, or another conversation, from ./{History}; the served commit unless named.", 2),
             Check => await CheckAsync(app, cwd, args, caller, ct),
             _ => Exec(cwd, "", BareAction.NotFound(action, Actions), BareAction.NotFoundExit)
         };
@@ -110,7 +111,7 @@ public sealed partial class AppActions(
                     + $"./{Update} brings that in; then ./{Check} and ./{Publish}.", 1), null);
             }
 
-            if (await MarkedAsync(files, ct) is { Count: > 0 } marked)
+            if (await MarkedAsync(repository, files.Copy?.Marked ?? [], ct) is { Count: > 0 } marked)
             {
                 return (Exec(cwd, "", $"nothing published: {CheckWords.Listed(marked)} still {(marked.Count == 1 ? "has" : "have")} the marks "
                     + $"./{Update} left where both changed the same lines ({AppRepository.HereMark} … {AppRepository.TheirsMark}): "
@@ -461,8 +462,9 @@ public sealed partial class AppActions(
 
         var lines = commits.Select(c =>
             $"{(c.Sha == app.PublishedCommit ? "*" : " ")} {c.Short}  {c.At.UtcDateTime:yyyy-MM-dd HH:mm}Z  {c.Subject}"
-            + (c.Sha == app.PublishedCommit ? "  (served)" : c.Kept ? $"  (kept by ./{Restore}, never published)" : ""));
-        return Exec(cwd, string.Join("\n", lines) + "\n", "", 0);
+            + (c.Sha == app.PublishedCommit ? "  (served)" : c.Kept ? $"  (kept, never published)" : ""));
+        return Exec(cwd, string.Join("\n", lines) + "\n" + await UnpublishedElsewhereAsync(app, caller, ct)
+            + await IfBehindAsync(app, await copies.SeenByAsync(app, caller.Workspace, ct), ct), "", 0);
     }
 
     // A rollback is the way back to a version that worked, so it serves what was published whatever a

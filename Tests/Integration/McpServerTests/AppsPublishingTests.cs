@@ -167,7 +167,7 @@ public class AppsPublishingTests
         var history = Lines(await server.ExecAsync(AppsServer.Her, "/glucose", "./history"));
         history.Count.ShouldBe(2);
         history[0].ShouldStartWith($"  {kept}");
-        history[0].ShouldEndWith("(kept by ./restore, never published)");
+        history[0].ShouldEndWith("(kept, never published)");
         history[1].ShouldStartWith($"* {served}");
 
         await server.ExecAsync(AppsServer.Her, "/glucose", $"./restore {kept}");

@@ -114,7 +114,21 @@ public sealed class WorkingCopies(BuiltAppStore store, TimeProvider clock)
         return new HeldFiles(app, store.Shared(app), await TurnAsync(app, SharedFiles, ct));
     }
 
-    // The same, of files that are this conversation's to change: a copy, made now where it has none.
+    // Another conversation's own files, by their name, and nothing written to them until they are let go: none where it has
+    // none. Two sets are held at once here alone, by whoever has the household's turn.
+    public async Task<HeldFiles?> HoldNamedAsync(BuiltApp now, string name, CancellationToken ct)
+    {
+        var turn = await TurnAsync(now, name, ct);
+        if (await ReadAsync(now, name, ct) is { } copy)
+        {
+            return new HeldFiles(now, FilesOf(now, copy), turn);
+        }
+
+        turn.Dispose();
+        return null;
+    }
+
+    // As HoldAsync, of files that are this conversation's to change: a copy, made now where it has none.
     public async Task<HeldFiles> HoldToChangeAsync(BuiltApp now, ConversationRef conversation, CancellationToken ct)
     {
         var held = await HoldAsync(now, conversation, ct);
