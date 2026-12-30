@@ -228,6 +228,94 @@ public class SandboxModelkitE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
         result.ShouldContain("outline drawn True on the edge True");
     }
 
+    // A box the camera sees at 60 pixels a unit, 120 by 240 of them, is the picture. One side pulled out half
+    // a unit is 30 pixels too far, a fifth of what is then drawn, and takes with it the marks that name
+    // something on that side: a vertex group, a bone, an object. One given as a place cannot follow the model.
+    [SkippableFact]
+    public async Task AComparisonWithTheVersionBefore_SaysWhichIsNearerThePicture_AndByHowMuch()
+    {
+        var result = await RunAsync(BoxAndItsPicture, """
+            modelkit compare wide.blend --photo cut.png --camera Front --marks marks.json --before right.blend -o worse.png
+            echo --
+            modelkit compare right.blend --photo cut.png --camera Front --marks marks.json --before wide.blend -o better.png | grep -E '^(outline|marks|side):'
+            echo --
+            modelkit compare right.blend --photo cut.png --camera Front --marks marks.json --before right.blend -o same.png | grep -E '^(outline|marks|side):'
+            echo --
+            modelkit compare wide.blend --photo cut.png --camera Front -o alone.png
+            echo '{"side": {"at": "Box/nowhere", "px": [1, 2]}}' > unknown.json
+            modelkit compare wide.blend --photo cut.png --camera Front --marks unknown.json -o unknown.png
+            blender -b right.blend --python-expr "import bpy, os; bpy.data.objects['Box'].name = 'Crate'; bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath('crate.blend'))" > crate.log 2>&1
+            modelkit compare wide.blend --only Box --photo cut.png --camera Front --before crate.blend -o crate.png 2>&1; echo "ended $?"
+            """);
+
+        var runs = result.Split("--\n");
+        runs[0].ShouldContain("outline: 80.0% shared with the picture's, 100.0% in right.blend: worse; 30 px outside it near (389, ");
+        runs[0].ShouldContain("marks: 26.0 px off (root mean square of 4), 0.0 in right.blend: worse");
+        runs[0].ShouldContain("side: 30.0 px off, 0.0 in right.blend: worse");
+        runs[0].ShouldContain("hand: 30.0 px off, 0.0 in right.blend: worse");
+        runs[0].ShouldContain("lamp: 30.0 px off, 0.0 in right.blend: worse");
+        runs[0].ShouldContain("other side: 0.0 px off, 0.0 in right.blend: the same");
+        runs[0].ShouldContain("a place: given as coordinates, which do not move with the model");
+        runs[1].ShouldContain("outline: 100.0% shared with the picture's, 80.0% in wide.blend: better");
+        runs[1].ShouldContain("marks: 0.0 px off (root mean square of 4), 26.0 in wide.blend: better");
+        runs[2].ShouldContain("outline: 100.0% shared with the picture's, 100.0% in right.blend: the same");
+        runs[2].ShouldContain("side: 0.0 px off, 0.0 in right.blend: the same");
+        runs[3].ShouldContain("outline: 80.0% shared with the picture's; 30 px outside it near (389, ");
+        runs[3].ShouldContain("side: Box has no vertex group or bone called nowhere");
+        runs[3].ShouldContain("modelkit: in crate.blend, no object or collection that renders is called Box. There are: Crate\nended 1");
+    }
+
+    // The subject is found by the picture's own transparency (above), by a plain background, whose enclosed
+    // parts count as the subject on both sides, or by a mask. Over a busy one nothing is made up.
+    [SkippableFact]
+    public async Task TheSubjectOfAPicture_IsFoundOnAPlainBackgroundOrInAMask_AndOtherwiseNotScored()
+    {
+        var result = await RunAsync(BoxAndItsPicture, """
+            python3 - <<'PY'
+            from PIL import Image
+            import numpy as np
+            cut = Image.open('cut.png').convert('RGBA')
+            plain = Image.new('RGBA', cut.size, (225, 228, 230, 255)); plain.alpha_composite(cut)
+            plain = np.asarray(plain.convert('RGB')).copy(); plain[180:220, 280:320] = (225, 228, 230)
+            Image.fromarray(plain).save('plain.jpg', quality=88)
+            noise = np.random.default_rng(1).integers(0, 255, (400, 600, 3), np.uint8)
+            Image.composite(cut.convert('RGB'), Image.fromarray(noise), cut.getchannel('A')).save('busy.png')
+            cut.getchannel('A').save('mask.png'); cut.getchannel('A').resize((300, 300)).save('square.png')
+            PY
+            modelkit compare wide.blend --photo plain.jpg --camera Front -o a.png | grep ^outline
+            modelkit compare wide.blend --photo busy.png --camera Front -o b.png | grep ^outline
+            modelkit compare wide.blend --photo busy.png --camera Front --mask mask.png -o c.png | grep ^outline
+            modelkit compare wide.blend --photo busy.png --camera Front --mask square.png -o d.png 2>&1; echo "ended $?"
+            """);
+
+        var said = result.Split('\n');
+        said[0].ShouldMatch("^outline: (79|80)[.][0-9]% shared with the picture's; (29|30|31) px outside it near");
+        said[1].ShouldStartWith("outline: not scored, the picture's background is not plain");
+        said[2].ShouldStartWith("outline: 80.0% shared with the picture's; 30 px outside it near");
+        said[3].ShouldContain("square.png is 300 x 300 and the picture 600 x 400");
+        said[4].ShouldBe("ended 1");
+    }
+
+    // A fit takes the same names, where the model already has the points.
+    [SkippableFact]
+    public async Task AFit_TakesAPointOfTheModelByName()
+    {
+        var result = await RunAsync(BoxAndItsPicture, """
+            python3 - <<'PY'
+            import json
+            at = {f'{x}{y}{z}': [x, y - .5 if y else -.5, z] for x in (-1, 1) for y in (0, 1) for z in (-2, 2)}
+            marks = {name: {'at': p, 'px': [300 + 600 * p[0] / (p[1] + 10.5), 200 - 600 * p[2] / (p[1] + 10.5)]} for name, p in at.items()}
+            marks['side'] = {'at': 'Box/side', 'px': [360, 200]}
+            json.dump(marks, open('named.json', 'w'))
+            PY
+            modelkit fit right.blend named.json --photo cut.png --camera Again -o again.blend
+            blender -b again.blend --python-expr "import bpy; print('SCENES', len(bpy.data.scenes))" 2>&1 | grep -o 'SCENES.*'
+            """);
+
+        result.ShouldContain("side: 0.0 px off");
+        result.ShouldContain("SCENES 1");
+    }
+
     [SkippableFact]
     public async Task APackedFile_IsSmallerThanBlendersOwnCompression_AndOpensTheSame()
     {
@@ -256,6 +344,36 @@ public class SandboxModelkitE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
 
         result.ShouldBe("True");
     }
+
+    // right.blend is what cut.png was taken of, through the camera both files hold; in wide.blend one side of
+    // the box is half a unit out, with the bone and the lamp that are on it.
+    private const string BoxAndItsPicture = """
+        import bpy, json, math, os
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        scene = bpy.context.scene
+        bpy.ops.mesh.primitive_cube_add(size=1); box = bpy.context.object; box.name = 'Box'
+        for v in box.data.vertices: v.co = (v.co.x * 2, v.co.y, v.co.z * 4)
+        front = [v.index for v in box.data.vertices if v.co.y < 0]
+        box.vertex_groups.new(name='side').add([i for i in front if box.data.vertices[i].co.x > 0], 1, 'ADD')
+        box.vertex_groups.new(name='other').add([i for i in front if box.data.vertices[i].co.x < 0], 1, 'ADD')
+        bpy.ops.object.armature_add(location=(1, -.5, 1)); rig = bpy.context.object; rig.name = 'Rig'; rig.data.bones[0].name = 'hand'
+        lamp = bpy.data.objects.new('Lamp', None); lamp.location = (1, -.5, -1); lamp.hide_viewport = True
+        scene.collection.objects.link(lamp)
+        eye = bpy.data.objects.new('Front', bpy.data.cameras.new('Front')); scene.collection.objects.link(eye)
+        eye.data.lens = 36; eye.data.sensor_width = 36
+        eye.location = (0, -10.5, 0); eye.rotation_euler = (math.radians(90), 0, 0)
+        scene.camera = eye; scene.render.resolution_x, scene.render.resolution_y = 600, 400
+        scene.render.engine = 'BLENDER_WORKBENCH'; scene.render.film_transparent = True
+        scene.render.filepath = os.path.abspath('cut.png')
+        bpy.ops.render.render(write_still=True)
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath('right.blend'))
+        for v in box.data.vertices: v.co.x += .5 * (v.co.x > 0)
+        rig.location.x += .5; lamp.location.x += .5
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath('wide.blend'))
+        json.dump({'side': {'at': 'Box/side', 'px': [360, 200]}, 'other side': {'at': 'Box/other', 'px': [240, 200]},
+                   'hand': {'at': 'Rig/hand', 'px': [360, 140]}, 'lamp': {'at': 'Lamp', 'px': [360, 260]},
+                   'a place': {'at': [1, -.5, 2], 'px': [360, 80]}}, open('marks.json', 'w'))
+        """;
 
     // Makes the .blend, then runs the commands over it, and answers what they printed.
     // The software driver that draws here is told to compile its shaders quickly, not well (SandboxToolingE2ETests).

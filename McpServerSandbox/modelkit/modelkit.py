@@ -13,6 +13,7 @@ import tempfile
 
 import bpy
 import numpy as np
+from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -263,6 +264,80 @@ def sheet(objects, out, front=0.0, rest=False, size=460, frame=None):
             f"{x:.4g} along X, {y:.4g} along Y, {z:.4g} high")
 
 
+# The points of a model that marks name
+
+def marks_in(path):
+    with open(path) as file:
+        try:
+            marks = json.load(file)
+        except json.JSONDecodeError as error:
+            raise Refused(f"{path} is not JSON: {error}") from None
+    shaped = 'each mark is {"at": [x, y, z] or the name of a point of the model, "px": [across, down]}'
+    if not isinstance(marks, dict):
+        raise Refused(shaped)
+    for mark in marks.values():
+        try:
+            if not isinstance(mark["at"], str):
+                mark["at"] = np.array(mark["at"], float).reshape(3)
+            mark["px"] = np.array(mark["px"], float).reshape(2)
+        except (KeyError, TypeError, ValueError):
+            raise Refused(shaped) from None
+    return marks
+
+
+def points(names):
+    """Where each named point is in the world, or in words why it is nowhere.
+
+    Evaluated in a scene of their own, as what is drawn is: one hidden in the viewport has no place in the
+    file's own scene. That one is gone again after, because `fit` saves the file."""
+    asked = {}
+    for name in names:
+        owner, _, part = (name, "", "") if name in bpy.data.objects else name.rpartition("/")
+        asked[name] = bpy.data.objects.get(owner), part
+    owners = {o for o, _ in asked.values() if o is not None}
+    hidden = {o: o.hide_viewport for o in owners}
+    scene = bpy.data.scenes.new("modelkit points")
+    try:
+        scene.frame_set(bpy.context.scene.frame_current)
+        for o in owners:
+            o.hide_viewport = False
+            scene.collection.objects.link(o)
+        layer = scene.view_layers[0]
+        layer.update()
+        return {name: f"there is no object for {name}" if o is None else point(o.evaluated_get(layer.depsgraph), part)
+                for name, (o, part) in asked.items()}
+    finally:
+        bpy.data.scenes.remove(scene)
+        for o, was in hidden.items():
+            o.hide_viewport = was
+
+
+def point(shown, part):
+    world = shown.matrix_world
+    if part and shown.type == "ARMATURE" and part in shown.pose.bones:
+        return np.array(world @ shown.pose.bones[part].head)
+    group = shown.vertex_groups.get(part) if part else None
+    if part and group is None:
+        return f"{shown.name} has no vertex group or bone called {part}"
+    if shown.type not in SOLID:
+        return np.array(world.translation)
+    mesh = shown.to_mesh()
+    try:
+        at = placed(mesh, world) if mesh is not None else np.empty((0, 3))
+        if not len(at):
+            return f"{shown.name} has no surface"
+        if group is None:
+            return (at.min(0) + at.max(0)) / 2
+        weights = np.zeros(len(at))
+        for i, vertex in enumerate(mesh.vertices):
+            for member in vertex.groups:
+                if member.group == group.index:
+                    weights[i] = member.weight
+        return weights @ at / weights.sum() if weights.any() else f"nothing of {shown.name} is in its vertex group {part}"
+    finally:
+        shown.to_mesh_clear()
+
+
 # The camera of a picture
 
 def photo_of(path):
@@ -277,11 +352,12 @@ def fit(marks, photo, name, out):
     if len(marks) < 6:
         raise Refused(f"{count(len(marks), 'mark')} will not settle a camera: give six or more, at different depths")
     names = list(marks)
-    try:
-        at = np.array([marks[n]["at"] for n in names], float).reshape(-1, 3)
-        px = np.array([marks[n]["px"] for n in names], float).reshape(-1, 2)
-    except (KeyError, TypeError, ValueError):
-        raise Refused('each mark is {"at": [x, y, z], "px": [across, down]}') from None
+    named = points([mark["at"] for mark in marks.values() if isinstance(mark["at"], str)])
+    nowhere = [where for where in named.values() if isinstance(where, str)]
+    if nowhere:
+        raise Refused("; ".join(nowhere))
+    at = np.array([named[m["at"]] if isinstance(m["at"], str) else m["at"] for m in marks.values()])
+    px = np.array([m["px"] for m in marks.values()])
     width, height = photo_of(photo).size
     middle, centre = at.mean(0), np.array([width, height]) / 2
     size = np.sqrt(((at - middle) ** 2).sum(1).mean())
@@ -355,7 +431,74 @@ def write(path):
 LENS = ("type", "lens", "sensor_width", "sensor_height", "sensor_fit", "shift_x", "shift_y", "ortho_scale", "clip_start", "clip_end")
 
 
-def compare(names, photo, camera, out, before=None, longest=900):
+def subject(photo, mask, size):
+    """Where the picture shows its subject, at `size`, and whether its holes were filled; or in words why
+    that is not known. It is never guessed from the model, which would then agree with itself."""
+    with Image.open(mask or photo) as image:
+        image = ImageOps.exif_transpose(image)
+        clear = "A" in image.getbands() or "transparency" in image.info
+        cut = image.convert("RGBA").getchannel("A") if clear else None
+        if cut is not None and cut.getextrema()[0] > 127:
+            cut = None
+        if mask:
+            whole = photo_of(photo).size
+            if abs(image.width / image.height - whole[0] / whole[1]) > 0.01:
+                raise Refused(f"{mask} is {image.width} x {image.height} and the picture {whole[0]} x {whole[1]}")
+            cut = cut or image.convert("L")
+        picture = np.asarray(image.convert("RGB").resize(size)).astype(int)
+    if cut is not None:
+        found, filled = np.asarray(cut.resize(size)) > 127, False
+    else:
+        from scipy.ndimage import binary_fill_holes, label
+        rim = np.ones(picture.shape[:2], bool)
+        rim[3:-3, 3:-3] = False
+        plain = np.abs(picture - np.median(picture[rim], axis=0)).max(2) <= 24
+        # A figure cut off by the picture's edge leaves part of the rim to itself.
+        if plain[rim].mean() < 0.7:
+            return "the picture's background is not plain: cut its subject out and give it as --mask", False
+        pieces, _ = label(~plain)
+        sizes = np.bincount(pieces.ravel())
+        sizes[0] = 0
+        # What a plain ground encloses may be a white shirt as well as a gap under an arm.
+        found, filled = binary_fill_holes((sizes >= 0.01 * sizes.max())[pieces] & ~plain), True
+    if not found.any() or found.all():
+        return "no subject was found in the " + ("mask" if mask else "picture"), False
+    return found, filled
+
+
+def beyond(one, other):
+    """How far `one` reaches outside `other`, in pixels, and where."""
+    from scipy.ndimage import distance_transform_edt
+    if not (one & ~other).any():
+        return 0.0, None
+    away = distance_transform_edt(~other) * one
+    down, across = np.unravel_index(away.argmax(), away.shape)
+    return float(away[down, across]), (across, down)
+
+
+def against(now, was, old, sign="", more_is_better=False):
+    """What a number was in the version before, and which of the two is better, going by them as printed."""
+    if was is None:
+        return ""
+    now, was = round(now, 1), round(was, 1)
+    verdict = "the same" if now == was else "better" if (now > was) == more_is_better else "worse"
+    return f", {was:.1f}{sign} in {old}: {verdict}"
+
+
+def edges(flat):
+    """Where the colour changes from one pixel to the next."""
+    flat = flat.astype(int)
+    across = np.abs(np.diff(flat, axis=1)).max(2) > 8
+    down = np.abs(np.diff(flat, axis=0)).max(2) > 8
+    edge = np.zeros(flat.shape[:2], bool)
+    edge[:, 1:] |= across
+    edge[:, :-1] |= across
+    edge[1:] |= down
+    edge[:-1] |= down
+    return edge
+
+
+def compare(names, photo, camera, out, before=None, longest=900, marks=None, mask=None):
     eye = bpy.data.objects.get(camera)
     if eye is None or eye.type != "CAMERA":
         raise Refused(f"there is no camera called {camera}. There are: "
@@ -363,42 +506,105 @@ def compare(names, photo, camera, out, before=None, longest=900):
     pose = eye.evaluated_get(bpy.context.evaluated_depsgraph_get()).matrix_world.copy()
     lens = {key: getattr(eye.data, key) for key in LENS}
     picture = photo_of(photo)
+    full = picture.size
     picture.thumbnail((longest, longest))
+    scale = full[0] / picture.width
+    shown, filled = subject(photo, mask, picture.size)
+    marks = marks_in(marks) if marks else {}
+    named = {name: mark for name, mark in marks.items() if isinstance(mark["at"], str)}
 
-    def through(outlines):
+    def through():
+        """The model in clay and in flat colours, and where the picture then has each mark's point."""
+        where = points([mark["at"] for mark in named.values()])
         stage = Stage(pick(bpy.context.scene, names), bpy.context.scene.frame_current)
         for key, value in lens.items():
             setattr(stage.camera.data, key, value)
         stage.camera.matrix_world = pose
         stage.clay()
         clay = on_ground(stage.picture(*picture.size))
-        if not outlines:
-            return clay, None
         stage.flat()
-        flat = np.asarray(stage.picture(*picture.size)).astype(int)
-        across = np.abs(np.diff(flat, axis=1)).max(2) > 8
-        down = np.abs(np.diff(flat, axis=0)).max(2) > 8
-        edge = np.zeros(flat.shape[:2], bool)
-        edge[:, 1:] |= across
-        edge[:, :-1] |= across
-        edge[1:] |= down
-        edge[:-1] |= down
-        drawn = np.asarray(picture).copy()
-        drawn[edge] = (255, 40, 40)
-        return clay, Image.fromarray(drawn)
+        flat = np.asarray(stage.picture(*picture.size))
+        stage.layer.update()
+        seen = {}
+        for name, mark in named.items():
+            at = where[mark["at"]]
+            if not isinstance(at, str):
+                x, y, ahead = world_to_camera_view(stage.scene, stage.camera, Vector(at))
+                at = np.array([x * full[0], (1 - y) * full[1]]) if ahead > 0 else "behind the camera"
+            seen[name] = at
+        return clay, flat, seen
 
-    clay, drawn = through(True)
+    clay, flat, seen = through()
+    drawn = np.asarray(picture).copy()
+    if not isinstance(shown, str):
+        drawn[edges(shown[..., None] * 255)] = (40, 200, 255)
+    drawn[edges(flat[..., :3])] = (255, 40, 40)
+    drawn = Image.fromarray(drawn)
+    pen = ImageDraw.Draw(drawn)
+    for name, at in seen.items():
+        if not isinstance(at, str):
+            meant = marks[name]["px"] / scale
+            pen.line([*meant, *(at / scale)], fill=(255, 220, 0), width=2)
+            pen.ellipse([*(meant - 3), *(meant + 3)], outline=(255, 220, 0), width=2)
     tiles = [("the picture", picture), ("the model's outlines on it", drawn), ("the model", clay)]
+    old, flat_before, seen_before = None, None, {}
     if before:
+        old = os.path.basename(before)
         open_file(before)
-        tiles.append((os.path.basename(before), through(False)[0]))
+        try:
+            clay_before, flat_before, seen_before = through()
+        except Refused as why:
+            raise Refused(f"in {old}, {why}") from None
+        tiles.append((old, clay_before))
     w, h = picture.size
     whole = Image.new("RGB", (w * len(tiles), h + 26), GROUND)
     for i, (text, tile) in enumerate(tiles):
         whole.paste(tile, (i * w, 26))
         ImageDraw.Draw(whole).text((i * w + 8, 5), text, fill=(235, 235, 235), font=ImageFont.load_default(15))
     save(whole, out)
-    return f"{out}: {' | '.join(text for text, _ in tiles)}, through {camera}"
+    return "\n".join([f"{out}: {' | '.join(text for text, _ in tiles)}, through {camera}",
+                      told_outline(shown, filled, flat, flat_before, old, scale), *told_marks(marks, seen, seen_before, old)])
+
+
+def told_outline(shown, filled, flat, flat_before, old, scale):
+    """How much of the picture's subject and the model is common to both, and where they are furthest apart."""
+    from scipy.ndimage import binary_fill_holes
+    if isinstance(shown, str):
+        return f"outline: not scored, {shown}"
+
+    def drawn(flat):
+        model = flat[..., 3] > 127
+        return binary_fill_holes(model) if filled else model
+
+    def shared(model):
+        return 100 * (model & shown).sum() / (model | shown).sum()
+
+    model = drawn(flat)
+    line = f"outline: {shared(model):.1f}% shared with the picture's"
+    line += against(shared(model), None if flat_before is None else shared(drawn(flat_before)), old, "%", more_is_better=True)
+    for (far, at), side in ((beyond(model, shown), "outside"), (beyond(shown, model), "short of")):
+        if model.any() and far * scale >= 1:
+            line += f"; {far * scale:.0f} px {side} it near ({at[0] * scale:.0f}, {at[1] * scale:.0f})"
+    return line
+
+
+def told_marks(marks, seen, seen_before, old):
+    """How far each mark's point is from where the picture has it: all of them, then the worst first."""
+    def off(places):
+        return {name: float(np.hypot(*(at - marks[name]["px"]))) for name, at in places.items() if not isinstance(at, str)}
+
+    now, was = off(seen), off(seen_before)
+    both = [name for name in now if name in was or not old]
+    lines = []
+    if both:
+        mean, mean_before = (math.sqrt(sum(of[name] ** 2 for name in both) / len(both)) if of else None for of in (now, was))
+        lines.append(f"marks: {mean:.1f} px off (root mean square of {len(both)}){against(mean, mean_before, old)}")
+    for name in sorted(now, key=lambda n: (was.get(n, now[n]) - now[n], -now[n])):
+        lines.append(f"{name}: {now[name]:.1f} px off{against(now[name], was.get(name), old)}"
+                     + (f"; in {old}, {seen_before[name]}" if old and name not in was else ""))
+    lines += [f"{name}: {at}" for name, at in seen.items() if isinstance(at, str)]
+    return lines + [f"{name}: given as coordinates, which do not move with the model: name the point"
+                    for name in marks if name not in seen]
 
 
 # The checks
@@ -634,14 +840,9 @@ def main(asked):
     if command == "sheet":
         return sheet(pick(bpy.context.scene, only), asked["out"], asked["front"], asked["rest"], asked["size"])
     if command == "fit":
-        with open(asked["marks"]) as file:
-            try:
-                marks = json.load(file)
-            except json.JSONDecodeError as error:
-                raise Refused(f"{asked['marks']} is not JSON: {error}") from None
-        return fit(marks, asked["photo"], asked["camera"], asked["out"])
+        return fit(marks_in(asked["marks"]), asked["photo"], asked["camera"], asked["out"])
     if command == "compare":
-        return compare(only, asked["photo"], asked["camera"], asked["out"], asked["before"])
+        return compare(only, asked["photo"], asked["camera"], asked["out"], asked["before"], marks=asked["marks"], mask=asked["mask"])
     return check(only, asked["before"], asked["mirror"], asked["all"])
 
 

@@ -14,6 +14,8 @@ import tempfile
 from compression import zstd
 
 KIT = "/usr/local/share/modelkit.py"
+MARKS = ('JSON: {"left eye": {"at": "Head/eye.L", "px": [across, down]}, ...}; at a point of the model by name (an object for '
+         "its middle, Rig/bone for the bone's head, Object/vertex group) or as [x, y, z], px in the picture from its top left")
 ZSTD, GZIP = b"\x28\xb5\x2f\xfd", b"\x1f\x8b"
 
 
@@ -40,16 +42,20 @@ def arguments():
     sheet.add_argument("--size", type=int, default=460, metavar="PX", help="the longer side of each view (460)")
 
     fit = command("fit", "The camera a picture was taken with, solved from marks and saved in a copy of the .blend.", only=False)
-    fit.add_argument("marks", help='JSON: {"left eye": {"at": [x, y, z], "px": [across, down]}, ...}; at in the model, '
-                     "px in the picture from its top left. Six or more, at different depths")
+    fit.add_argument("marks", help=MARKS + ". Six or more, at different depths")
     fit.add_argument("--photo", required=True)
     fit.add_argument("--camera", required=True, help="its name in the .blend; one already there is replaced")
     fit.add_argument("-o", "--out", required=True, help="the .blend to write")
 
-    compare = command("compare", "The picture, the picture with the model's outlines over it, and the model, through one camera.")
+    compare = command("compare", "The picture, the picture with the model's outlines over it, and the model, through one camera; "
+                      "how much of the two outlines is shared, how far off each mark is, and whether that is better or worse "
+                      "than in an earlier version.")
     compare.add_argument("--photo", required=True)
     compare.add_argument("--camera", required=True)
     compare.add_argument("--before", metavar="OLD.blend", help="and an earlier version through the same camera")
+    compare.add_argument("--marks", metavar="MARKS.json", help=MARKS + ". Only one that names a point moves with the model")
+    compare.add_argument("--mask", metavar="MASK.png", help="white where the picture shows what is compared, black elsewhere; "
+                         "not needed for a picture with a transparent or a plain background")
     compare.add_argument("-o", "--out", required=True)
 
     check = command("check", "Holes, faces turned wrong, surfaces that cross, loose pieces, what the viewport hides from "
@@ -81,7 +87,7 @@ def pack(args):
 
 
 def in_blender(args):
-    for path in filter(None, (args.file, getattr(args, "photo", None), getattr(args, "marks", None), getattr(args, "before", None))):
+    for path in filter(None, (getattr(args, given, None) for given in ("file", "photo", "marks", "mask", "before"))):
         if not os.path.isfile(path):
             sys.exit(f"modelkit: there is no {path}")
     with tempfile.TemporaryDirectory(prefix="modelkit-") as work:

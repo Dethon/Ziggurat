@@ -97,6 +97,10 @@ public static class ClaimExemptions
             "Written on 2026-12-28 with the review. A scenario needs a model of several parts, which takes "
             + "longer than an eval turn has, and a judged check that the worker's prompt says nothing of "
             + "what was changed or is already known to be wrong."),
+        [BlenderModelingSkill.AWorseCorrectionIsUndone.Id] = new(ExemptionKind.Unwritten,
+            "Written on 2026-12-30 with the kit's score. A scenario needs a model already fitted to its "
+            + "pictures, a correction that helps one view and spoils another, and a check of which version "
+            + "the next one was made from."),
         [BlenderModelingSkill.OpensAsItRenders.Id] = new(ExemptionKind.Unwritten,
             "Written on 2026-12-28 with the skill. A scenario needs the delivered .blend opened after the "
             + "turn, each light's viewport visibility held against its render visibility."),
