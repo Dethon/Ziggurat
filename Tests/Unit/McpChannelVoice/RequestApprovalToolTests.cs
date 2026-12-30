@@ -11,6 +11,7 @@ using Domain.DTOs.WebChat;
 using Domain.Judgments;
 using McpChannelVoice.McpTools;
 using McpChannelVoice.Services;
+using McpChannelVoice.Services.Tse;
 using McpChannelVoice.Services.Verification;
 using McpChannelVoice.Settings;
 using Microsoft.Extensions.DependencyInjection;
@@ -96,7 +97,10 @@ public class RequestApprovalToolTests : IDisposable
             .AddSingleton(gates)
             .AddSingleton<IMetricsPublisher>(_metrics)
             .AddSingleton(sp => _reader)
-            .AddSingleton<ISpeakerVerifier>(_verifier)
+            .AddSingleton(new CaptureListener(
+                _verifier, Mock.Of<ITseExtractorClient>(), voice,
+                new TseAuditTrail(null, 0, TimeProvider.System, NullLogger<TseAuditTrail>.Instance), _metrics,
+                NullLogger<CaptureListener>.Instance))
             .AddSingleton<ILogger<RequestApprovalTool>>(NullLogger<RequestApprovalTool>.Instance)
             .AddSingleton<SpokenQuestion>()
             .AddSingleton<ReplySpeaker>()
@@ -491,6 +495,10 @@ internal sealed class ScriptedSpeakerVerifier : ISpeakerVerifier
     public Task<SpeakerVerification> VerifyAsync(
         IReadOnlyList<AudioChunk> captureAudio, long speechMs, SatelliteConfig config, CancellationToken ct,
         bool enforceMinSpeech = true) =>
+        Task.FromResult(Answer);
+
+    public Task<SpeakerVerification> VerifyExtractedAsync(
+        IReadOnlyList<ExtractedVoice> voices, long speechMs, SatelliteConfig config, CancellationToken ct) =>
         Task.FromResult(Answer);
 
     public bool Skips(long speechMs, SatelliteConfig config, bool enforceMinSpeech = true) => false;

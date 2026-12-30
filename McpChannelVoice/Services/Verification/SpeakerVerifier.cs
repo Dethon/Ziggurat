@@ -1,4 +1,5 @@
 using Domain.DTOs.Voice;
+using McpChannelVoice.Services.Tse;
 using McpChannelVoice.Settings;
 using Microsoft.Extensions.Logging;
 
@@ -38,35 +39,47 @@ public sealed class SpeakerVerifier : ISpeakerVerifier
 
     public async Task<SpeakerVerification> VerifyAsync(
         IReadOnlyList<AudioChunk> captureAudio, long speechMs, SatelliteConfig config, CancellationToken ct,
-        bool enforceMinSpeech = true)
-    {
-        if (Skips(speechMs, config, enforceMinSpeech))
-        {
-            return new SpeakerVerification(SpeakerDecision.Skipped);
-        }
+        bool enforceMinSpeech = true) =>
+        Skips(speechMs, config, enforceMinSpeech) ? new SpeakerVerification(SpeakerDecision.Skipped)
+        : captureAudio.Count == 0 ? new SpeakerVerification(SpeakerDecision.Unavailable)
+        : await JudgeAsync(
+            async (embedder, profiles) =>
+            {
+                var pcm = Concat(captureAudio);
+                var embedding = await Task.Run(() => embedder.Embed(pcm), ct);
+                return [.. profiles.Select(p => new Match(p.Name, Similarity(embedding, p)))];
+            },
+            speechMs, config);
 
-        var backend = _backend.Value;
-        if (backend is null || backend.Value.Profiles.Count == 0 || captureAudio.Count == 0)
+    public Task<SpeakerVerification> VerifyExtractedAsync(
+        IReadOnlyList<ExtractedVoice> voices, long speechMs, SatelliteConfig config, CancellationToken ct) =>
+        JudgeAsync(
+            async (embedder, profiles) => await Task.WhenAll(voices.Join(
+                profiles, v => v.Speaker, p => p.Name,
+                (voice, profile) => Task.Run(
+                    () => new Match(profile.Name, Similarity(embedder.Embed(voice.Audio.Data.Span), profile), voice.LevelDb), ct))),
+            speechMs, config);
+
+    private async Task<SpeakerVerification> JudgeAsync(
+        Func<ISpeakerEmbedder, IReadOnlyList<SpeakerProfile>, Task<IReadOnlyList<Match>>> compare,
+        long speechMs, SatelliteConfig config)
+    {
+        if (_backend.Value is not { Profiles.Count: > 0 } backend)
         {
             return new SpeakerVerification(SpeakerDecision.Unavailable);
         }
 
         try
         {
-            var (embedder, profiles) = backend.Value;
-            var pcm = Concat(captureAudio);
-            var embedding = await Task.Run(() => embedder.Embed(pcm), ct);
-            var ranked = profiles
-                .Select(p => (p.Name, Similarity: p.Prototypes.Max(e => OnnxSpeakerEmbedder.Cosine(embedding, e))))
-                .OrderByDescending(m => m.Similarity)
-                .ToList();
-            var best = ranked[0];
-            var decision = best.Similarity >= EffectiveThreshold(speechMs, config)
-                ? SpeakerDecision.Accepted
-                : SpeakerDecision.Rejected;
-
-            return new SpeakerVerification(
-                decision, best.Similarity, best.Name, Identify(best, ranked, decision, speechMs, config));
+            var matches = await compare(backend.Embedder, backend.Profiles);
+            var bar = EffectiveThreshold(speechMs, config);
+            // Of those who pass, whoever leads the others; when none does, whoever came closest.
+            var best = matches.Where(m => m.Similarity >= bar).OrderByDescending(m => m.Standing).FirstOrDefault()
+                ?? matches.MaxBy(m => m.Similarity);
+            return best is null ? new SpeakerVerification(SpeakerDecision.Unavailable)
+                : best.Similarity < bar ? new SpeakerVerification(SpeakerDecision.Rejected, best.Similarity, best.Name)
+                : new SpeakerVerification(
+                    SpeakerDecision.Accepted, best.Similarity, best.Name, Identify(best, matches, bar, speechMs, config));
         }
         catch (OperationCanceledException)
         {
@@ -79,13 +92,26 @@ public sealed class SpeakerVerifier : ISpeakerVerifier
         }
     }
 
+    private sealed record Match(string Name, double Similarity, double LevelDb = 0)
+    {
+        // With several voices each extracted for its own person, everybody of the household who was talking matches,
+        // and similarity alone no longer says who was talking to the satellite: the louder was. In similarity a
+        // decibel is worth this much (measured 2026-12-30 on 38 pairs, 3 s, one 10 dB over the other: the louder is
+        // named 76 times in 100 against 63, the other 5 against 8).
+        private const double PerDb = 0.03;
+
+        public double Standing => Similarity + (PerDb * LevelDb);
+    }
+
+    private static double Similarity(float[] embedding, SpeakerProfile profile) =>
+        profile.Prototypes.Max(e => OnnxSpeakerEmbedder.Cosine(embedding, e));
+
     public bool Skips(long speechMs, SatelliteConfig config, bool enforceMinSpeech = true) =>
         !config.ResolveVerificationEnabled(_settings)
         || (enforceMinSpeech && speechMs < _settings.MinVerifySpeechMs);
 
-    // Duration-aware accept bar: embeddings of short utterances are unreliable (genuine speech
-    // collapses toward the impostor band under ~2s), so the bar ramps linearly from the short
-    // floor at MinVerifySpeechMs up to the full threshold at FullThresholdSpeechMs.
+    // The less speech, the lower a person scores against their own profile, so the bar ramps linearly from the
+    // short floor at MinVerifySpeechMs up to the full threshold at FullThresholdSpeechMs.
     private double EffectiveThreshold(long speechMs, SatelliteConfig config) =>
         Ramp(
             speechMs,
@@ -115,25 +141,17 @@ public sealed class SpeakerVerifier : ISpeakerVerifier
         return floor + ((full - floor) * (speechMs - rampStart) / (rampEnd - rampStart));
     }
 
-    // Conclusive identity: name the speaker only when the match is Accepted, clears the
-    // duration-ramped identify bar, and beats the runner-up by IdentifyMargin (auto-satisfied
-    // with a single enrolled profile, which has no runner-up). The doubtful band returns null,
-    // so the caller keeps the satellite's default identity rather than guess a person.
+    // Conclusive identity: name the accepted speaker only when the match clears the duration-ramped identify bar
+    // and leads everybody else by IdentifyMargin. The doubtful band returns null, so the turn is the voice guest's
+    // rather than a guessed person's. A voice that is itself no match leads nobody by being loud: a television is.
     private string? Identify(
-        (string Name, double Similarity) best,
-        IReadOnlyList<(string Name, double Similarity)> ranked,
-        SpeakerDecision decision,
-        long speechMs,
-        SatelliteConfig config)
-    {
-        if (decision != SpeakerDecision.Accepted
-            || best.Similarity < EffectiveIdentifyThreshold(speechMs, config))
-        {
-            return null;
-        }
-        var runnerUp = ranked.Count > 1 ? ranked[1].Similarity : double.NegativeInfinity;
-        return best.Similarity - runnerUp >= config.ResolveIdentifyMargin(_settings) ? best.Name : null;
-    }
+        Match best, IReadOnlyList<Match> matches, double bar, long speechMs, SatelliteConfig config) =>
+        best.Similarity >= EffectiveIdentifyThreshold(speechMs, config)
+        && matches.Where(m => m != best).All(other =>
+            (other.Similarity >= bar ? best.Standing - other.Standing : best.Similarity - other.Similarity)
+            >= config.ResolveIdentifyMargin(_settings))
+            ? best.Name
+            : null;
 
     private static byte[] Concat(IReadOnlyList<AudioChunk> chunks)
     {

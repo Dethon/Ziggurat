@@ -60,7 +60,7 @@ public class SpeakerProfileStoreTests : IDisposable
     {
         var d = Directory.CreateDirectory(Path.Combine(_dir, name)).FullName;
         for (var i = 0; i < wavs.Length; i++)
-        { File.WriteAllBytes(Path.Combine(d, $"sample-{i}.wav"), wavs[i]); }
+        { File.WriteAllBytes(Path.Combine(d, $"enroll-{i}.wav"), wavs[i]); }
     }
 
     [Fact]
@@ -127,7 +127,7 @@ public class SpeakerProfileStoreTests : IDisposable
         var embedder = new FakeEmbedder();
         new SpeakerProfileStore(_dir, embedder, NullLogger<SpeakerProfileStore>.Instance).Load();
 
-        File.WriteAllBytes(Path.Combine(_dir, "fran", "sample-0.wav"), Wav(3000, samples: 3200));
+        File.WriteAllBytes(Path.Combine(_dir, "fran", "enroll-0.wav"), Wav(3000, samples: 3200));
         new SpeakerProfileStore(_dir, embedder, NullLogger<SpeakerProfileStore>.Instance).Load();
 
         embedder.Calls.ShouldBe(2);
@@ -230,5 +230,22 @@ public class SpeakerProfileStoreTests : IDisposable
         var profiles = new SpeakerProfileStore(_dir, new FakeEmbedder(), NullLogger<SpeakerProfileStore>.Instance).Load();
 
         profiles.ShouldBeEmpty();
+    }
+
+    // What the extractor takes for an enrolment (voices.py) is what the hub does: a recording kept beside the takes
+    // would otherwise be a voice to one of them alone.
+    [Fact]
+    public void Load_AnotherRecordingInAPersonsFolder_IsNobodysEnrolment()
+    {
+        WriteVoice("alice", Wav(1000));
+        File.WriteAllBytes(Path.Combine(_dir, "alice", "kept-capture.wav"), Wav(-3000));
+        Directory.CreateDirectory(Path.Combine(_dir, "guest"));
+        File.WriteAllBytes(Path.Combine(_dir, "guest", "kept-capture.wav"), Wav(2000));
+
+        var profile = new SpeakerProfileStore(_dir, new FakeEmbedder(), NullLogger<SpeakerProfileStore>.Instance)
+            .Load().ShouldHaveSingleItem();
+
+        profile.Name.ShouldBe("alice");
+        profile.Prototypes.Count.ShouldBe(1);
     }
 }

@@ -89,6 +89,19 @@ it is offline; nothing fails.
 
    A satellite with no `Address` is never dialled but stays a place to announce to, shown offline.
 
+   **A noisy room.** With `Tse__Mode=Auto` in `.env`, a command given over a television or other people
+   has each enrolled voice (`scripts/enroll-voice.sh`) taken out of the recording before anybody asks whose
+   it is. That starts where the room is louder than 200 before the command (RMS, the `FloorRms` of the voice
+   metrics); a room that needs another figure has its own in `satellites.env`:
+
+   ```bash
+   Satellites__kitchen-01__Tse__NoiseFloorThreshold=120
+   ```
+
+   `Tse__AuditDir=/tse-audit` keeps the last 50 recordings with what was made of them and their scores
+   (`volumes/tse-audit`), to set that room's `Satellites__<id>__Verification__*` bars by. They are recordings
+   of people at home: empty it again when done.
+
 3. **Start it**, from the repository root (base-sdk first: every image builds from it, and `up
    --build` reuses a stale one):
 
@@ -165,7 +178,6 @@ Music Assistant would fight over their ports.
    | Home Assistant | `volumes/homeassistant_config` | `volumes/homeassistant_config` |
    | Music Assistant | `volumes/music-assistant-data` | `volumes/music-assistant-data` |
    | voice profiles, audit | `volumes/voices`, `volumes/tse-audit` | the same |
-   | speech extraction's models | `volumes/tse-models` | `volumes/tse-models` |
    | library's tools | `volumes/qbittorrent_config`, `volumes/jackett_config`, `volumes/jackett_data` | the same |
    | Plex | `volumes/plex_config` | `volumes/plex_config` |
    | filebrowser | `volumes/filebrowser_database`, `volumes/filebrowser_config` | the same |

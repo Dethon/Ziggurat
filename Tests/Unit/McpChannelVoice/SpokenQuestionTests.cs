@@ -5,10 +5,12 @@ using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
 using Domain.DTOs.Voice;
 using McpChannelVoice.Services;
+using McpChannelVoice.Services.Tse;
 using McpChannelVoice.Services.Verification;
 using McpChannelVoice.Services.WyomingProtocol;
 using McpChannelVoice.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Shouldly;
 
 namespace Tests.Unit.McpChannelVoice;
@@ -34,17 +36,21 @@ public class SpokenQuestionTests
         public readonly ArmedClock Clock = new();
         public readonly FakeSpeech Speech = new();
         public readonly ScriptedSpeakerVerifier Voices = new();
+        public readonly Mock<ITseExtractorClient> Extractor = new();
         public readonly RecordingMetricsPublisher Metrics = new();
         public readonly SilenceGateFactory Gates;
         public readonly SatelliteSession Session;
 
         // A satellite plays what it was sent in real time; hearsOnTheClock has that wait on the test's clock.
         public Harness(
-            int playbackTailMs = 0, double? demoteMarginDb = null, GateSettings? gate = null, bool hearsOnTheClock = false)
+            int playbackTailMs = 0, double? demoteMarginDb = null, GateSettings? gate = null, bool hearsOnTheClock = false,
+            TseMode extraction = TseMode.Off)
         {
             var settings = new VoiceSettings
             {
-                FollowUp = new FollowUpSettings { PlaybackTailMs = playbackTailMs, WindowMs = 2000 }
+                FollowUp = new FollowUpSettings { PlaybackTailMs = playbackTailMs, WindowMs = 2000 },
+                Tse = new TseSettings { Mode = extraction },
+                SpeakerVerification = new SpeakerVerificationSettings { Enabled = true }
             };
             Gates = new SilenceGateFactory(
                 settings,
@@ -70,7 +76,11 @@ public class SpokenQuestionTests
             // Streaming, as a satellite is from its wake until the hub ends the conversation.
             Send(0, 1);
             _sut = new SpokenQuestion(
-                Speech, Speech, Gates, settings, Clock, Metrics, NullLogger<SpokenQuestion>.Instance, Voices);
+                Speech, Speech, Gates, settings, Clock, Metrics, NullLogger<SpokenQuestion>.Instance,
+                new CaptureListener(
+                    Voices, Extractor.Object, settings,
+                    new TseAuditTrail(null, 0, Clock, NullLogger<TseAuditTrail>.Instance), Metrics,
+                    NullLogger<CaptureListener>.Instance));
             _playing = Session.Playback.RunAsync(
                 (_, _) => Task.CompletedTask, _pump.Token, hearsOnTheClock ? Clock : TimeProvider.System);
         }
@@ -167,8 +177,7 @@ public class SpokenQuestionTests
         h.Session.Mic.IsOpen.ShouldBeFalse();
     }
 
-    // As anything said to this satellite is: in its language, with its own prompt, and drawn out of the
-    // noise by the voice that was recognised.
+    // As anything said to this satellite is: in its language and with its own prompt.
     [Fact]
     public async Task AnAnswer_IsWrittenDownUnderTheSatellitesOwnSettings()
     {
@@ -180,10 +189,22 @@ public class SpokenQuestionTests
         var options = h.Speech.Transcribed.ShouldHaveSingleItem();
         options.Language.ShouldBe("es");
         options.PromptTemplate.ShouldBe("Mi cocina");
-        options.SatelliteId.ShouldBe("kitchen-01");
         options.Room.ShouldBe("Kitchen");
-        options.TargetSpeaker.ShouldBe("fran");
-        options.NoiseFloorRms.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task AnAnswerInALoudRoom_IsTheVoiceTakenOutOfIt()
+    {
+        await using var h = new Harness(extraction: TseMode.Always);
+        h.Voices.Answer = Recognised("fran");
+        h.Extractor
+            .Setup(e => e.ExtractAsync(It.IsAny<byte[]>(), "kitchen-01", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TseExtractReply(
+                [new ExtractedVoice("fran", new AudioChunk { Data = new byte[6400], Format = AudioFormat.WyomingStandard }, -3)]));
+
+        (await h.AskAndHearAsync(h.SaySomething, asker: _fran)).ShouldBe(new SpokenAnswer.Heard("sí"));
+
+        h.Metrics.Published.OfType<VoiceEvent>().ShouldContain(e => e.Metric == VoiceMetric.TseInvoked && e.Speaker == "fran");
     }
 
     // Another enrolled person's voice, or one nobody enrolled. What they said is not even written down.
