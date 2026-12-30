@@ -1,4 +1,4 @@
-# blender-modeling — description 123 / 125 tokens, body 2007 / 2050 tokens, served by mcp-sandbox
+# blender-modeling — description 123 / 125 tokens, body 2049 / 2050 tokens, served by mcp-sandbox
 
 ================================================================================================
 
@@ -28,7 +28,7 @@ Each stage is fitted to the one before it, so a mistake left in an early stage i
 
 ### Shaping a surface
 
-- A body reads best from rings of quads lofted along the bones under a Subdivision modifier. Whatever a form is made with, keep the vertex order between passes, so what was fitted to the surface can follow it. Primitives fused by a voxel remesh are for the blockout.
+- A body reads best from rings of quads lofted along the bones under a Subdivision modifier. It pulls the surface inside its rings (an 8-point ring loses 10% of its radius, a 12-point one 4%): measure the subdivided surface, not the cage, and widen the rings. Whatever a form is made with, keep the vertex order between passes, so what was fitted to the surface can follow it. Primitives fused by a voxel remesh are for the blockout.
 - Reshape a form over its whole extent and fade out well past the fault. A patch the size of the fault leaves a ridge or a groove at its edge.
 - Where the amount is a matter of taste (rounder, narrower, less prominent), render three amounts from one camera and choose. "Tone it down" is part of the way back.
 
