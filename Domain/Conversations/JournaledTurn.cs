@@ -6,8 +6,8 @@ namespace Domain.Conversations;
 // What a turn read and was asked as it began: how long its line was, its request, and a side chat's news (TurnOnLine).
 public sealed record TurnOpening(int LineLength, IReadOnlyList<ChatMessage> Asked, IReadOnlyList<ChatMessage> News);
 
-// What a turn went through since it was last asked: what the run put after its request, and what it said and did up to a
-// tool's result.
+// What a turn went through since it last told it: what the run put after its request, and what it said and did. A message
+// told in parts is one again by its id.
 public sealed record TurnProgress(IReadOnlyList<ChatMessage> Added, IReadOnlyList<ChatMessage> Said);
 
 // A turn as its journal has it (ITurnJournal).

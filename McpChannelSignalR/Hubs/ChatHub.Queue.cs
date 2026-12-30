@@ -165,20 +165,10 @@ public sealed partial class ChatHub
                 topicId, session?.Identity.ConversationId ?? "(no session: the agent is not told)", handedBack.Count);
             if (session is not null)
             {
-                agentTold = await notificationEmitter.EmitCancelAsync(new ChannelCancelNotification
-                {
-                    ConversationId = session.Identity.ConversationId,
-                    AgentId = session.AgentId,
-                    Timestamp = DateTimeOffset.UtcNow,
-                    ReturnedTurnKeys = [.. handedBack.Select(m => m.Id)]
-                });
+                agentTold = await notificationEmitter.EmitCancelAsync(session.CancelOf(handedBack));
             }
         });
-        if (returned.Count > 0)
-        {
-            await queueNews.TellOrLogAsync(returned[0].Sender);
-            await queueNews.TellReturnedOrLogAsync(returned.Select(m => (m.Sender, m.Message.CorrelationId)));
-        }
+        await queueNews.TellHandedBackOrLogAsync(returned);
 
         // Left pending, it holds the tool call open and the modal on screen over an ended stream. An
         // agent that took the cancel ends the call itself; only with none to tell is it answered here.

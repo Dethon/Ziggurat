@@ -54,6 +54,20 @@ public partial class TurnsKeptInRedisTests
             [("Hola", false), ("Hi.", false), ("Otra", true), (TurnFailure.AgentRestarted, true)]);
     }
 
+    // Their page showed them, and offers to go on from them.
+    [Fact]
+    public async Task WordsItsAgentDiedSaying_AreKeptAsOneThatFailedThereKeepsThem()
+    {
+        await DieInAsync(new Model([new TextContent("Once upon ")]), "Hola", atRequest: 1, onceSaid: true);
+
+        await NextAgentStartsAsync();
+
+        var line = await LineAsync();
+        line.Select(m => (m.Text, m.IsFailedTurn())).ShouldBe(
+            [("Hola", false), ("Once upon ", false), (TurnFailure.AgentRestarted, true)]);
+        Continuation.CanCarryOn(line).ShouldBeTrue();
+    }
+
     [Fact]
     public async Task ARetryItsAgentDiedIn_TakesThePlaceOfWhatItRetried_UnderItsName()
     {
@@ -71,7 +85,7 @@ public partial class TurnsKeptInRedisTests
     [Fact]
     public async Task ASkillLoadedAheadOfTheAnswer_IsKeptWithTheTurn()
     {
-        await DieInAsync(new Model(ACall), "Hola", atRequest: 2, retryOf: null, new PreloadedSkill());
+        await DieInAsync(new Model(ACall), "Hola", atRequest: 2, beside: new PreloadedSkill());
 
         await NextAgentStartsAsync();
 
@@ -138,11 +152,13 @@ public partial class TurnsKeptInRedisTests
         (await NewStore().LeftAsync()).ShouldNotContain(left => left.Key == run);
     }
 
-    // Runs the turn until its model is asked for the given time, and never lets it go on: nothing after that is written.
-    private async Task DieInAsync(Model model, string text, int atRequest, string? retryOf = null, params AIContextProvider[] beside)
+    // Runs the turn until its model is asked for the given time, or has said what it then does, and never lets it go on:
+    // nothing after that is written.
+    private async Task DieInAsync(
+        Model model, string text, int atRequest, string? retryOf = null, bool onceSaid = false, params AIContextProvider[] beside)
     {
         var died = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        model.WhenAsked = async () =>
+        Func<Task> die = async () =>
         {
             if (model.Asked.Count == atRequest)
             {
@@ -150,6 +166,7 @@ public partial class TurnsKeptInRedisTests
                 await Task.Delay(Timeout.Infinite, CancellationToken.None);
             }
         };
+        (model.WhenAsked, model.WhenSaid) = onceSaid ? (model.WhenAsked, die) : (die, model.WhenSaid);
         _ = RunAsync(model, text, stopping: null, retryOf, beside);
         await died.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }

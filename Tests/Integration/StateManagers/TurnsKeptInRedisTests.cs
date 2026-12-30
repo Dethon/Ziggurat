@@ -234,6 +234,9 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
 
         public Func<Task> WhenAsked { get; set; } = () => Task.CompletedTask;
 
+        // Its words have reached the turn by then.
+        public Func<Task> WhenSaid { get; set; } = () => Task.CompletedTask;
+
         public Task<ChatResponse> GetResponseAsync(
             IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
@@ -248,6 +251,7 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
             if (round < rounds.Length)
             {
                 yield return new ChatResponseUpdate(ChatRole.Assistant, [.. rounds[round]]) { MessageId = $"m{round}" };
+                await WhenSaid();
                 cancellationToken.ThrowIfCancellationRequested();
             }
         }

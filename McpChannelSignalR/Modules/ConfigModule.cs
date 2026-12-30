@@ -70,6 +70,7 @@ public static class ConfigModule
             .AddSingleton<AttachmentService>()
             .AddHostedService<AttachmentSweeper>()
             .AddHostedService<QueueDispatcher>()
+            .AddHostedService<LostReplies>()
             .AddHostedService<HouseholdAgentsAnnouncer>()
             .AddHostedService<EndedSessionsListener>();
 

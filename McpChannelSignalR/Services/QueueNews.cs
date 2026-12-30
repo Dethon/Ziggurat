@@ -51,6 +51,16 @@ public sealed class QueueNews(
         }
     }
 
+    // The queue a stop emptied: whoever follows the topic sees it go, and each sender that theirs wait for them.
+    public async Task TellHandedBackOrLogAsync(IReadOnlyList<QueuedMessage> handedBack)
+    {
+        if (handedBack.Count > 0)
+        {
+            await TellOrLogAsync(handedBack[0].Sender);
+            await TellReturnedOrLogAsync(handedBack.Select(m => (m.Sender, m.Message.CorrelationId)));
+        }
+    }
+
     // Messages a stop handed back, told to each of their senders on every page they have open, whatever
     // space it shows: only the sender's own pages may take them. Each telling names the sends it hands
     // back by the ids their pages sent them with, so a page that drew one as sent takes it off, whichever

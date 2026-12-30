@@ -25,7 +25,7 @@ public sealed class ChannelAlerts : IChannelAlerts
         ArgumentNullException.ThrowIfNull(emitter);
         _emitter = emitter;
         _time = time;
-        emitter.AgentArrived += RaiseAgain;
+        emitter.AgentArrived += _ => RaiseAgain();
     }
 
     public async Task<bool> RingAsync(ChannelAlertNotification alert, bool held, CancellationToken ct)

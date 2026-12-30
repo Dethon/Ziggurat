@@ -1,6 +1,7 @@
 ---
 paths:
   - "McpChannelSignalR/Services/StreamService*.cs"
+  - "McpChannelSignalR/Services/LostReplies.cs"
   - "McpChannelSignalR/Hubs/ChatHub.Queue.cs"
   - "McpChannelSignalR/Hubs/ChatHub.Send.cs"
   - "Domain/Monitor/ConversationGroup*.cs"
@@ -31,6 +32,7 @@ Hub, page and agent share these contracts; every wire field added here stays opt
 - **One order to the agent** (`InAgentOrderAsync`, across topics): a stop's cancel, a queued start and a send's emit never interleave; the agent's `_drawnBefore` rests on it.
 - **A turn a service started is announced (`create_conversation`) with its key before its first reply**: the hub takes a reply under a key it was not told of for a turn cut by a stop, which goes on at the agent, and keeps it off the stream running since.
 - A cancel names every turn key it handed back (`ReturnedTurnKeys`, and again in the `ReplyReceipt`), and the agent keeps nothing for them. **A message the hub drew always survives a stop.**
+- **A reply whose agent process died is ended by the hub**, as an error and then a stop, on the first poll of another process (told by the poller's name, never by a gap). A turn still waiting for an agent is left for the new one to run.
 
 ## Steering
 

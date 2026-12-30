@@ -101,3 +101,6 @@ public abstract record Steering;
 public sealed record Steered(QueuedMessage Message) : Steering;
 
 public sealed record SteerRefused(string Refusal) : Steering;
+
+// A reply whose agent died in it, and what waited behind it, back with its senders (StreamService.EndLost).
+public sealed record LostReply(string TopicId, ChannelSession Session, IReadOnlyList<QueuedMessage> HandedBack);

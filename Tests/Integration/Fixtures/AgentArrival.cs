@@ -13,7 +13,7 @@ internal static class AgentArrival
         this McpChannelConnection agent, string endpoint, ChannelNotificationEmitter emitter)
     {
         var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        void onArrived() => arrived.TrySetResult();
+        void onArrived(string? agent) => arrived.TrySetResult();
         emitter.AgentArrived += onArrived;
         try
         {

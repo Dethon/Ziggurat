@@ -1,4 +1,6 @@
 using Domain.DTOs.Channel;
+using Domain.DTOs.WebChat;
+using McpChannelSignalR.Internal;
 
 namespace McpChannelSignalR.Services;
 
@@ -39,6 +41,58 @@ public sealed partial class StreamService
             return stopped;
         }
     }
+
+    // The replies an agent was writing as its process died, each told so, ended and its queue handed back as a stop's is.
+    // `waiting`: the conversations whose message the next agent finds waiting, which it will answer; and a turn no agent
+    // was sent yet is sent to that one. `cancel` tells it what was handed back, ahead of whatever is sent after.
+    // Blocking, for a caller inside that agent's first poll, before which it reads nothing: each step holding the order
+    // to the agent is in memory.
+    public IReadOnlyList<LostReply> EndLost(string told, Func<IReadOnlySet<string>> waiting, Action<LostReply> cancel)
+    {
+        List<(LostReply Reply, EndedStream? Ended)> lost;
+        _agentOrder.Wait();
+        try
+        {
+            lock (_streamLock)
+            {
+                var next = waiting();
+                lost =
+                [
+                    .. _topics.Values.Select(t => t.Running).OfType<RunningQueue>().Where(WasSent).ToList()
+                        .Select(running => (running, Session: SessionOf(running.Stream.TopicId)))
+                        .Where(l => l.Session is not null && !next.Contains(l.Session.Identity.ConversationId))
+                        .Select(l => EndLost(l.running, l.Session!, told))
+                ];
+            }
+
+            lost.ForEach(l => cancel(l.Reply));
+        }
+        finally
+        {
+            _agentOrder.Release();
+        }
+
+        lost.ForEach(l => Announce(l.Ended));
+        return [.. lost.Select(l => l.Reply)];
+    }
+
+    // Under _streamLock. A phone is told what happened, not the words the reply broke off at.
+    private (LostReply Reply, EndedStream? Ended) EndLost(RunningQueue running, ChannelSession session, string told)
+    {
+        var topicId = running.Stream.TopicId;
+        var aFires = running.RunningIsAFire;
+        Write(topicId, new ChatStreamMessage { Error = told, IsComplete = true, AgentInitiated = aFires });
+        Write(topicId, new ChatStreamMessage { IsComplete = true, MessageId = topicId, AgentInitiated = aFires });
+        var ended = session.SpaceSlug is { } space
+            ? new EndedStream(session, topicId, space, session.TopicName, [new ChatStreamMessage { Content = told }])
+            : null;
+        return (new LostReply(topicId, session, Stop(topicId)), ended);
+    }
+
+    // The stream's turn is with an agent: not a send still being admitted, nor a queued head still being vouched for.
+    private bool WasSent(RunningQueue running) => _prompts.ContainsKey(running.Stream.TopicId) && running.Dispatching.Count == 0;
+
+    private ChannelSession? SessionOf(string topicId) => sessionService.TryGetSession(topicId, out var session) ? session : null;
 
     public IReadOnlyList<QueuedMessage> TakeReturned(string topicId, Account by)
     {

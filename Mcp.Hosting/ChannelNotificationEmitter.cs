@@ -28,12 +28,17 @@ public sealed class ChannelNotificationEmitter
     public DeliveryPolicy Policy => _policy;
 
     // An agent polls that was not there before: gone until now, or begun again and holding nothing of what it was
-    // told in memory alone. What is emitted meanwhile reaches it with this very poll.
-    public event Action AgentArrived
+    // told in memory alone. What is emitted meanwhile reaches it with this very poll. Told by its process's name, the
+    // same on every poll it makes: another name is another process, and the last one's turns are gone with it.
+    public event Action<string?> AgentArrived
     {
         add => _inbox.PollerArrived += value;
         remove => _inbox.PollerArrived -= value;
     }
+
+    // The messages no agent has taken yet.
+    public IEnumerable<ChannelMessageNotification> Waiting() =>
+        _inbox.Waiting().Select(item => item.Message).OfType<ChannelMessageNotification>();
 
     // The token is honoured, not decorative: the callers that pass a real one settle a durable
     // record on the answer — a schedule is deleted or stamped, a routing entry removed, a broker

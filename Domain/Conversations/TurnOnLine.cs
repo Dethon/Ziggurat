@@ -45,8 +45,10 @@ public sealed class TurnOnLine(
     private IReadOnlyList<ChatMessage> _added = [];
 
     // How much of either was told already (TakeProgress).
+    private static readonly TimeSpan _toldEvery = TimeSpan.FromSeconds(2);
     private int _streamedTold;
     private bool _addedTold;
+    private DateTimeOffset _toldAt;
 
     // The place on the line of the last message the turn read; none where there was none.
     public int? LastRead => line.Count == 0 ? null : line.Count - 1;
@@ -77,20 +79,21 @@ public sealed class TurnOnLine(
     public void Resume(IReadOnlyList<ChatMessage> said) =>
         new AgentResponse([.. said]).ToAgentResponseUpdates().ToList().ForEach(Stream);
 
-    // What the turn went through since this was last asked, once it ends on a tool's result, and null until then: a
-    // call with no result is nothing to go on from.
-    public TurnProgress? TakeProgress()
+    // What the turn went through since this last told it: at once where a tool's result is the latest of it, which no turn
+    // may do again, else every so often, and null in between.
+    public TurnProgress? TakeProgress(DateTimeOffset now)
     {
         lock (_telling)
         {
-            if (_streamed is not [.., var last] || !last.Contents.Any(c => c is FunctionResultContent) || _streamedTold == _streamed.Count)
+            if (_streamedTold == _streamed.Count
+                || (now - _toldAt < _toldEvery && !_streamed[^1].Contents.Any(c => c is FunctionResultContent)))
             {
                 return null;
             }
 
             var said = _streamed.Skip(_streamedTold).ToAgentResponse().Messages;
             var added = _addedTold ? [] : Volatile.Read(ref _added);
-            (_streamedTold, _addedTold) = (_streamed.Count, true);
+            (_streamedTold, _addedTold, _toldAt) = (_streamed.Count, true, now);
             return new TurnProgress(added, [.. said]);
         }
     }
