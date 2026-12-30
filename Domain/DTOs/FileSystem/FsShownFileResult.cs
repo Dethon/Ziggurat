@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Domain.DTOs.FileSystem;
 
@@ -13,6 +14,11 @@ public sealed record FsShownFileResult
     public long? SizeBytes { get; init; }
 
     public required bool ShownToPerson { get; init; }
+
+    // A page a chat that draws visuals draws in the reply; one that draws none is sent it as the file.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Visual { get; init; }
+
     public string? Note { get; init; }
 
     // Strict, as every read envelope is, so no other tool's result passes for a shown file.

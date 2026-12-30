@@ -329,7 +329,8 @@ public sealed class MultiAgentFactory(
                     openRouterConfig.SoundListening, () => CreateListeningClient(spec, publisher),
                     loggerFactory?.CreateLogger<SoundListener>())
                 : null,
-            Documents = serviceProvider?.GetService<IDocumentReader>()
+            Documents = serviceProvider?.GetService<IDocumentReader>(),
+            Visuals = serviceProvider?.GetService<IVisualReader>()
         };
     }
 

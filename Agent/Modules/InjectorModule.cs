@@ -23,6 +23,7 @@ using Infrastructure.Clients.Documents;
 using Infrastructure.Clients.Video;
 using Infrastructure.Conversations;
 using Infrastructure.Extensions;
+using Infrastructure.HtmlProcessing;
 using Infrastructure.Judgments;
 using Infrastructure.Metrics;
 using Infrastructure.StateManagers;
@@ -173,6 +174,7 @@ public static class InjectorModule
                     settings.DocumentReading,
                     sp.GetRequiredService<ReadGate>(),
                     sp.GetRequiredService<ILogger<QpdfDocumentReader>>()))
+                .AddSingleton<IVisualReader, VisualReader>()
                 .AddMetricsPublishing("agent")
                 .AddSingleton<ChatThreadResolver>()
                 // One per host: the exec tool mints a call token on it for each sandbox command and
