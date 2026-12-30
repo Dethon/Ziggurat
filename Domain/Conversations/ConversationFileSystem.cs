@@ -33,11 +33,13 @@ public sealed class ConversationFileSystem(Func<Task<IReadOnlyList<ChatMessage>>
     {
         Capabilities = [.. FileSystemOperations.SupportedBy(GetType()).Select(o => o.Capability).OfType<string>()],
         TakesBytes = false,
-        IsListed = false
+        ReachedByCommands = false
     };
 
     public override string DescribeMount =>
-        "This conversation, kept in full: a text file per turn, numbered from the first (0001.md). Read-only.";
+        "This conversation itself, kept in full: one text file per turn, `0001.md` the first. Read-only, and no other "
+        + "conversation is in it. All of it is in front of you already until a summary stands for the start of it: then "
+        + "look here for what the summary leaves out.";
 
     // Whether a call looks into the conversation, by the names the file tools that read give their path.
     public static bool IsLookedInBy(FunctionCallContent call) =>

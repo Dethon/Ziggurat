@@ -58,19 +58,20 @@ public class FileSystemShellSectionTests
         plain.GetTools(execOnly).Single().Description.ShouldNotContain("vfsChanges");
     }
 
-    // One the prompt leaves out is told of where there is use for it, and is no place of a command's: what runs in a sandbox
-    // is anybody's code.
+    // What a command runs is anybody's code, so one mount may keep out of it, and stands in the list as any other: the list
+    // says it is complete, and a path under none of it is out of reach.
     [Fact]
-    public void AMountThatIsNotListed_IsNoWhereInThePrompt_AndNotServedToACommand()
+    public void AMountKeptFromCommands_IsListedLikeAnyOther_AndSaidToBeNoPlaceOfACommands()
     {
-        FileSystemMount unlisted = new("conversation", "/conversation", "This conversation.") { IsListed = false };
+        FileSystemMount kept = new("conversation", "/conversation", "This conversation.") { ReachedByCommands = false };
         var registry = new Mock<IVirtualFileSystemRegistry>();
-        registry.Setup(r => r.GetMounts()).Returns([.. _mounts, unlisted]);
+        registry.Setup(r => r.GetMounts()).Returns([.. _mounts, kept]);
 
         var prompt = new FileSystemToolFeature(registry.Object, bridge: new VfsBridge(new FakeTimeProvider(), new VfsBridgeSettings())).Prompt;
 
-        prompt.ShouldNotBeNull().ShouldContain("/vault");
-        prompt.ShouldNotContain("/conversation");
-        VfsCall.IsServed(unlisted).ShouldBeFalse();
+        prompt.ShouldNotBeNull().ShouldContain("- `/conversation` — This conversation.");
+        prompt.ShouldContain("sees every mount above but the machines and `/conversation` as an ordinary directory");
+        VfsCall.IsServed(kept).ShouldBeFalse();
+        FileSystemToolFeature.ShellSection(_mounts).ShouldContain("but the machines as an ordinary directory");
     }
 }
