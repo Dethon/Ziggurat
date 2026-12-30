@@ -48,6 +48,7 @@ public partial class SatelliteConnectionTests
         public ISpeakerVerifier? Verifier;
         public FakeAccountResolver Accounts = new();
         public readonly WarmedSpeech Speech = new();
+        public readonly PrimedPrompts Prompts = new();
         // A conversation's first turn (the usual one-shot command) is a create_conversation round
         // trip to the agent; exaggerated by a test that needs the gap unambiguous.
         public TimeSpan CreateConversationDelay = TimeSpan.Zero;
@@ -145,7 +146,8 @@ public partial class SatelliteConnectionTests
                 new SilenceGateFactory(Voice, Wyoming, TimeProvider.System),
                 NullLogger<WyomingSatelliteHost>.Instance,
                 Verifier,
-                new SpeechWarmUp(Speech, Voice.Tts, NullLogger<SpeechWarmUp>.Instance));
+                new SpeechWarmUp(Speech, Voice.Tts, NullLogger<SpeechWarmUp>.Instance),
+                new PromptWarmUp(Accounts, Prompts, Voice, NullLogger<PromptWarmUp>.Instance));
 
             return host.CreateConnection(id, Config, WriteAsync);
         }

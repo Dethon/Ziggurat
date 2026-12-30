@@ -12,6 +12,7 @@ Read `satellite/CLAUDE.md` before touching either side of the wire. All hub audi
 - A profile folder is named by account user id; profiles are read at start (rename = restart hub and TSE).
 - **Anything doubtful is the voice guest** (weak match, unknown folder, accounts outage), never the satellite's `Identity`: operators name satellites after people.
 - **Voice keeps no topics; the agent mints them** (`POST /internal/topics`) for whoever the assertion names, never the body. The route rests on the signature and on Caddy never reaching `/internal`.
+- **A wake has the agent's prompt read ahead** (`POST /internal/primed-prompts`), before anyone knows who speaks: whatever one speaker's or one conversation's enters a voice-served prompt or its tools makes the prime, and every other speaker's turn, miss the provider's cache. Each message names its sender instead.
 - **The image ships no satellite and no locality**: they live in the kit's `TenantKit/satellites.env` and `VOICE_LOCALITY`, never `appsettings.json`, which every household's voice would dial.
 
 ## Approvals and alerts

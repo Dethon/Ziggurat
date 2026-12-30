@@ -28,6 +28,7 @@ app.MapVfsBridge();
 app.MapAppCalls();
 app.MapAgentKeys();
 app.MapTopicMinting();
+app.MapPromptPriming();
 app.MapTunnel();
 app.MapConnectedServers(settings.AgentApi.SharedSecret);
 app.MapAgentFires(settings.AgentApi.SharedSecret);

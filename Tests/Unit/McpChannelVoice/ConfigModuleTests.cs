@@ -174,10 +174,10 @@ public class ConfigModuleTests
         provider.GetRequiredService<ITextToSpeech>().ShouldBeOfType<MeteredTextToSpeech>();
     }
 
-    // The host takes it as an optional service, so one that is not registered goes unnoticed. As shipped it
-    // is on.
+    // The host takes each as an optional service, so one that is not registered goes unnoticed. As shipped
+    // both are on.
     [Fact]
-    public void ConfigureVoiceChannel_WarmsTheSpeechServerAtAWake()
+    public void ConfigureVoiceChannel_WarmsTheSpeechServerAndPrimesThePromptAtAWake()
     {
         var shipped = new ConfigurationBuilder()
             .AddJsonFile(Path.Combine(
@@ -187,5 +187,7 @@ public class ConfigModuleTests
 
         shipped.Tts.WarmUpAtWake.ShouldBeTrue();
         provider.GetService<SpeechWarmUp>().ShouldNotBeNull();
+        shipped.PrimePromptAtWake.ShouldBeTrue();
+        provider.GetService<PromptWarmUp>().ShouldNotBeNull();
     }
 }

@@ -10,7 +10,7 @@ paths:
   - "Infrastructure/Agents/HouseholdAccountStanding.cs"
   - "Infrastructure/Clients/Accounts/AssertionVerifierRegistration.cs"
   - "Observability/OperatorGate.cs"
-  - "Agent/App/TopicMintingApi.cs"
+  - "Agent/App/VoiceCaller.cs"
   - "McpChannelSignalR/Hubs/SignedInConnectionFilter.cs"
   - "McpChannelTelegram/Services/TelegramAccess.cs"
   - "McpChannelVoice/Services/TranscriptDispatcher.cs"

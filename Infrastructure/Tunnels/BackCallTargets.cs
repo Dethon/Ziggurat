@@ -1,3 +1,4 @@
+using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Tunnel;
@@ -8,9 +9,10 @@ namespace Infrastructure.Tunnels;
 // The relay's allowlist: for each back-call, the servers that may make it, the deployment service it
 // reaches and the only paths it may ask there, every one a POST. Nothing else a household's server
 // sends is let through — not another accounts route (a tunnel credential's verify, the Telegram bot's,
-// the chat hub's sessions), not any agent route but the bridge's and topic minting — and no back-call from a server it is not for: the accounts back-call mints voice
-// assertions for anybody in the household, so a printer's or an outpost's credential must not reach it,
-// and web search reaches its one key there and none of voice's routes.
+// the chat hub's sessions), not any agent route but the bridge's, topic minting and prompt priming —
+// and no back-call from a server it is not for: the accounts back-call mints voice assertions for
+// anybody in the household, so a printer's or an outpost's credential must not reach it, and web
+// search reaches its one key there and none of voice's routes.
 //
 // The agent's own routes are asked where the agent listens, so the one service named beside it is the
 // accounts service, at the address the relay already verifies credentials at. No back-call reaches a
@@ -29,7 +31,7 @@ public sealed class BackCallTargets(Uri accounts)
         [BackCallProtocol.VfsBridge] = new(Target.Agent,
             new Grant(server => server == HouseholdServerNames.Sandbox, [], [BridgeRoute + "/"])),
         [BackCallProtocol.Topics] = new(Target.Agent,
-            new Grant(IsVoice, [Domain.DTOs.Channel.TopicMinting.Path], [])),
+            new Grant(IsVoice, [TopicMinting.Path, PromptPriming.Path], [])),
         // Every household's server may report on itself; an outpost publishes nothing.
         [BackCallProtocol.Metrics] = new(Target.Relay,
             new Grant(server => OutpostServerName.NameOf(server) is null, [BackCallProtocol.MetricsPath], []))

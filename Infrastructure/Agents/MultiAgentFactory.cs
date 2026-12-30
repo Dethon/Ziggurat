@@ -26,7 +26,7 @@ public sealed class MultiAgentFactory(
     OpenRouterConfig openRouterConfig,
     IDomainToolRegistry domainToolRegistry,
     IMetricsPublisher? metricsPublisher = null,
-    ILoggerFactory? loggerFactory = null) : IAgentFactory
+    ILoggerFactory? loggerFactory = null) : IAgentFactory, IPromptPrimer
 {
     private readonly McpPromptCache _promptCache = new(TimeProvider.System, TimeSpan.FromSeconds(60));
 
@@ -72,6 +72,34 @@ public sealed class MultiAgentFactory(
         string? tenantId = null, CancellationToken ct = default, string? channelId = null,
         bool asksItsPerson = true, string? besideConversationId = null)
     {
+        var (spec, household) = await SpecAsync(
+            agentKey, userId, agentId, account, tenantId, channelId, besideConversationId, ct);
+        return Build(spec, approvalHandler, household.AsBuilt(spec.AgentId), asksItsPerson);
+    }
+
+    // Built as the conversation's agent will be, or the two prompts are two; kept nowhere, since nobody said
+    // anything.
+    public async Task PrimeAsync(
+        string agentId, string householdId, string channelId, bool asksItsPerson, CancellationToken ct)
+    {
+        var household = await definitionProvider.ForHouseholdAsync(householdId, ct);
+        if (household.Suspended || household.Find(agentId) is { SharedRoutingSessionMinutes: null })
+        {
+            return;
+        }
+
+        var (spec, _) = await SpecAsync(
+            new AgentKey($"prime-{Guid.NewGuid():N}", agentId), ServiceSenders.PromptPrime, agentId, account: null,
+            householdId, channelId, besideConversationId: null, ct);
+        await using var agent = Build(
+            spec with { KeepsHistory = false, OwnHistory = null }, new NobodyToAsk(), asksItsPerson: asksItsPerson);
+        await agent.PrimeAsync(channelId, ct);
+    }
+
+    private async Task<(AgentSpec Spec, HouseholdAgents Household)> SpecAsync(
+        AgentKey agentKey, string userId, string? agentId, Account? account, string? tenantId, string? channelId,
+        string? besideConversationId, CancellationToken ct)
+    {
         // The household the turn is for runs its own agents (a turn acting for nobody runs the home's).
         // A person's custom agents are registered under their account — household and person — so a
         // turn finds them by the account it acts for, never by its sender, which may be the account's
@@ -115,10 +143,11 @@ public sealed class MultiAgentFactory(
         var lemonade = _lemonadeHosts.For(household.HouseholdId ?? householdId, home: household.Configuration is null or { IsHome: true });
         var spec = AgentSpecProjection.ForAgent(
             definition, agentKey, userId, openRouterConfig, Whitelist(lemonade, payer), lemonade?.Options.Address,
-            _credentials, deployment, _logger, householdId, household, besideConversationId: besideConversationId) with
-        { Lemonade = lemonade };
+            _credentials, deployment, _logger, householdId, household,
+            clock: serviceProvider?.GetService<TimeProvider>(), besideConversationId: besideConversationId) with
+        { Lemonade = lemonade, NamesItsPerson = channelId != ChannelIds.Voice };
 
-        return Build(spec, approvalHandler, household.AsBuilt(definition.Id), asksItsPerson);
+        return (spec, household);
     }
 
     public DisposableAgent CreateSubAgent(
@@ -141,7 +170,7 @@ public sealed class MultiAgentFactory(
 
     // Everything that differs between an agent and a subagent was resolved by the projection,
     // so nothing here asks which one it is building.
-    private DisposableAgent Build(
+    private McpAgent Build(
         AgentSpec spec, IToolApprovalHandler approvalHandler, AgentAsBuilt? builtFrom = null, bool asksItsPerson = false)
     {
         IMetricsPublisher agentPublisher = metricsPublisher is not null
@@ -259,6 +288,13 @@ public sealed class MultiAgentFactory(
             // agent so, and builds it again if not; a worker is never asked.
             builtFrom,
             _turns);
+    }
+
+    // For an agent that runs no call, and so asks nothing.
+    private sealed class NobodyToAsk : IToolApprovalHandler
+    {
+        public Task<ToolApprovalResult> RequestApprovalAsync(ApprovalAsk ask, CancellationToken cancellationToken) =>
+            Task.FromResult(ToolApprovalResult.Rejected);
     }
 
     // Everything file_read needs to show the model a picture, resolved where the spec and the

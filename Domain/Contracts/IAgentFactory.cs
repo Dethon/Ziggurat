@@ -6,10 +6,11 @@ namespace Domain.Contracts;
 
 public interface IAgentFactory
 {
-    // userId is who the turn's sender names, which the agent's prompt reads; account is the account
-    // the turn acts for where its channel knew one, which a person's custom agents are filed under.
-    // The two differ on a chat-client turn, whose sender is the account's display name. Memory reads
-    // neither from here: it takes each turn's own account, since a later turn may be someone else's.
+    // userId is who the turn's sender names, which the agent's prompt reads (a satellite's names nobody,
+    // AgentSpec.NamesItsPerson); account is the account the turn acts for where its channel knew one,
+    // which a person's custom agents are filed under. The two differ on a chat-client turn, whose sender
+    // is the account's display name. Memory reads neither from here: it takes each turn's own account,
+    // since a later turn may be someone else's.
     //
     // tenantId is the household the turn is for — a person's, or the guest's — whose agents it runs
     // and whose own servers the agent reaches. Null for a turn that acts for nobody, which runs the

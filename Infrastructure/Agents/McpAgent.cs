@@ -43,7 +43,7 @@ public sealed class McpAgent : DisposableAgent
     private readonly AgentInstructions _instructions;
     private readonly TurnConfigResolver _turnConfigs;
     private readonly TurnOptions _turnOptions;
-    private readonly string _userId;
+    private readonly string? _promptsPerson;
     private readonly SemaphoreSlim _syncLock = new(1, 1);
     private readonly IMetricsPublisher _metricsPublisher;
     private readonly string _model;
@@ -105,7 +105,7 @@ public sealed class McpAgent : DisposableAgent
         _turnConfigs = new TurnConfigResolver(spec, _logger);
         _turnOptions = new TurnOptions(spec.DisplayName, _logger);
         _description = spec.Description;
-        _userId = spec.UserId;
+        _promptsPerson = spec.NamesItsPerson ? spec.UserId : null;
         _domainTools = domainTools;
         _agentId = spec.AgentId;
         _metricsPublisher = metricsPublisher;
@@ -181,6 +181,38 @@ public sealed class McpAgent : DisposableAgent
         // GetOrCreateSessionAsync makes the subsequent RunStreaming reuse it.
         using var latency = _metricsPublisher.MeasureLatency(LatencyStage.SessionWarmup, _conversationId);
         await GetOrCreateSessionAsync(thread, _reach, _domainTools, ct);
+    }
+
+    // The least any provider takes: OpenAI's refuse a request for fewer.
+    private const int FewestOutputTokens = 16;
+
+    // Sends what a turn on `channelId` would, but for what somebody says in it, and lets the answer go: what
+    // is wanted is the provider having read the prompt. Down the turn's own path from the instructions on,
+    // so the two requests begin alike whatever comes to be added to them.
+    public async Task PrimeAsync(string channelId, CancellationToken ct)
+    {
+        ObjectDisposedException.ThrowIf(_isDisposed == 1, this);
+        var thread = await CreateSessionAsync(ct);
+        var reconciled = await GetOrCreateSessionAsync(thread, _reach, _domainTools, ct);
+
+        var context = new ConversationContext(
+            _agentId, _conversationId, ServiceSenders.PromptPrime, new ReplyTarget(channelId, null));
+        var message = new ChatMessage(ChatRole.User, "(Nobody has spoken yet.)");
+        message.SetSenderId(ServiceSenders.PromptPrime);
+        message.SetAgentId(_agentId);
+        message.SetConversationContext(context);
+        // Already judged, or the preloader would ask which skill this needs.
+        SkillPreloadPending.Attach(message, Task.FromResult(SkillPreload.NotAsked));
+
+        var turnConfig = _turnConfigs.Resolve([message], null);
+        var options = _turnOptions.Build(
+            Surface(reconciled, turnConfig), context, turnConfig, steering: null, mocked: null, saysBeside: _ => { });
+        options.ChatOptions!.MaxOutputTokens = FewestOutputTokens;
+        options.ChatOptions.AdditionalProperties![ToolApprovalChatClient.RunsNoCallsKey] = true;
+
+        await foreach (var _ in _innerAgent.RunStreamingAsync([message], thread, options, ct))
+        {
+        }
     }
 
     // Only what the session already built. Nothing is created here: a caller asking before the
@@ -439,7 +471,7 @@ public sealed class McpAgent : DisposableAgent
             }
 
             var (newSession, reached) = await SessionReach.BuildAsync(reach, new SessionShape(
-                _name, _userId, _description, domainTools, _filesystemEnabledTools, _loggerFactory,
+                _name, _promptsPerson, _description, domainTools, _filesystemEnabledTools, _loggerFactory,
                 _promptCache, _readImages, _bridge, _noTools, _withheldTools, _callTokens,
                 // A write's bare time is read in the household's zone, as the server that keeps the
                 // schedule reads it, so the delegation describes the same instant the server will

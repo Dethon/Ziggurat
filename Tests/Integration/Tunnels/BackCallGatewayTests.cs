@@ -98,6 +98,17 @@ public class BackCallGatewayTests(RedisFixture redis) : IClassFixture<RedisFixtu
         _relay.Reached.ShouldHaveSingleItem().ShouldBe(new ReachedTarget(TopicMinting.Path, _home, "voice", null));
     }
 
+    [Fact]
+    public async Task TheTopicsBackCall_ReachesPromptPrimingNamingTheHouseholdsServer()
+    {
+        var port = await VoiceOfAsync(_home, BackCallProtocol.Topics);
+        var prompts = new AgentPromptsClient(new HttpClient { BaseAddress = Loopback(port) });
+
+        await prompts.PrimeAsync(new PromptPrimeRequest(""), "an-assertion", CancellationToken.None);
+
+        _relay.Reached.ShouldHaveSingleItem().ShouldBe(new ReachedTarget(PromptPriming.Path, _home, "voice", null));
+    }
+
     // What the server says about who it is never reaches the target: the relay's word replaces it.
     [Fact]
     public async Task ABackCall_ReachesItsTargetNamingTheHouseholdsServerOverWhatTheServerClaimed()
@@ -275,6 +286,7 @@ public class BackCallGatewayTests(RedisFixture redis) : IClassFixture<RedisFixtu
         { "vault", BackCallProtocol.Accounts, "accounts/internal/household-config/brave-search" },
         { OutpostServerName.For("laptop"), BackCallProtocol.Accounts, "accounts/internal/resolve" },
         { "printer", BackCallProtocol.Topics, TopicMinting.Path.TrimStart('/') },
+        { "printer", BackCallProtocol.Topics, PromptPriming.Path.TrimStart('/') },
         { HouseholdServerNames.Voice, BackCallProtocol.VfsBridge, $"{BackCallTargets.BridgeRoute.TrimStart('/')}/read?path=/notes/todo.md" },
         { OutpostServerName.For("laptop"), BackCallProtocol.Metrics, BackCallProtocol.MetricsPath.TrimStart('/') }
     };

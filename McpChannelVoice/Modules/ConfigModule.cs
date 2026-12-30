@@ -44,7 +44,7 @@ public static class ConfigModule
             .AddSingleton<IMutableAgentCatalog>(sp => sp.GetRequiredService<MutableAgentCatalog>())
             .AddSingleton(TimeProvider.System)
             // A conversation's topic is the agent's to mint and keep; this server holds no topic store.
-            .AddTopicMinter(settings.Agent);
+            .AddAgentClient(settings.Agent);
 
         services
             .AddSingleton<SatelliteSessionRegistry>()
@@ -177,6 +177,11 @@ public static class ConfigModule
             sp.GetRequiredService<OpenAiTextToSpeech>(),
             settings.Tts,
             sp.GetRequiredService<ILogger<McpChannelVoice.Services.Tts.SpeechWarmUp>>()));
+        services.AddSingleton(sp => new PromptWarmUp(
+            sp.GetRequiredService<IAccountResolver>(),
+            sp.GetRequiredService<IAgentPrompts>(),
+            settings,
+            sp.GetRequiredService<ILogger<PromptWarmUp>>()));
         // Metered outermost, over everything every caller — replies, announcements, the approval
         // question — is spoken through.
         services.AddSingleton<ITextToSpeech>(sp =>

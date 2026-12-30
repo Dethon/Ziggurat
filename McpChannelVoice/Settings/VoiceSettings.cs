@@ -23,6 +23,10 @@ public record VoiceSettings : IMcpHostSettings
     // none, and the agent sends each turn to the voice agent of the household it is for, the one its
     // owner marked on the Agents page (HouseholdAgents.VoiceAgent).
     public string? AgentId { get; init; }
+
+    // Whether a wake that will open a conversation has its prompt read ahead (PromptWarmUp).
+    public bool PrimePromptAtWake { get; init; }
+
     // The metrics feed's alone, and unused when Metrics names a URL: a household's voice posts its
     // events on its metrics back-call (METRICS__URL) and reaches no deployment database.
     public string RedisConnectionString { get; init; } = "redis:6379";

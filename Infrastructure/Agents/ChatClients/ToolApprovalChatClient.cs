@@ -63,6 +63,10 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
     // person).
     public const string AsksNobodyKey = "AsksNobody";
 
+    // Set on the options of a request sent only for the provider to read (McpAgent.PrimeAsync): whatever it
+    // answers is let go, a call among it.
+    public const string RunsNoCallsKey = "RunsNoCalls";
+
     // A turn that asks nobody goes on past a refused call, so a model that keeps calling what cannot be asked
     // would loop to the invocation limit within the ask's timeout, the exec screen asking Jev each time.
     // Counted in rounds, not calls: calls written together are one attempt, and counting them ended an ask
@@ -385,6 +389,16 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         ChatOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        if (options?.AdditionalProperties?.ContainsKey(RunsNoCallsKey) == true)
+        {
+            await foreach (var update in InnerClient.GetStreamingResponseAsync(messages, options, cancellationToken))
+            {
+                yield return update;
+            }
+
+            yield break;
+        }
+
         var contents = new List<AIContent>();
         await foreach (var update in base.GetStreamingResponseAsync(messages, options, cancellationToken))
         {

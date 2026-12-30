@@ -35,7 +35,8 @@ public sealed class WyomingSatelliteHost(
     SilenceGateFactory gates,
     ILogger<WyomingSatelliteHost> logger,
     ISpeakerVerifier? speakerVerifier = null,
-    SpeechWarmUp? speechWarmUp = null) : IHostedService
+    SpeechWarmUp? speechWarmUp = null,
+    PromptWarmUp? promptWarmUp = null) : IHostedService
 {
     private CancellationTokenSource? _cts;
     private readonly List<Task> _connections = [];
@@ -197,6 +198,11 @@ public sealed class WyomingSatelliteHost(
                     VoiceMetric.WakeTriggered, session,
                     wakeRms: announcement?.Rms, wakeScore: announcement?.Score);
                 speechWarmUp?.Start(session.ResolveVoice(voiceSettings));
+                // One going on was read minutes ago, under its own session.
+                if (conversationManager.GetActiveConversationId(session.SatelliteId) is null)
+                {
+                    promptWarmUp?.Start();
+                }
             },
             pauses: speculation);
 

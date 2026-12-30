@@ -95,9 +95,11 @@ public partial class DeploymentConformanceTests
         }
     }
 
-    // A voice topic is minted for whoever the assertion names, with no credential beside it.
-    [Fact]
-    public void TheAgentsTopicMinting_IsNeverRoutedThroughTheProxy()
+    // A voice topic is minted, and a prompt primed, for whoever the assertion names, with no credential beside it.
+    [Theory]
+    [InlineData(TopicMinting.Path)]
+    [InlineData(PromptPriming.Path)]
+    public void WhatAVoiceServerAsksTheAgent_IsNeverRoutedThroughTheProxy(string path)
     {
         var hosts = DeploymentFiles.Caddyfile().Hosts.Where(h => !h.Name.StartsWith('(')).ToList();
 
@@ -105,7 +107,7 @@ public partial class DeploymentConformanceTests
         hosts.ShouldContain(h => h.Routes.Any(r => r.Upstream == "agent:8080"), "a host routes the agent's API");
         foreach (var host in hosts)
         {
-            RouteFor(host, TopicMinting.Path)?.Upstream.ShouldNotBe("agent:8080", host.Name);
+            RouteFor(host, path)?.Upstream.ShouldNotBe("agent:8080", host.Name);
         }
     }
 }

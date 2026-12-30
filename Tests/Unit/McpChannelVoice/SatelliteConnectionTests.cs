@@ -234,6 +234,47 @@ public partial class SatelliteConnectionTests
         await StopAsync(run, cts);
     }
 
+    // A follow-up and a wake during a conversation go on in it, and its prompt was read as it opened.
+    [Fact]
+    public async Task Wake_PrimesThePromptOfAConversationItOpens_AndOfNoneUnderWay()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var h = new Harness
+        {
+            Voice = new VoiceSettings
+            {
+                AgentId = "mycroft", PrimePromptAtWake = true, FollowUp = new FollowUpSettings { Enabled = false }
+            }
+        };
+        var connection = h.Build();
+        var run = connection.RunAsync(h.Events, cts.Token);
+
+        h.SendWake();
+        await UntilAsync(() => h.Prompts.Asked.Count == 1, TimeSpan.FromSeconds(10));
+        h.SendAudio(0, 1);
+        h.SendAudio(8000, 4);
+        h.SendAudio(0, 6);
+        await h.Emitter.ReceivedAtLeastAsync(1, TimeSpan.FromSeconds(10), cts.Token);
+        SpeakOneReplySegment(connection.Session);
+        await UntilAsync(() => !connection.Mic.IsOpen, TimeSpan.FromSeconds(10));
+
+        await UntilAsync(
+            () =>
+            {
+                h.SendWake();
+                return connection.Mic.IsOpen;
+            },
+            TimeSpan.FromSeconds(10));
+        h.SendAudio(0, 1);
+        h.SendAudio(8000, 4);
+        h.SendAudio(0, 6);
+        await h.Emitter.ReceivedAtLeastAsync(2, TimeSpan.FromSeconds(10), cts.Token);
+
+        h.Prompts.Asked.Count.ShouldBe(1);
+
+        await StopAsync(run, cts);
+    }
+
     [Fact]
     public async Task Dispatch_Stamp_IsTakenBeforeTheDispatchSoItsOwnWorkIsMeasured()
     {

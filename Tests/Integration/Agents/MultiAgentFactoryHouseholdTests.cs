@@ -7,10 +7,12 @@ using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
+using Domain.DTOs.Metrics;
 using Domain.Exceptions;
 using Domain.Monitor;
 using Domain.Prompts;
 using Domain.Security;
+using Domain.Skills;
 using Domain.Tools.SubAgents;
 using Infrastructure.Agents;
 using Infrastructure.Agents.ChatClients;
@@ -34,7 +36,7 @@ namespace Tests.Integration.Agents;
 // against a fake model: a turn runs its household's agent, read from the household's configuration —
 // with its name, its custom instructions, its language and its zone in the prompt the model is sent,
 // and only the servers and tools its features leave it.
-public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
+public sealed partial class MultiAgentFactoryHouseholdTests : IAsyncLifetime
 {
     private const string Household = "0123456789abcdef0123456789abcdef";
     private const string Home = "fedcba9876543210fedcba9876543210";
@@ -50,6 +52,9 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
 
     private readonly FakeHouseholds _households = new();
     private readonly KeyReports _reports = new();
+    private readonly Mock<IThreadStateStore> _threads = new();
+    private readonly Mock<ISkillPreloader> _preloader = new();
+    private readonly List<MetricEvent> _published = [];
 
     // The household servers connected now, by name: the vault hosted below once a test puts it here.
     private readonly Dictionary<string, string> _online = [];
@@ -74,6 +79,8 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
+        _preloader.Setup(p => p.PreloadAsync(It.IsAny<SkillPreloadRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SkillPreload.NotAsked);
         _model = await FakeOpenRouter.StartAsync();
         _openAi = await FakeOpenRouter.StartAsync();
         _vault = await InMemoryMcpServer.StartAsync(services => services
@@ -873,7 +880,8 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
     {
         var services = new ServiceCollection()
             .AddSingleton<TimeProvider>(new FakeTimeProvider(_now))
-            .AddSingleton(Mock.Of<IThreadStateStore>())
+            .AddSingleton(_threads.Object)
+            .AddSingleton(_preloader.Object)
             .AddSingleton<IHouseholdKeyReports>(_reports)
             .AddSingleton<IOwnServers>(new InProcessOwnServers(_online))
             .AddSingleton(McpTestSecret.CallTokens)
@@ -892,7 +900,21 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
             new DomainToolRegistry([new SubAgentToolFeature(new SubAgentRegistryOptions
             {
                 SubAgents = [new SubAgentDefinition { Id = "worker", Name = "Worker", McpServerEndpoints = [] }]
-            })]));
+            })]),
+            Publishing());
+    }
+
+    private IMetricsPublisher Publishing()
+    {
+        var publisher = new Mock<IMetricsPublisher>();
+        publisher.Setup(p => p.Publish(It.IsAny<MetricEvent>())).Callback<MetricEvent>(e =>
+        {
+            lock (_published)
+            {
+                _published.Add(e);
+            }
+        });
+        return publisher.Object;
     }
 
     private AgentDefinitionProvider Definitions() =>
@@ -945,11 +967,12 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
 
         public void Add(
             string id, bool isHome, HouseholdSettings settings, AgentsSection agents, FeaturesSection? features = null,
-            string? key = HouseholdKey, IReadOnlyList<string>? ownServers = null, ChatGptPlan? plan = null) =>
+            string? key = HouseholdKey, IReadOnlyList<string>? ownServers = null, ChatGptPlan? plan = null,
+            bool suspended = false) =>
             _households[id] = new AgentHouseholdConfig(
                 id, isHome, settings, agents, features ?? new FeaturesSection(), new SpacesSection(), key,
                 OwnServers: ownServers)
-            { ChatGptPlan = plan };
+            { ChatGptPlan = plan, Suspended = suspended };
 
         public Task<AgentHouseholdConfig> ForAgentAsync(string householdId, CancellationToken ct) =>
             Task.FromResult(householdId == HouseholdConfigProtocol.HomeHousehold

@@ -171,7 +171,7 @@ public sealed class TopicMintingApiTests(TopicSearchFixture redis) : IClassFixtu
 
         refused.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         (await PageAsync(new TopicViewer("alice", Home, SeesAll: true))).ShouldBeEmpty();
-        _errors.ShouldHaveSingleItem().ErrorType.ShouldBe(TopicMintingApi.RefusedErrorType);
+        _errors.ShouldHaveSingleItem().ErrorType.ShouldBe(VoiceCaller.RefusedErrorType);
     }
 
     // A voice server that names no agent — every one, since the household picks who answers aloud —
