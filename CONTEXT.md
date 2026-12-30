@@ -777,6 +777,11 @@ an origin of its own. It reads the household, and changes what it was granted to
 viewing it.
 _Avoid_: app (alone: that is an app behind the proxy, such as WebChat or Sugary), site, widget, mini-app
 
+**Visual**:
+A page an agent made and showed that the chat draws in the reply itself. It runs no script and loads
+nothing, so it is a thing to look at: one that is used, or kept up to date, is a built app.
+_Avoid_: widget, artifact, embed, canvas
+
 **App manifest**:
 A built app's `app.json`: its name and colour, the directory it serves, what it reads, writes, asks with
 and fetches, and its background script. Writing one is how a built app is created.

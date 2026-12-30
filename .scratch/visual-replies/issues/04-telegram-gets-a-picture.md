@@ -1,7 +1,6 @@
 # Telegram gets a picture of a visual
 
 Status: needs-triage
-Blocked by: 01
 
 ## What
 

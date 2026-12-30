@@ -1,6 +1,6 @@
 # Visual replies: a page the agent draws in the chat
 
-Status: ready-for-agent
+Status: needs-triage
 Date: 2026-12-30
 
 Taken from T3 Code's "visual replies". The user settled two points on 2026-12-30: a visual runs no scripts, and
@@ -44,8 +44,8 @@ it calls nothing, reads nothing and writes nothing. Whatever needs live data, so
 6. **Size.** As wide as the reply and as tall as its content, up to 80% of the window. A taller one is cut with a fade
    and opens full screen, where it scrolls; there is no second scroll inside the transcript. A visual keeps its last
    height while the topic is open, so a row drawn again does not jump.
-7. **Links** in a visual open a new tab by the rule a message's links follow (`ChatMarkdown.IsSafe`, private today). WebChat handles
-   the click; the frame never navigates.
+7. **Links** in a visual open a new tab by the rule a message's links follow (`ChatMarkdown.LinkSchemes`). WebChat handles the
+   click; the frame never navigates.
 8. **Controls**: open full screen and download, as a picture has. The frame's title is the page's `<title>`, else the
    file's name.
 9. **Telegram** gets the `.html` file until ticket 04, then a picture. **Voice** is refused as today (`PersonFiles`).
@@ -74,17 +74,6 @@ Hover styles, `<details>`, CSS animation, and a tooltip from an SVG `<title>` (w
 
 Scripts, MCP Apps, finding text inside a visual, visuals in Sugary or built apps, WebChat's own fonts in the frame.
 
-## Tickets
+## What is left
 
-1. `01-a-page-is-judged-and-marked`: the judge, the mark and the stylesheet.
-2. `02-the-frame-in-webchat`: the frame, its policy and its controls.
-3. `03-the-model-knows-when`: the words, and an eval scenario.
-4. `04-telegram-gets-a-picture`: the second step.
-
-01 to 03 ship together: until 02 is in, a marked page is still a chip.
-
-## Docs
-
-`CONTEXT.md`: **Visual**, beside *Built app*. `.claude/rules/channel-attachments.md`: the frame's sandbox and the page's
-`frame-src` hold each other up; the stylesheet's names are a contract between the words, `file_show` and WebChat.
-`README.md`: one line under "Chat anywhere". No ADR unless asked.
+`issues/04-telegram-gets-a-picture`: the second step. The judge, the frame and the model's words are built.
