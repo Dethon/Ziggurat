@@ -114,7 +114,8 @@ public sealed partial class VisualReader : IVisualReader
         return distinct.Count <= MostNamed ? named : $"{named} and {distinct.Count - MostNamed} more";
     }
 
-    [GeneratedRegex("""(?:^|,\s+)\s*(?<address>\S+)""")]
+    // No two runs of spaces side by side: each would try every share of a long one, and the page is not trusted.
+    [GeneratedRegex("""(?:^\s*|,\s+)(?<address>\S+)""")]
     private static partial Regex Candidate { get; }
 
     [GeneratedRegex("""@import\s+["'](?<address>[^"']*)["']""", RegexOptions.IgnoreCase)]

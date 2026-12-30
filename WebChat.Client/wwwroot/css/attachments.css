@@ -222,7 +222,8 @@
     position: relative;
     min-height: 3rem;
     max-height: 80vh;
-    overflow: hidden;
+    /* Not hidden, which a link or a focus inside the frame can still scroll, and nobody could scroll it back. */
+    overflow: clip;
 }
 
 .visual-host.cut::after {

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -74,6 +75,28 @@ public class VisualE2ETests(WebChatE2EFixture fixture)
             var readAgain = Drawn(await StandingPage.OnTheirOtherDeviceAsync(fixture, page, topic));
             await Assertions.Expect(readAgain.ContentFrame.Locator("#bar")).ToBeVisibleAsync();
             (await SettledHeightAsync(readAgain)).ShouldBeInRange(closed - 2, closed + 2);
+
+            // With nobody to ask for the page, the viewer says so: nothing would draw it again.
+            var device = readAgain.Page;
+            var (down, sockets) = (false, new ConcurrentQueue<IWebSocketRoute>());
+            await device.RouteWebSocketAsync(new Regex("/hubs/chat"), socket =>
+            {
+                if (Volatile.Read(ref down))
+                {
+                    _ = socket.CloseAsync();
+                    return;
+                }
+
+                sockets.Enqueue(socket);
+                socket.ConnectToServer();
+            });
+            await device.ReloadAsync();
+            await Assertions.Expect(readAgain.ContentFrame.Locator("#bar")).ToBeVisibleAsync();
+            Volatile.Write(ref down, true);
+            await CutAsync(sockets);
+            await Assertions.Expect(device.Locator(".header .connection-status[data-connection=connected]")).ToHaveCountAsync(0);
+            await device.GetByRole(AriaRole.Button, new() { Name = "Open full screen" }).Last.ClickAsync();
+            await Assertions.Expect(device.Locator(".image-viewer-note")).ToHaveTextAsync("This page could not be opened.");
         }, (1280, 900));
     }
 
@@ -130,41 +153,32 @@ public class VisualE2ETests(WebChatE2EFixture fixture)
             $"""<link rel="stylesheet" href="{away}/sheet"><link rel="prefetch" href="{away}/prefetch"><link rel="preload" as="image" href="{away}/preload">""",
             $"""<object data="{away}/object"></object><embed src="{away}/embed"><iframe src="{away}/frame"></iframe>""",
             $"""<meta http-equiv="refresh" content="0;url={away}/refresh">""",
-            // Pressed below, each at the same spot. The link in a closed shadow is one the chat cannot see
-            // pressed, so the frame alone stands between it and the outside.
+            // Pressed below, each at the same spot.
             $"""<form action="{away}/form"><button class="press">x</button></form>""",
             $"""<a class="press" href="javascript:parent.visualRan='link'">x</a>""",
             $"""<div class="press"><template shadowrootmode="closed"><a style="display:block;height:60px" href="{away}/shadow">x</a></template></div>""",
-            $"""<a class="press" target="_top" href="{away}/pressed">x</a>"""
+            """<a class="press" href="">x</a>""",
+            // Named as what the chat's script asks a document for, which a document answers with the element.
+            $"""<a class="press" target="_top" href="{away}/pressed">x</a><img name="addEventListener"><form name="documentElement"><input name="setAttribute"></form>"""
         ];
         await StandingPage.RunAsync(fixture, async page =>
         {
             var address = page.Url;
             foreach (var html in pages)
             {
-                await page.EvaluateAsync("""
-                    async html => {
-                        document.getElementById('hostile')?.remove();
-                        const host = document.createElement('div');
-                        host.id = 'hostile';
-                        host.style.cssText = 'position:fixed;inset:0;z-index:20000;background:white';
-                        document.body.append(host);
-                        const styled = '<style>.press{position:fixed;inset:0;display:block;width:200px;height:60px}</style>' + html;
-                        const drawn = await visuals.draw(host, URL.createObjectURL(new Blob([styled])), html, 'hostile', false, ['http', 'https']);
-                        if (!drawn) throw new Error('not drawn');
-                    }
-                    """, html);
-                await Assertions.Expect(page.Locator("#hostile iframe")).ToHaveCountAsync(1);
+                (await DrawAsync(page, "<style>body{margin:0}.press{display:block;width:200px;height:60px}</style>" + html)).ShouldBeTrue(html);
+                await Assertions.Expect(page.Locator("#drawn iframe")).ToHaveCountAsync(1);
                 var opened = page.Context.WaitForPageAsync(new() { Timeout = 10_000 });
                 if (html.Contains("press", StringComparison.Ordinal))
                 {
                     await page.Mouse.ClickAsync(60, 30);
+                    await Assertions.Expect(page.Locator("#drawn[data-pressed]")).ToHaveCountAsync(1);
                 }
 
                 if (html.Contains("/pressed", StringComparison.Ordinal))
                 {
                     var tab = await opened;
-                    await tab.WaitForURLAsync($"{away}/pressed");
+                    await Assertions.Expect(tab).ToHaveURLAsync($"{away}/pressed");
                     await tab.CloseAsync();
                 }
                 else
@@ -173,20 +187,71 @@ public class VisualE2ETests(WebChatE2EFixture fixture)
                     await Eventually.Settle();
                 }
 
-                // Still the page it was given, in the chat it was drawn in; where the browser itself stopped the
-                // frame from leaving, its own word for that, which the chat cannot read.
-                var kept = await page.EvaluateAsync<string?>("document.querySelector('#hostile iframe').contentDocument?.URL ?? null");
-                kept.ShouldBe(html.Contains("/shadow", StringComparison.Ordinal) ? null : "about:srcdoc", html);
+                // Still the page it was given, in the chat it was drawn in, and with nothing in it that has a browser
+                // look a name up or open a connection, which no policy stops and nothing here could hear.
+                (await page.EvaluateAsync<string?>("document.querySelector('#drawn iframe').contentDocument?.URL ?? null"))
+                    .ShouldBe("about:srcdoc", html);
+                (await page.EvaluateAsync<int>("document.querySelector('#drawn iframe').contentDocument.querySelectorAll('link, meta[http-equiv]').length"))
+                    .ShouldBe(0, html);
                 page.Url.ShouldBe(address);
             }
 
+            // Led outside by a way the chat did not hear, the frame is stopped by the chat's own page.
+            await page.EvaluateAsync("address => { document.querySelector('#drawn iframe').contentWindow.location.href = address; }", $"{away}/led");
+            await Eventually.Settle();
+
             // The outside was there to be reached all along, and only the pressed link reached it.
             await page.EvaluateAsync("address => fetch(address, { mode: 'no-cors' })", $"{away}/reachable");
-            await page.EvaluateAsync("document.getElementById('hostile').remove()");
+            await page.EvaluateAsync("document.getElementById('drawn').remove()");
             asked.Where(path => path != "/favicon.ico").ShouldBe(["/pressed", "/reachable"]);
             (await page.EvaluateAsync<JsonElement?>("window.visualRan ?? null")).ShouldBeNull();
         }, spoilsIt: true);
     }
+
+    // A page as tall as its window grows with the frame it is given. By a margin, nothing is missing; what comes
+    // after it never fits, and that is a page cut, which says there is more.
+    [SkippableFact]
+    public async Task APageThatGrowsWithItsFrame_IsCut_AndOneWithNowhereToBeDrawnIsNoFailure()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+        await StandingPage.RunAsync(fixture, async page =>
+        {
+            var cut = page.Locator("#drawn.cut");
+            async Task<float> drawnAsync(string html)
+            {
+                await DrawAsync(page, html);
+                await Assertions.Expect(page.Locator("#drawn[style*=height]")).ToHaveCountAsync(1);
+                await Eventually.Settle();
+                return await HeightAsync(page.Locator("#drawn"));
+            }
+
+            const string plan = """<p style="height:200px">A plan</p>""";
+            (await drawnAsync($"""<main style="min-height:100vh">{plan}</main>""")).ShouldBeInRange(200, 260);
+            await Assertions.Expect(cut).ToHaveCountAsync(0);
+            (await drawnAsync($"""<main style="height:100vh">{plan}</main>""")).ShouldBeInRange(200, 260);
+            await Assertions.Expect(cut).ToHaveCountAsync(0);
+
+            await drawnAsync($"""<main style="min-height:100vh">{plan}</main><footer>Where it came from</footer>""");
+            await Assertions.Expect(cut).ToHaveCountAsync(1);
+
+            // The person left the topic while the page was being asked for.
+            (await page.EvaluateAsync<bool>("visuals.draw(null, 'data:text/html,x', 'gone', 'gone', false, [])")).ShouldBeTrue();
+        }, spoilsIt: true);
+    }
+
+    private static Task<bool> DrawAsync(IPage page, string html) => page.EvaluateAsync<bool>("""
+        async html => {
+            document.getElementById('drawn')?.remove();
+            const host = document.createElement('div');
+            host.id = 'drawn';
+            host.style.cssText = 'position:fixed;inset:0 0 auto;z-index:20000;background:white';
+            document.body.append(host);
+            const drawn = await visuals.draw(host, URL.createObjectURL(new Blob([html])), html, 'drawn', false, ['http', 'https']);
+            const page = host.firstChild?.contentDocument;
+            if (page) Document.prototype.addEventListener.call(page, 'click', () => host.dataset.pressed = '', true);
+            return drawn;
+        }
+        """, html);
 
     private static WebApplication Outside(int port, ConcurrentQueue<string> asked)
     {
@@ -232,6 +297,7 @@ public class VisualE2ETests(WebChatE2EFixture fixture)
     private static async Task<float> SettledHeightAsync(ILocator visual)
     {
         await Assertions.Expect(visual.ContentFrame.Locator("#bar")).ToBeVisibleAsync();
+        await Assertions.Expect(visual.Locator("xpath=..")).ToHaveAttributeAsync("style", new Regex("height"));
         var last = await HeightAsync(visual);
         for (var i = 0; i < 40; i++)
         {

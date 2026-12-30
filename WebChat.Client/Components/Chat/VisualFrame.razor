@@ -21,7 +21,7 @@
     private bool _settled;
 
     // Drawn once: the address it is fetched by is spent there, so nothing here runs out as a thumbnail's does.
-    // With no live connection to ask for one, the next render asks.
+    // With no live connection to ask for one, a reply's next render asks; the viewer has none, so it says so.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (_settled)
@@ -37,11 +37,11 @@
             drawn = await DrawAsync();
         }
 
-        if (drawn is null)
+        if (drawn is null && !Whole)
         {
             _settled = false;
         }
-        else if (drawn == false)
+        else if (drawn != true)
         {
             await OnFailed.InvokeAsync();
         }

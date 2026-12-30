@@ -35,8 +35,10 @@ it calls nothing, reads nothing and writes nothing. Whatever needs live data, so
 5. **The frame** (WebChat):
    - `<iframe sandbox="allow-same-origin">` by `srcdoc`. **Never `allow-scripts` beside it**: the two together are no
      sandbox, on the origin the admin API shares.
-   - WebChat puts a policy of its own first in the document: `default-src 'none'; style-src 'unsafe-inline';
-     img-src data:; font-src data:; base-uri 'none'; form-action 'none'`.
+   - The frame starts empty but for a policy of WebChat's: `default-src 'none'; style-src 'unsafe-inline';
+     img-src data:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'`.
+   - The page is read as a tree where nothing in it is fetched, loses its `<link>`s, `<meta http-equiv>`s and frames, and
+     is moved into the frame without being written out again. No policy covers `preconnect` or `dns-prefetch`.
    - WebChat's `index.html` carries `<meta>` `frame-src 'none'`. Without it a link in a visual navigates the frame
      off the machine. As a `<meta>` it ships in the page the service worker caches, together with the frame it guards.
    - The bytes come through the download ticket. `AttachmentEndpoints.Served` still answers HTML as bytes, so no address
@@ -58,13 +60,14 @@ Measured on 2026-12-30 in Chromium 160, Firefox 162 and WebKit 27.2 with Playwri
 | --- | --- |
 | `allow-scripts`, closed policy | the frame navigating itself, `<meta refresh>`, a clicked link (WebRTC not tried) |
 | the same, page with `frame-src 'none'` | WebRTC, in Chromium and WebKit |
-| `allow-same-origin`, page with `frame-src 'none'` | nothing |
+| `allow-same-origin`, page with `frame-src 'none'` | names looked up (Firefox, WebKit) and connections opened (WebKit) ahead of a press |
+| the same, page tamed | nothing |
 
 `webrtc 'block'` changed nothing in Chromium, and removing the constructor is undone by a nested frame. In the chosen
 frame none of nine ways to run a script ran. Without scripts the page can also measure the frame directly and theme
 it live; both, and a click heard by the page, work in all three engines.
 
-`probe.mjs`, beside this file, repeats the test. Its control column, without the page's policy, must leak.
+`probe.mjs`, beside this file, repeats the test. Its "bare" columns, the same page with no policy, must leak.
 
 ## What a visual can still do
 

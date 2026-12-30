@@ -55,6 +55,13 @@ public class VisualReaderTests
         new VisualReader().Read(Encoding.Latin1.GetBytes("<p>Cáceres</p>")).ShouldBeOfType<VisualReading.AFile>().Reason.ShouldContain("UTF-8");
     }
 
+    // Quadratic, this list held a core of the agent for minutes, and a page that would have done it is one a model
+    // may have copied.
+    [Fact]
+    public async Task AListOfPicturesMostlySpaces_IsReadInOneGo() =>
+        (await Task.Run(() => Read($"""<img srcset="a ,{new string(' ', 400_000)}">""")).WaitAsync(TimeSpan.FromSeconds(10)))
+            .ShouldBeOfType<VisualReading.AFile>();
+
     // The page starts from the stylesheet, so it looks the same downloaded or sent somewhere else, and its
     // own styles come after it, so they win.
     [Fact]
