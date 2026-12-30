@@ -37,7 +37,9 @@ public class FileSystemToolFeature(
 
     private static readonly PromptTemplate _machines = _document.Part("machines", "scheme", "list");
 
-    private static readonly PromptTemplate _shell = _document.Part("shell", "sandbox", "places", "rerouted");
+    private static readonly PromptTemplate _shell = _document.Part("shell", "sandbox", "kept_out", "places", "rerouted");
+
+    private static readonly PromptTemplate _keptOut = _document.Part("kept-out", "mount");
 
     private static readonly PromptTemplate _rerouted = _document.Part("rerouted", "exec_mounts");
 
@@ -214,12 +216,15 @@ public class FileSystemToolFeature(
             ? ""
             : " " + _rerouted.Fill(("exec_mounts", string.Join(", ", offeringExec)));
 
-        return _shell.Fill(("sandbox", sandbox.MountPoint), ("places", places), ("rerouted", rerouted));
+        var keptOut = string.Concat(mounts.Where(m => !m.ReachedByCommands).Select(m => $" {_keptOut.Fill(("mount", m.MountPoint))}"));
+
+        return _shell.Fill(
+            ("sandbox", sandbox.MountPoint), ("kept_out", keptOut), ("places", places), ("rerouted", rerouted));
     }
 
     private string? BuildPrompt()
     {
-        var mounts = registry.GetMounts().Where(m => m.IsListed).ToList();
+        var mounts = registry.GetMounts();
         if (mounts.Count == 0)
         {
             return null;

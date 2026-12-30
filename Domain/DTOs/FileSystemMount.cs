@@ -43,8 +43,7 @@ public record FileSystemMount(string Name, string MountPoint, string Description
     // server) is taken to, as its proxy tries the write.
     public bool TakesBytes { get; init; } = true;
 
-    // Whether the prompt lists the mount, and a sandbox command may reach it. Not so for one of the host's own that is of
-    // use in some turns alone, which are told of it as they come (the conversation, by its summary): every turn would pay
-    // for the line, and what a command runs is anybody's code.
-    public bool IsListed { get; init; } = true;
+    // Whether a sandbox command may reach the mount. Not the conversation itself: what a command runs is anybody's code.
+    // The prompt lists it all the same, and says so, since it calls its list complete and any other path out of reach.
+    public bool ReachedByCommands { get; init; } = true;
 }

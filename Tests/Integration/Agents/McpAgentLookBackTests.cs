@@ -70,17 +70,21 @@ public class McpAgentLookBackTests(McpVaultServerFixture vault) : IClassFixture<
         _model.Requests[^1].ToolOutputs[^1].ShouldContain("/conversation/0002.md");
     }
 
-    // Not in the prompt, which every turn of every conversation pays for: the summary says where it is, once there is one.
+    // The prompt says its list of mounts is complete and any other path out of reach, which a model holds against whatever
+    // names one later: so it lists this one from the first turn, and the summary only says when it is of use.
     [Fact]
-    public async Task AConversationWithoutASummary_IsToldNothingOfIt()
+    public async Task ItIsAmongTheMountsThePromptLists_BeforeThereIsASummaryAndAfter()
     {
-        _model.Script(FakeOpenRouter.Saying("Hi."));
+        _model.Script(FakeOpenRouter.Saying("Hi."), FakeOpenRouter.Saying("No idea."));
 
         await AskAsync("hola", FileSystemToolFeature.AllToolKeys);
+        await ASummarisedConversationAsync();
+        await AskAsync("what was the code?", FileSystemToolFeature.AllToolKeys);
 
-        var asked = _model.Requests.ShouldHaveSingleItem();
-        asked.SystemPrompt.ShouldNotBeNull().ShouldContain("/vault");
-        asked.Body.ToJsonString().ShouldNotContain("/conversation");
+        _model.Requests.Count.ShouldBe(2);
+        _model.Requests.ShouldAllBe(asked => asked.SystemPrompt!.Contains($"- `{ConversationFileSystem.Root}` — "));
+        _model.Requests[1].SystemPrompt.ShouldBe(_model.Requests[0].SystemPrompt);
+        Texts(_model.Requests[0]).ShouldNotContain(text => text.Contains(CompactionPrompt.KeptInFull));
     }
 
     // An agent given no file tools, or only one of the two the summary would name, has no way there.

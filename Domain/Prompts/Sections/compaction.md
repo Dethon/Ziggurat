@@ -20,7 +20,8 @@
 # without it for good. A message of its own, so that it reads the same after the next summary.
 #
 # After either comes 'kept-in-full' where the turn's own file tools reach the conversation as it was
-# (ConversationFileSystem): only there is the model told of it, since before a summary nothing is missing.
+# (ConversationFileSystem). The mounts section lists it from the first turn, since it calls its list
+# complete and any other path out of reach: this part says when there is use for it.
 #
 # Unmeasured wording: the suite proves when it is asked and how the answer is read back.
 name: compaction
