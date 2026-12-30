@@ -1,9 +1,11 @@
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.Outposts;
 using Domain.Prompts;
 using Domain.Tools.Files;
 using Domain.Tools.FileSystem;
+using Microsoft.Extensions.AI;
 using Moq;
 using Tests.Integration.McpServers;
 
@@ -21,28 +23,33 @@ internal static class AgentPromptFixture
     // Fixed so nothing in a snapshot is a clock or a machine.
     public static readonly DateTimeOffset Now = new(2026, 5, 15, 10, 30, 0, TimeSpan.Zero);
 
-    private const string SampleMounts =
-        """
+    private static readonly FileSystemMount _sampleConversation =
+        new ConversationFileSystem(() => Task.FromResult<IReadOnlyList<ChatMessage>>([]), TimeZoneInfo.Utc).Mount;
+
+    private static readonly string _sampleMounts =
+        $"""
         ## Available Filesystems
 
         All `domain__filesystem__*` tool paths must start with one of these mount prefixes.
 
         - `/vault` — the user's Obsidian vault.
         - `/sandbox` — the sandbox container's disk.
+        - `{_sampleConversation.MountPoint}` — {_sampleConversation.Description}
         """;
 
     // An agent that opted into outposts sees the machines live at session build, under words the
     // filesystem feature generates. One machine stands in for them, described by the outpost's own
     // generator, so the snapshot holds the real prose about machines rather than a paraphrase.
     // A session whose sandbox serves its other mounts says so under the mounts, in the words the
-    // filesystem feature generates from them; the sample is the vault and the sandbox above.
+    // filesystem feature generates from them; the sample is the mounts above.
     private static readonly string _sampleShell = FileSystemToolFeature.ShellSection([
         new FileSystemMount("vault", "/vault", "the user's Obsidian vault."),
         new FileSystemMount("sandbox", "/sandbox", "the sandbox container's disk.")
         {
             ShellReach = ShellReach.Contained,
             OccupiedNames = ["app", "bin", "etc", "home", "sandbox", "usr", "vfs"]
-        }
+        },
+        _sampleConversation
     ]);
 
     private static readonly string _sampleMachines = FileSystemToolFeature.MachinesSection([
@@ -161,7 +168,7 @@ internal static class AgentPromptFixture
                     PromptManifest.FilesystemMounts,
                     string.Join("\n\n", new[]
                     {
-                        SampleMounts,
+                        _sampleMounts,
                         usesOutposts ? _sampleMachines : null,
                         endpoints.Any(e => ServiceOf(e) == "mcp-sandbox") ? _sampleShell : null
                     }.OfType<string>()))]

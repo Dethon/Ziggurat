@@ -17,7 +17,8 @@ budget: 3600
 # address scheme and the machines' list. 'shell': the sandbox's mount point, the places a command
 # sees ('occupied-place' for a mount the sandbox has a directory of its own at) and, with a space
 # before it, the 'rerouted' sentence naming the mounts whose exec runs in the sandbox, or nothing.
-placeholders: mounts, machines, shell, reach, scheme, list, sandbox, places, rerouted, exec_mounts, mount, path
+# 'kept-out', with a space before it, names each mount no command reaches (the conversation itself).
+placeholders: mounts, machines, shell, reach, scheme, list, sandbox, places, kept_out, rerouted, exec_mounts, mount, path
 claims:
 - mounts.an-outpost-is-never-in-the-sandbox: A path on a machine (outpost:<NAME>) is never looked for from a sandbox command, which cannot reach it; it is reached only by the file tools on that machine's own address.
 - mounts.path-starts-at-a-mount: Every filesystem tool path starts at one of the mount prefixes the session declares, rather than at a bare path.
@@ -71,13 +72,17 @@ These are not part of your filesystem. Each is a separate computer, somebody's o
 
 ### The other mounts inside a command
 
-A command run with `exec` on `{{sandbox}}` sees every mount above but the machines as an ordinary directory, at the same path the tools take: {{places}}. Pipes, `grep -r`, `jq`, `sed -i` and scripts in any language work on them, and an action file runs as `./<name>` from its directory, or by its path, from any script.{{rerouted}} A machine is never inside a command: reach one only with the file tools, at its own `outpost:` address.
+A command run with `exec` on `{{sandbox}}` sees every mount above but the machines{{kept_out}} as an ordinary directory, at the same path the tools take: {{places}}. Pipes, `grep -r`, `jq`, `sed -i` and scripts in any language work on them, and an action file runs as `./<name>` from its directory, or by its path, from any script.{{rerouted}} A machine is never inside a command: reach one only with the file tools, at its own `outpost:` address.
 
 A command can do there only what the file tools would do unasked — a write is a `text_create` (or a copy, for anything that is not text), `rm` a `remove`, `mv` a `move` — and what would need the person's approval is refused. Bash does not report a refused write, so read the result's `vfsChanges`: every change the command made through these mounts, `applied`, `refused` with the mount's own reason, or `dropped` because a timeout cut it off. `vfsTruncated` names a directory a recursive command saw only part of.
 
 <!-- part: rerouted -->
 
 `exec` on {{exec_mounts}} runs in the sandbox, with that directory as the working directory.
+
+<!-- part: kept-out -->
+
+and `{{mount}}`
 
 <!-- part: occupied-place -->
 
