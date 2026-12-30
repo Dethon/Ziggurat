@@ -30,7 +30,7 @@ public sealed class KeptConversationsTools(IKeptConversations kept)
     [Description("List the conversations this server keeps anything of — for the agent's sweep")]
     public async Task<string> List(RequestContext<CallToolRequestParams> call, CancellationToken ct) =>
         IsTheSweep(call)
-            ? JsonSerializer.Serialize((await kept.ListAsync(ct)).Select(key => new KeptConversation(key.Conversation)), _json)
+            ? JsonSerializer.Serialize((await kept.ListAsync(ct)).Select(one => new Listed(one.Conversation.Conversation, one.Household)), _json)
             : NotTheSweep;
 
     [McpServerTool(Name = ChannelProtocol.DropConversationTool)]
@@ -39,7 +39,8 @@ public sealed class KeptConversationsTools(IKeptConversations kept)
         [Description("The conversation's agent")] string agentId,
         [Description("The conversation's id")] string conversationId,
         RequestContext<CallToolRequestParams> call,
-        CancellationToken ct)
+        CancellationToken ct,
+        [Description("The household it was listed with, if any")] string? household = null)
     {
         if (!IsTheSweep(call))
         {
@@ -51,16 +52,16 @@ public sealed class KeptConversationsTools(IKeptConversations kept)
             return "refused: that names no conversation";
         }
 
-        await kept.DropAsync(key, ct);
+        await kept.DropAsync(key, household, ct);
         return "dropped";
     }
-}
 
-// Spelled out rather than the delegation's short claim names: this is read by the sweep, not signed.
-public sealed record KeptConversation(string AgentId, string ConversationId)
-{
-    public KeptConversation(ConversationRef conversation) : this(conversation.AgentId, conversation.ConversationId)
+    // Spelled out rather than the delegation's short claim names: this is read by the sweep, not signed.
+    private sealed record Listed(string AgentId, string ConversationId, string? Household)
     {
+        public Listed(ConversationRef conversation, string? household) : this(conversation.AgentId, conversation.ConversationId, household)
+        {
+        }
     }
 }
 

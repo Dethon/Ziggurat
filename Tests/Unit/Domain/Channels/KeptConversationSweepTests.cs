@@ -26,9 +26,9 @@ public class KeptConversationSweepTests
             .ReturnsAsync(true);
 
     private Task<IReadOnlyList<ConversationRef>> GoneAsync(
-        IReadOnlyList<ConversationRef> kept, IReadOnlyList<ConversationRef>? named = null, bool unasked = false) =>
+        IReadOnlyList<ConversationRef> kept, IReadOnlyList<ConversationRef>? named = null, bool unasked = false, bool recoverable = false) =>
         new KeptConversationSweep(_store.Object, _running.Contains, NullLogger.Instance).GoneAsync(
-            kept, _agents,
+            kept, recoverable, _agents,
             _ =>
             {
                 _asked++;
@@ -81,6 +81,15 @@ public class KeptConversationSweepTests
     [Fact]
     public async Task WhereNothingKeptIsKnown_TheStoreIsDoubted_AndNothingIsGone() =>
         (await GoneAsync([_deleted, new("jonas", "7:3")])).ShouldBeEmpty();
+
+    // Where a removal loses nothing the store need not be doubted: the one thing kept is often a deleted conversation's.
+    [Fact]
+    public async Task WhereWhatIsKeptOutlivesItsRemoval_TheOnlyOneKeptMayBeGone()
+    {
+        (await GoneAsync([_deleted], recoverable: true)).ShouldBe([_deleted]);
+        (await GoneAsync([_deleted], named: [_deleted], recoverable: true)).ShouldBeEmpty();
+        (await GoneAsync([_deleted], unasked: true, recoverable: true)).ShouldBeEmpty();
+    }
 
     [Fact]
     public async Task AStoreThatCannotAnswer_FailsTheSweep_RatherThanReadingAsGone()

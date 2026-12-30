@@ -35,7 +35,7 @@ public class KeptConversationSweeperTests(McpSandboxServerFixture fixture) : ICl
                     return running;
                 },
                 NullLogger.Instance),
-            (_, _) => Task.FromResult<IReadOnlySet<string>>(new HashSet<string> { "jonas" }),
+            (_, _, _) => Task.FromResult<IReadOnlySet<string>>(new HashSet<string> { "jonas" }),
             (_, _) => Task.FromResult(named),
             TimeProvider.System,
             NullLogger<KeptConversationSweeper>.Instance);

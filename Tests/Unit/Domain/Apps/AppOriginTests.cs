@@ -72,7 +72,7 @@ public class AppOriginTests
         var slug = new string('a', 40);
 
         new[] { AppOrigin.Published("k3x9p2"), AppOrigin.PreviewOf("k3x9p2", null), AppOrigin.PreviewOf("k3x9p2", name) }
-            .ShouldAllBe(origin => AppOrigin.Parse(origin.Host("glucose-today", Domain), Domain) == origin);
+            .ShouldAllBe(origin => AppOrigin.Parse(origin.HostOf("glucose-today", Domain), Domain) == origin);
         AppOrigin.PreviewOf("k3x9p2", name).Label(slug).Length.ShouldBeLessThanOrEqualTo(63);
         AppOrigin.Parse(new Uri(BuiltAppId.Link("glucose-today", "k3x9p2", Domain)).Authority, Domain).ShouldBe(AppOrigin.Published("k3x9p2"));
     }

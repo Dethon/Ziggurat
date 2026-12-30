@@ -39,7 +39,7 @@ public sealed record AppOrigin(string Id, bool Preview, string? Copy = null)
     // The one label it is under the apps domain, for an app of that slug.
     public string Label(string slug) => $"{slug}-{Id}{(Preview ? PreviewSuffix : "")}{(Copy is null ? "" : $"-{Copy}")}";
 
-    public string Host(string slug, string appsDomain) => $"{Label(slug)}.{appsDomain}";
+    public string HostOf(string slug, string appsDomain) => $"{Label(slug)}.{appsDomain}";
 
     private static string WithoutPort(string host)
     {

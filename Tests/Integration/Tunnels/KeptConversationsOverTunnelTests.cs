@@ -65,9 +65,9 @@ public class KeptConversationsOverTunnelTests(RedisFixture redis) : IClassFixtur
         var sweeper = new KeptConversationSweeper(
             () => KeptServers.Connected(_relay.Registry, new CallTokens(_keys, TimeProvider.System)),
             new KeptConversationSweep(store.Object, _ => false, NullLogger.Instance),
-            (server, _) =>
+            (_, household, _) =>
             {
-                households.Add(server.Household);
+                households.Add(household);
                 return Task.FromResult<IReadOnlySet<string>>(new HashSet<string> { "jonas" });
             },
             (_, _) => Task.FromResult<IReadOnlyList<ConversationRef>?>([]),
@@ -96,10 +96,11 @@ public class KeptConversationsOverTunnelTests(RedisFixture redis) : IClassFixtur
             }
         }
 
-        public Task<IReadOnlyList<ConversationKey>> ListAsync(CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<ConversationKey>>(conversations);
+        // The neighbour's: a household's own server is asked for that household, whatever it names.
+        public Task<IReadOnlyList<KeptConversation>> ListAsync(CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<KeptConversation>>([.. conversations.Select(key => new KeptConversation(key, "next-door"))]);
 
-        public Task DropAsync(ConversationKey conversation, CancellationToken ct)
+        public Task DropAsync(ConversationKey conversation, string? household, CancellationToken ct)
         {
             lock (_dropped)
             {

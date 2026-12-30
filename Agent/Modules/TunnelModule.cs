@@ -3,6 +3,7 @@ using Agent.Settings;
 using Domain.Agents;
 using Domain.Channels;
 using Domain.Contracts;
+using Domain.DTOs;
 using Domain.DTOs.Tunnel;
 using Domain.Security.Signing;
 using Infrastructure.Agents;
@@ -43,27 +44,32 @@ public static class TunnelModule
                     ]))
                 .AddSingleton(sp =>
                 {
-                    var sweeper = Sweeper(sp);
+                    var sweeper = Sweeper(sp, settings.SharedServers);
                     sp.GetRequiredService<ChatThreadResolver>().Ended += sweeper.Ended;
                     return sweeper;
                 })
                 .AddHostedService(sp => sp.GetRequiredService<KeptConversationSweeper>());
 
-        private static KeptConversationSweeper Sweeper(IServiceProvider sp) =>
+        private static KeptConversationSweeper Sweeper(IServiceProvider sp, SharedServers shared) =>
             new(
-                    () => KeptServers.Connected(sp.GetRequiredService<TunnelRegistry>(), sp.GetRequiredService<CallTokens>()),
+                    () =>
+                    [
+                        .. KeptServers.Connected(sp.GetRequiredService<TunnelRegistry>(), sp.GetRequiredService<CallTokens>()),
+                        .. KeptServers.OfEveryHousehold(shared, sp.GetRequiredService<McpCredentials>(), sp.GetRequiredService<CallTokens>())
+                    ],
                     new KeptConversationSweep(
                         sp.GetRequiredService<IThreadStateStore>(),
                         sp.GetRequiredService<ChatThreadResolver>().IsLive,
                         sp.GetRequiredService<ILogger<KeptConversationSweep>>()),
                     // A household's agents are read the first time anything of it connects; the home's
-                    // are also the deployment's own.
-                    async (server, ct) =>
+                    // are also the deployment's own, and a server of every household's does not say which
+                    // is the home.
+                    async (server, household, ct) =>
                     {
                         var catalogs = sp.GetRequiredService<ChannelAgentCatalogs>();
-                        await catalogs.ReadAsync(server.Household, ct);
-                        return catalogs.Current(server.Household)
-                            .Concat(server.Home ? catalogs.Current() : [])
+                        await catalogs.ReadAsync(household, ct);
+                        return catalogs.Current(household)
+                            .Concat(server.Home || server.Household is null ? catalogs.Current() : [])
                             .Select(agent => agent.Id)
                             .ToHashSet(StringComparer.Ordinal);
                     },

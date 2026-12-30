@@ -255,13 +255,13 @@ public sealed class AppsServer : IAsyncDisposable
     // The id a created app's note names, and the label its published origin and preview answer to.
     public static string IdIn(string note) => Regex.Match(note, @"\(id ([a-z0-9]{6})\)").Groups[1].Value;
 
-    public string Published(string slug, string id) => AppOrigin.Published(id).Host(slug, Settings.AppsDomain);
+    public string Published(string slug, string id) => AppOrigin.Published(id).HostOf(slug, Settings.AppsDomain);
 
     // Of the conversation her calls below name.
     public string Preview(string slug, string id) => PreviewOf(slug, id, TurnOf(Her));
 
     public string PreviewOf(string slug, string id, ConversationContext turn) =>
-        AppOrigin.PreviewOf(id, WorkingCopyName.Of(turn.Workspace)).Host(slug, Settings.AppsDomain);
+        AppOrigin.PreviewOf(id, WorkingCopyName.Of(turn.Workspace)).HostOf(slug, Settings.AppsDomain);
 
     // A browser on an app origin, its own cookie for that origin sent when it holds a session there,
     // through the proxy, which says the browser's scheme was https.

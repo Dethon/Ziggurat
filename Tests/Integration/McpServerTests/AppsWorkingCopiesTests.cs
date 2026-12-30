@@ -155,7 +155,7 @@ public sealed class AppsWorkingCopiesTests : AppsWorkingCopiesBase
     {
         var id = (await AppAsync()).Id;
         var host = of is null
-            ? global::Domain.Apps.AppOrigin.PreviewOf(id, null).Host("glucose", AppsServer.AppsDomain)
+            ? global::Domain.Apps.AppOrigin.PreviewOf(id, null).HostOf("glucose", AppsServer.AppsDomain)
             : _server.PreviewOf("glucose", id, of.Turn);
         var page = await _server.GetAsync(host, "/", _server.SessionFor(AppsServer.Her, host));
         return await page.Content.ReadAsStringAsync();

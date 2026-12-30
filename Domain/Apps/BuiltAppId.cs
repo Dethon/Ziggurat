@@ -15,5 +15,5 @@ public static class BuiltAppId
     public static bool IsValid(string? id) => id is { Length: Length } && id.All(Alphabet.Contains);
 
     // Where the published app is opened.
-    public static string Link(string slug, string id, string appsDomain) => $"https://{AppOrigin.Published(id).Host(slug, appsDomain)}/";
+    public static string Link(string slug, string id, string appsDomain) => $"https://{AppOrigin.Published(id).HostOf(slug, appsDomain)}/";
 }

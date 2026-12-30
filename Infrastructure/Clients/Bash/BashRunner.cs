@@ -185,14 +185,15 @@ public class BashRunner(BashRunnerOptions options) : ICommandRunner, IKeptConver
 
     // With no launcher there is no session to end: what a conversation has is its two directories,
     // and they are the server's own user's to list and remove.
-    public Task<IReadOnlyList<ConversationKey>> ListAsync(CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<ConversationKey>>(
+    public Task<IReadOnlyList<KeptConversation>> ListAsync(CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<KeptConversation>>(
         [
             .. Kept().Where(Directory.Exists).SelectMany(Directory.EnumerateDirectories)
                 .Select(directory => ConversationKey.TryRead(Path.GetFileName(directory))).OfType<ConversationKey>().Distinct()
+                .Select(conversation => new KeptConversation(conversation))
         ]);
 
-    public Task DropAsync(ConversationKey conversation, CancellationToken ct)
+    public Task DropAsync(ConversationKey conversation, string? household, CancellationToken ct)
     {
         Kept().Select(store => Path.Combine(store, conversation.Segment)).Where(Directory.Exists).ToList()
             .ForEach(own => Directory.Delete(own, recursive: true));

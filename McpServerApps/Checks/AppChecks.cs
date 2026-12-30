@@ -152,7 +152,7 @@ public sealed partial class AppChecks(
         var limits = settings.Checks;
         var deadlineAt = asked.At + limits.Deadline;
         var origin = AppOrigin.PreviewOf(app.Id, files.Copy?.Name);
-        var host = origin.Host(app.Slug, settings.AppsDomain);
+        var host = origin.HostOf(app.Slug, settings.AppsDomain);
         var address = $"http://{host}";
         using var lease = _runs.Begin(store.Shared(app).ChecksDirectory);
         var run = lease.Path;

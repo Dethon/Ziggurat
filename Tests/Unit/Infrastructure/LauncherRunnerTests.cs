@@ -108,7 +108,7 @@ public class LauncherRunnerTests : IDisposable
         var kept = await Runner().ListAsync(CancellationToken.None);
 
         JsonNode.Parse(await launcher)!.ToJsonString().ShouldBe("""{"do":"list"}""");
-        kept.Select(k => k.Conversation).ShouldBe(
+        kept.Select(k => k.Conversation.Conversation).ShouldBe(
             [new ConversationRef("jonas", "7:42"), new ConversationRef("jonas", "sched-9-1")]);
     }
 
@@ -119,7 +119,7 @@ public class LauncherRunnerTests : IDisposable
         var launcher = PlayLauncherAsync("""{"error":"cannot drop the conversation: busy"}""");
 
         var failed = await Should.ThrowAsync<IOException>(
-            () => Runner().DropAsync(ConversationKey.TryOf("jonas", "7:42")!, CancellationToken.None));
+            () => Runner().DropAsync(ConversationKey.TryOf("jonas", "7:42")!, null, CancellationToken.None));
 
         JsonNode.Parse(await launcher)!.ToJsonString().ShouldBe("""{"do":"drop","conversation":"jonas.7_003a42"}""");
         failed.Message.ShouldContain("busy");

@@ -155,6 +155,8 @@ public static class ConfigModule
             .WithTools<Asks.RegisterAgentsTool>()
             .AddFileSystemTools<AppsFileSystem>()
             .AddFileSystemResource<AppsFileSystem>()
+            // A deleted conversation's working copies go at the agent's word.
+            .AddKeptConversations(sp => ActivatorUtilities.CreateInstance<KeptCopies>(sp))
             // How an app is built, checked and published, loaded on demand; offered only where /apps is.
             .AddSkills(AppsSkill.Text);
 
