@@ -60,6 +60,10 @@ public static class SkillLoadTool
         ];
     }
 
+    // Whether what the call answered is the text of the skill it loaded, and not why there is none.
+    public static bool IsSkillsText(FunctionCallContent call, string answer) =>
+        string.Equals(call.Name, Name, StringComparison.Ordinal) && answer.StartsWith(WrappedHead, StringComparison.Ordinal);
+
     // The two messages a load leaves: one call per skill on one assistant message, and one
     // result per call on one tool message.
     public static IReadOnlyList<ChatMessage> AsLoaded(IReadOnlyList<PromptSkill> skills, string callIdPrefix) =>
