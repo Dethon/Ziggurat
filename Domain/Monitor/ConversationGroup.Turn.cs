@@ -160,9 +160,10 @@ internal sealed partial class ConversationGroup
         var stopwatch = Stopwatch.StartNew();
         var ct = _turnCt;
         var mocked = AppTurns.IsChecks(turn.Message) ? new MockedWrites() : null;
+        var options = new TurnRunOptions { Steering = steering, MockedWrites = mocked, Page = PageOf(turn) };
         return WithMockedWrites(
                 state.Agent
-                    .RunStreamingAsync(userMessages, state.Thread, new TurnRunOptions { Steering = steering, MockedWrites = mocked }, ct)
+                    .RunStreamingAsync(userMessages, state.Thread, options, ct)
                     .WithErrorHandling(ct),
                 mocked)
             .ToUpdateAiResponsePairs()
@@ -195,6 +196,13 @@ internal sealed partial class ConversationGroup
                     new AgentResponseUpdate { Contents = [new StreamCompleteContent()] }, turn with { TurnKey = key }))
                 .ToAsyncEnumerable());
     }
+
+    // An ask is answered on its own channel alone (AppTurns.Believed), which is where its page waits.
+    private static PageToolCaller? PageOf(Turn turn) =>
+        turn is { Message.AppTurn.Tools.Count: > 0, Targets: [var asked, ..] }
+            ? (tool, arguments, ct) => asked.Channel.CallPageToolAsync(
+                new CallPageToolParams { TurnKey = turn.TurnKey, Tool = tool, Arguments = arguments }, ct)
+            : null;
 
     // A check's ask says what it mocked as its calls return, so a turn that then fails has said them before
     // its error; the rest is said before the turn's end. Never part of the history.

@@ -43,13 +43,13 @@ public sealed class AgentTurns(ChannelNotificationEmitter emitter, ILogger<Agent
 {
     private readonly ConcurrentDictionary<string, PendingTurn> _pending = new();
 
-    // The message goes out as a turn of its own, under a key minted here, and the whole reply to it is
+    // The message goes out as a turn of its own, under the key it names or one minted here, and the whole reply to it is
     // waited for. A turn nobody waits on any more is cancelled: an answer nobody will read is not
     // worth the rest of the turn. So a cancellation thrown here is always of a turn the agent has.
     public async Task<TurnReply> SendAsync(
         ChannelMessageNotification message, TimeSpan timeout, TimeProvider clock, CancellationToken ct)
     {
-        using var turn = Open();
+        using var turn = Open(message.TurnKey);
         if (ct.IsCancellationRequested || !await emitter.EmitAsync(message with { TurnKey = turn.TurnKey }, CancellationToken.None))
         {
             return new TurnReply.NotListening();
@@ -90,9 +90,9 @@ public sealed class AgentTurns(ChannelNotificationEmitter emitter, ILogger<Agent
         }
     }
 
-    internal PendingTurn Open()
+    internal PendingTurn Open(string? turnKey = null)
     {
-        var turn = new PendingTurn(Guid.NewGuid().ToString("N"), this);
+        var turn = new PendingTurn(turnKey ?? Guid.NewGuid().ToString("N"), this);
         _pending[turn.TurnKey] = turn;
         return turn;
     }

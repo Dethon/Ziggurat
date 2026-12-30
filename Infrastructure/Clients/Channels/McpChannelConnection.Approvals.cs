@@ -115,6 +115,18 @@ public sealed partial class McpChannelConnection
             : ReadAnswer(result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text);
     }
 
+    // Whatever the page or the apps server says of a call is its answer, a failure's words among them; only a call that
+    // reached neither throws.
+    public async Task<string> CallPageToolAsync(CallPageToolParams call, CancellationToken ct)
+    {
+        var result = await RequireClient().CallToolAsync(
+            ChannelProtocol.CallPageToolTool, ChannelProtocol.ToArguments(call), cancellationToken: ct);
+        var said = result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text;
+        return result.IsError == true
+            ? throw new InvalidOperationException($"{ChannelProtocol.CallPageToolTool} was refused by {ChannelId}: {said}")
+            : said ?? "";
+    }
+
     private static string? ReadAnswer(string? text)
     {
         try

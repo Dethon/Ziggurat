@@ -524,14 +524,17 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
             new Call($"{AppCalls.OriginPath}/{read}", """{"filePath":"/freezer"}""", AppErrors.Kinds.Read, AppCalls.MaxArgumentBytes)),
         .. AppCalls.Operations.Writes.Select(write => new Call($"{AppCalls.OriginPath}/{write}",
             new JsonObject { [AppCalls.WriteTargets[write].Path] = "/freezer" }.ToJsonString(), AppErrors.Kinds.Write, AppCalls.MaxArgumentBytes)),
-        new(AppAsks.OriginPath, """{"text":"Hi"}""", AppErrors.Kinds.Ask, settings.Asks.MaxTextLength * 6 + settings.Asks.MaxSchemaBytes + 1024),
+        new(AppAsks.OriginPath, """{"text":"Hi"}""", AppErrors.Kinds.Ask, settings.Asks.MaxTextLength * 6 + settings.Asks.MaxSchemaBytes
+            + settings.Asks.MaxToolsBytes + 1024),
+        new(AppAsks.ResultPath, """{"turn":"t","call":"c","result":1}""", AppErrors.Kinds.Ask, AppAsks.MaxToolResultBytes + 1024),
         .. AppNotifications.Operations.All.Select(operation => new Call($"{AppNotifications.OriginPath}/{operation}",
             operation == AppNotifications.Operations.Notify ? """{"title":"Freezer"}""" : "{}", AppErrors.Kinds.Notify,
             AppNotifications.MaxBodyBytes)),
         new($"{AppViewerSettings.OriginPath}/{AppViewerSettings.Operations.Get}", "{}", AppErrors.Kinds.Settings, 2),
         new($"{AppViewerSettings.OriginPath}/{AppViewerSettings.Operations.Set}", """{"low":70}""", AppErrors.Kinds.Settings,
             settings.ViewerSettings.MaxBytes),
-        new(AppErrors.OriginPath, """{"kind":"error","message":"m","route":"/"}""", null, 16 * 1024)
+        new(AppErrors.OriginPath, """{"kind":"error","message":"m","route":"/"}""", null, 16 * 1024),
+        new(AppAsks.StopPath, """{"turn":"t"}""", null, 1024)
     ];
 
     private Task<AppsServer> ServerAsync(Func<AppsSettings, AppsSettings>? configure = null, TimeProvider? clock = null) =>

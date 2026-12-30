@@ -68,6 +68,20 @@ public sealed class McpChannelConnectionPersonTests
         (await connection.TakesFilesAsync(CancellationToken.None)).ShouldBeFalse();
     }
 
+    // Never an answer: the model would read the refusal's words as what a page said.
+    [Fact]
+    public async Task APageToolCalledOnAChannelWithNoPage_Throws()
+    {
+        await using var server = await InMemoryMcpServer.StartAsync(services => services
+            .AddMcpServer().WithHttpTransport().WithTools<McpChannelTelegram.McpTools.FetchAttachmentTool>());
+        await using var connection = new McpChannelConnection("telegram");
+        await connection.ConnectAsync(server.Endpoint, CancellationToken.None);
+
+        await Should.ThrowAsync<Exception>(connection.CallPageToolAsync(
+            new CallPageToolParams { TurnKey = "turn", Tool = "find", Arguments = JsonDocument.Parse("{}").RootElement },
+            CancellationToken.None));
+    }
+
     [Fact]
     public async Task AFile_CrossesToTelegram_AndIsSentIntoItsChat()
     {

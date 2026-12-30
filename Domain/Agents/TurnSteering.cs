@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Domain.Conversations;
 using Domain.Tools.FileSystem;
 using Microsoft.Agents.AI;
@@ -37,6 +38,10 @@ public sealed class TurnSteering(Func<TurnEnding?>? letGo = null)
         options?.AdditionalProperties?.GetValueOrDefault(OptionsKey) as TurnSteering;
 }
 
+// Has the page waiting on a turn carry out a call of a tool it offered (PageTool), by the page's own name for it, and
+// answers with the text the model reads.
+public delegate Task<string> PageToolCaller(string tool, JsonElement arguments, CancellationToken ct);
+
 // What the conversation group hands the agent for a turn. Not options that replace what the agent builds
 // for itself (instructions, tools, the config patch): the agent builds those as for a turn handed none,
 // and carries these beside them.
@@ -50,6 +55,7 @@ public sealed class TurnRunOptions : AgentRunOptions
     {
         Steering = options.Steering;
         MockedWrites = options.MockedWrites;
+        Page = options.Page;
     }
 
     public TurnSteering? Steering { get; init; }
@@ -57,6 +63,9 @@ public sealed class TurnRunOptions : AgentRunOptions
     // Where the turn's file writes and action runs are made nowhere (a check's app turn), what its calls mocked;
     // none for every other turn.
     public MockedWrites? MockedWrites { get; init; }
+
+    // The page waiting on the turn, for a built app's ask that offers tools of its own; none for every other turn.
+    public PageToolCaller? Page { get; init; }
 
     public override AgentRunOptions Clone() => new TurnRunOptions(this);
 }

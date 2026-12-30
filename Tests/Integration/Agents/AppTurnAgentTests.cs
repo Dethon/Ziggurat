@@ -31,6 +31,7 @@ namespace Tests.Integration.Agents;
 //   AppTurnAgentTests.cs            the fixture; how an ask is answered: schema, model, follow-ups, images
 //   AppTurnAgentTests.Scope.cs      what an ask is sent and offered, and whose usage it is
 //   AppTurnAgentTests.Approvals.cs  calls that would be asked, and writes a later turn would act on
+//   AppTurnAgentTests.Tools.cs      the tools an ask's page carries out itself
 //   AppTurnAgentTests.Checks.cs     a check's ask: its call token, and its mocked writes
 //   AppTurnAgentTests.Harness.cs    the messages, the run, and the agent it runs against
 //   AppTurnAgentTests.Kit.cs        the household server and mounts the asks call
@@ -61,6 +62,9 @@ public sealed partial class AppTurnAgentTests(RedisFixture redis, AppTurnAgentTe
 
     // What the person answers a question on their own chat.
     private ToolApprovalResult _personAnswers = ToolApprovalResult.Approved;
+
+    // What the asking page answers a call of its own tool with.
+    private Func<CallPageToolParams, string>? _page;
 
     private readonly ScriptedJudge _judge = new(_ => new JudgmentOutcome.Absent(AbsenceReason.Error));
 

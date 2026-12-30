@@ -22,6 +22,30 @@ public static class AppAsks
 {
     public const string OriginPath = "/_ask";
 
+    // Where the page answers a call of a tool it carries out itself (AppAskCall), and where it gives the ask up
+    // while it has one: between the two requests nothing else says it has gone.
+    public const string ResultPath = $"{OriginPath}/result";
+
+    public const string StopPath = $"{OriginPath}/stop";
+
+    // The most a page tool may answer, in UTF-8 bytes of its JSON. Every one stays in the conversation, sent again
+    // with each later request, and the client library tells the model of one over it, so it asks for less.
+    public const int MaxToolResultBytes = 32 * 1024;
+
+    // What the model reads of a call past the most one ask may make (AppAskSettings.MaxToolCalls), and of one whose
+    // page has gone.
+    public static readonly string TooManyToolCalls = ToolError.Result(ToolError.Codes.QuotaExceeded,
+        "This ask has made as many calls of the app's tools as one may, so this one was not made.",
+        "Answer now with what you have.").ToNode().ToJsonString();
+
+    public static readonly string PageGone = ToolError.Result(ToolError.Codes.PermissionDenied,
+        "The page that asked is gone, so nothing was done and nobody reads the answer.", "Stop here.").ToNode().ToJsonString();
+
+    // A tool's answer for an ask that is over, or was never this page's: alike, so it says nothing of another's.
+    public static readonly ToolErrorResult Over = ToolError.Result(ToolError.Codes.Timeout,
+        "This ask is over, so the tool's answer reached nobody.",
+        "Ask again. If it keeps happening, the app's tool takes longer than an ask waits for one.");
+
     // An ask carrying images is a multipart form: the ask's JSON, exactly as the body of one without
     // (AppAskRequest), as the one AskField field, and each image a FilesField part. An ask without images
     // stays a JSON body, so an app that sends none never changes how it asks.
@@ -259,18 +283,22 @@ public sealed record AppAskRequest
     // The conversation an earlier answer named, to continue it; none opens a new one.
     public string? Conversation { get; init; }
 
+    // What the page carries out itself while the turn waits, none for most asks.
+    public IReadOnlyList<PageTool> Tools { get; init; } = [];
+
     private static readonly string _textField = JsonNamingPolicy.CamelCase.ConvertName(nameof(Text));
     private static readonly string _schemaField = JsonNamingPolicy.CamelCase.ConvertName(nameof(Schema));
     private static readonly string _conversationField = JsonNamingPolicy.CamelCase.ConvertName(nameof(Conversation));
+    private static readonly string _toolsField = JsonNamingPolicy.CamelCase.ConvertName(nameof(Tools));
 
     private const string Shape =
-        "An ask is one JSON object, {\"text\": \"...\", \"schema\": {\"name\": \"...\", \"schema\": {...}}, \"conversation\": \"...\"}, its schema and conversation optional";
+        "An ask is one JSON object, {\"text\": \"...\", \"schema\": {\"name\": \"...\", \"schema\": {...}}, \"conversation\": \"...\", \"tools\": [...]}, all but its text optional";
 
     // Read by hand rather than by the serializer, whose refusals named the .NET types it read into and its own
     // paths: a page is told the field and what it must be. Strict: a field the shape does not name, or one
     // named twice, refuses the ask whole, so nothing a page sends is quietly dropped. Names match as the
     // serializer matched them, regardless of case.
-    public static AppAskRequestParse Parse(ReadOnlySpan<byte> body, int maxText, int maxSchemaBytes)
+    public static AppAskRequestParse Parse(ReadOnlySpan<byte> body, AppAskBounds bounds)
     {
         JsonDocument document;
         try
@@ -285,23 +313,23 @@ public sealed record AppAskRequest
 
         using (document)
         {
-            return Read(document.RootElement, maxText, maxSchemaBytes);
+            return Read(document.RootElement, bounds);
         }
     }
 
-    private static AppAskRequestParse Read(JsonElement ask, int maxText, int maxSchemaBytes)
+    private static AppAskRequestParse Read(JsonElement ask, AppAskBounds bounds)
     {
         if (ask.ValueKind != JsonValueKind.Object)
         {
             return new AppAskRequestParse.Refused($"{Shape}.");
         }
 
-        if (AskFields.Problem(ask, "An ask", [_textField, _schemaField, _conversationField], $" {Shape}.") is { } shape)
+        if (AskFields.Problem(ask, "An ask", [_textField, _schemaField, _conversationField, _toolsField], $" {Shape}.") is { } shape)
         {
             return new AppAskRequestParse.Refused(shape);
         }
 
-        var textRule = $"a string of 1 to {maxText} characters";
+        var textRule = $"a string of 1 to {bounds.MaxText} characters";
         var text = AskFields.Find(ask, _textField);
         if (text is not { ValueKind: JsonValueKind.String })
         {
@@ -310,9 +338,9 @@ public sealed record AppAskRequest
                 : $"An ask's text must be {textRule}.");
         }
 
-        if (text.Value.GetString() is not { } words || string.IsNullOrWhiteSpace(words) || words.Length > maxText)
+        if (text.Value.GetString() is not { } words || string.IsNullOrWhiteSpace(words) || words.Length > bounds.MaxText)
         {
-            return new AppAskRequestParse.Refused($"An ask's text is 1 to {maxText} characters.");
+            return new AppAskRequestParse.Refused($"An ask's text is 1 to {bounds.MaxText} characters.");
         }
 
         var conversation = AskFields.Find(ask, _conversationField);
@@ -327,22 +355,49 @@ public sealed record AppAskRequest
             return new AppAskRequestParse.Refused(refused);
         }
 
+        var tools = AppAskTools.Read(AskFields.Find(ask, _toolsField), bounds.MaxTools, bounds.MaxToolsBytes);
+        if (tools is AppAskToolsRead.Refused { Problem: var unoffered })
+        {
+            return new AppAskRequestParse.Refused(unoffered);
+        }
+
         var request = new AppAskRequest
         {
             Text = words,
             Schema = ((AppAskSchemaRead.Read)schema).Schema,
-            Conversation = conversation is { ValueKind: JsonValueKind.String } named ? named.GetString() : null
+            Conversation = conversation is { ValueKind: JsonValueKind.String } named ? named.GetString() : null,
+            Tools = ((AppAskToolsRead.Read)tools).Tools
         };
-        return request.Schema?.Problem(maxSchemaBytes) is { } problem
+        return request.Schema?.Problem(bounds.MaxSchemaBytes) is { } problem
             ? new AppAskRequestParse.Refused(problem)
             : new AppAskRequestParse.Valid(request);
     }
 }
 
+// What one ask may carry, as the apps server is set up.
+public sealed record AppAskBounds(int MaxText, int MaxSchemaBytes, int MaxTools, int MaxToolsBytes);
+
 // An object's fields as an ask's wire reads them: by name regardless of case, each named once, none outside
 // the shape.
 internal static class AskFields
 {
+    // The body where it is one JSON object, null where it is anything else.
+    public static JsonElement? Object(ReadOnlySpan<byte> body)
+    {
+        try
+        {
+            using var document = WrittenJson.Document(System.Text.Encoding.UTF8.GetString(body));
+            return document.RootElement.ValueKind == JsonValueKind.Object ? document.RootElement.Clone() : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    public static string? Text(JsonElement json, string name) =>
+        Find(json, name) is { ValueKind: JsonValueKind.String } text ? text.GetString() : null;
+
     public static JsonElement? Find(JsonElement json, string name) =>
         json.EnumerateObject().Where(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase))
             .Select(f => (JsonElement?)f.Value).FirstOrDefault();
@@ -412,7 +467,7 @@ public sealed partial record AppAskSchema
 
     internal string? Problem(int maxBytes)
     {
-        if (Name.Length is 0 or > MaxNameLength || !NameShape().IsMatch(Name))
+        if (Name.Length is 0 or > MaxNameLength || !IsName(Name))
         {
             return $"An ask's schema name is 1 to {MaxNameLength} letters, digits, _ and -.";
         }
@@ -427,6 +482,9 @@ public sealed partial record AppAskSchema
             ? $"An ask's schema is {bytes} bytes, over the {maxBytes} bytes a schema may be: ask for less at once."
             : null;
     }
+
+    // The providers' own rule for a name, a format's and a function's alike.
+    internal static bool IsName(string name) => NameShape().IsMatch(name);
 
     [GeneratedRegex("^[A-Za-z0-9_-]+$", RegexOptions.CultureInvariant)]
     private static partial Regex NameShape();

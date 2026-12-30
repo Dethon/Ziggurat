@@ -318,7 +318,7 @@ public class AppsSkillTests
     }
 
     // `apps.ask(text, {...})` → `{conversation, text}`: each option one the request takes by that name or the
-    // library takes for itself, every one of them taught, and each answer's keys the answer's.
+    // library takes for itself (`tools` it does both with), every one of them taught, and each answer's keys the answer's.
     [Fact]
     public void TheAskCall_TakesTheRequestsOptions_AndAnswersTheAnswersKeys()
     {
@@ -329,13 +329,31 @@ public class AppsSkillTests
         var requestOptions = JsonNames(typeof(AppAskRequest)).Where(o => o != "text");
 
         shape.Success.ShouldBeTrue("the skill shows apps.ask's options and both answers");
-        Names(shape.Groups["options"].Value).ShouldBe(requestOptions.Concat(Names(libraryOwn)), ignoreOrder: true);
+        Names(shape.Groups["options"].Value).ShouldBe(requestOptions.Union(Names(libraryOwn)), ignoreOrder: true);
         // Less what a check's ask alone is answered on the preview (`mockedWrites`), which a page's code never
         // reads and the skill never names: the check's report lists those writes as `askWrites`
         // (AChecksWrites_AreNamedAsTheReportListsThem_AndTheSummaryPrintsThem).
         Names(shape.Groups["text"].Value).Concat(Names(shape.Groups["value"].Value)).Distinct()
             .ShouldBe(JsonNames(typeof(AppAskAnswer)).Where(name => name != AppAsks.MockedWritesField), ignoreOrder: true);
         Ticked(Paragraph("- `schema` is")).ShouldContain($"{{{string.Join(", ", JsonNames(typeof(AppAskSchema)))}}}");
+    }
+
+    // `{find: {description, parameters, run: ...}}`: what the request takes of each tool, its name the key it stands
+    // under, and the function the library keeps on the page. The bounds are the shipped ones.
+    [Fact]
+    public void AnAsksTools_AreTaughtAsTheLibraryTakesThem_WithinTheShippedBounds()
+    {
+        var taught = Paragraph("- `tools`:");
+        var asks = ShippedSettings().Asks;
+
+        var tool = Regex.Match(taught, @"`\{\w+: \{(?<fields>\w+(?:, \w+)*): ");
+        tool.Success.ShouldBeTrue("the skill shows one tool");
+        Names(tool.Groups["fields"].Value).ShouldBe(
+            JsonNames(typeof(global::Domain.DTOs.Channel.PageTool)).Where(name => name != "name").Append("run"), ignoreOrder: true);
+        AppOriginFiles.Module.ShouldContain(".run(args, { signal })");
+        taught.ShouldContain($"{AppAsks.MaxToolResultBytes / 1024} KB at most");
+        taught.ShouldContain($"at most {asks.MaxTools} tools and {asks.MaxToolCalls} calls");
+        taught.ShouldContain($"up to {asks.ToolTimeout.TotalMinutes:0} minutes a call");
     }
 
     // The writes it shows as JSON (`"writes": [...]`) are a field the manifest keeps, beside the worked manifest,

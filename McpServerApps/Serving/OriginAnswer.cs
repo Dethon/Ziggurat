@@ -10,6 +10,9 @@ namespace McpServerApps.Serving;
 // What an app origin answers: a body under its type, the tools' envelope, or a status alone.
 public sealed record OriginAnswer(int Status, string? ContentType, byte[] Body)
 {
+    // What was asked, where the call it answers does not say itself: a later leg of an ask, for a check's report.
+    public string? Asked { get; init; }
+
     public static OriginAnswer Envelope(int status, ToolErrorResult error) => Json(status, error.ToNode());
 
     public static OriginAnswer Json(int status, JsonNode body) =>

@@ -98,7 +98,10 @@ description-budget: 130
 # 5940 since each conversation changes files of its own, here and in the sandbox: a publish another one was quicker
 # than is refused, and the way on, ./update and settling what conflicts, is nothing an agent would guess; nor is where
 # to find what a person says they changed in another chat (measured 5,935 on 2026-12-30).
-body-budget: 5940
+# 6140 since an ask may offer tools of its page's own: without them an app that wants a loop emulates one with a schema
+# and a follow-up for every step, each counted against the cap; with what the model reads of each, the bounds of a loop,
+# and that it may ask the person something, which nothing else says of an ask (measured 6,130 on 2026-12-30).
+body-budget: 6140
 served-by: mcp-apps
 claims:
 # The trigger claim: a request of this kind loads the skill (AppScenarios).
@@ -168,15 +171,16 @@ Writes are real, on the preview too. A schedule or watch the page writes fires l
 Each ask is a turn of the agent that built the app, for the viewer, paid from the household's credit; it is in no chat and remembers only its own conversation. app.json declares:
 
 - `"instructions": "asks.md"`: the markdown file (a path from the repository root, at most 16,000 bytes) the turn follows in place of your persona: a system prompt for a model knowing nothing else (what the app sends, what to answer, language, shape). None, no asks.
-- `"asks": ["sugary"]`: the servers whose tools an ask may use, by configured name: a shared one's (`sugary`, `scheduling`, `timers`, `idealista`), the household's own by its own; none, no tools. Only calls never needing a person's approval run, and in an ask writing a schedule or a watch always does; the model is told any other was refused.
+- `"asks": ["sugary"]`: the servers whose tools an ask may use, by configured name: a shared one's (`sugary`, `scheduling`, `timers`, `idealista`), the household's own by its own; none, no server's tools. Only calls never needing a person's approval run, and in an ask writing a schedule or a watch always does; the model is told any other was refused.
 - `"model": "vendor/name"`: the model asks run on; `./publish` refuses one you may not switch to, naming those you may. None, your own.
 
-`apps.ask(text, {schema, files, conversation, signal})` → `{conversation, text}`, or `{conversation, value}` asked with a schema:
+`apps.ask(text, {schema, files, conversation, tools, signal})` → `{conversation, text}`, or `{conversation, value}` asked with a schema:
 
 - `schema` is `{name, schema}`, a JSON schema the reply is held to strictly, its JSON the `value`. Meet strict mode or the provider refuses it (nothing here checks): every object sets `additionalProperties: false` and lists all its properties in `required`.
 - `files`: images (JPEG, PNG, WebP, GIF), up to 4 images of 5 MB each; shrink photos, and use a model that sees images.
 - `conversation`: an earlier answer's, to follow up within a day of its last turn (same app and viewer), its turns and images kept.
-- `signal`: an `AbortSignal`; aborting stops the turn. An answer takes up to 2 minutes: show the wait.
+- `tools`: functions of the page's own that the model may call before it answers, for a loop the app defines: `{find: {description, parameters, run: async (args, {signal}) => ...}}`, `parameters` a JSON schema of an object (left out, no arguments). The model reads what `run` returns, a string as it is and anything else as JSON (32 KB at most), or the message of what it throws, which the errors file gets too. They run one at a time, in the order called, up to 5 minutes a call, so one may ask the person something. However many the calls, it is one ask: at most 16 tools and 50 calls. `args` are the model's words: check them, and have the person confirm what cannot be undone. A follow-up names its own again.
+- `signal`: an `AbortSignal`; aborting stops the turn. An answer, or the model's next call, takes up to 2 minutes: show the wait.
 
 A refused ask throws `apps.AskError`, carrying `errorCode`, `message`, `retryable`, `hint`, `reply` and `envelope` (the whole answer). Show it in the page as a sentence; ask again only if `retryable` (`transient_dependency`, `timeout`), once or on the person's tap, never in a loop: a sent ask counts even when it fails. `invalid_argument`: a malformed ask, or a schema the model's provider refused (fix it: the preview's `failure` says why); `permission_denied`: no instructions, or refused for this viewer or app; `invalid_reply`: the reply was no JSON; `conversation_expired`: ask afresh without it; `quota_exceeded`: the household's limit on this app (200 a day unless an owner sets another), free again at `envelope.freesAt`; `authentication`: reload to sign in.
 
@@ -209,7 +213,7 @@ A script is one file run as the body of an async function (top-level `await` wor
 
 `await apps.fetch(url)` reads a public page or JSON from an origin in `connect` (a shared app's approved ones), even one no page may read across origins, and answers `{status, contentType, text, url}`, `url` being where it ended. It is a plain GET over https of that one address, with no login, cookie or header; no page's JavaScript runs, so look for the site's own JSON or feed where its text comes from scripts. Text, JSON and XML alone, 1 MB at most, through 5 redirects at most, each to an origin in `connect` too; never a private address. Refused as `apps.CallError`; a 404 is an answer, so check `status`.
 
-**Code decides when to notify, never an assistant's reply**: a script cannot ask the assistant, and a page notifies of what its code found, not of an answer. If what the person wants needs judgement, find a rule it can compare: a value crossed, an item added.
+**Code decides when to notify, never an assistant's reply**: a script cannot ask the assistant, and a page notifies of what its code found, not of an answer nor from an ask's tool. If what the person wants needs judgement, find a rule it can compare: a value crossed, an item added.
 
 It remembers one JSON value per person (64 KB at most), theirs alone, kept only when the run ends without an error and forgotten once its notifications end for them: `await apps.state.get()` (null at first) and `await apps.state.set(value)`, refused as `apps.CallError`. Compare with it, so it tells a change and not every look; stay quiet on the first look; and `set` after `notify`, which fails when no device took it, so that the next run tries again:
 

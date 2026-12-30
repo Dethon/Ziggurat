@@ -70,6 +70,11 @@ public interface IChannelConnection : IHouseholdChannel
     // dual-role server), nobody it could show one to, or a wait it gave up.
     Task<string?> AskQuestionAsync(QuestionAsk ask, CancellationToken ct) => Task.FromResult<string?>(null);
 
+    // A call of a tool the asking page carries out itself, answered with the text its model reads once the page has
+    // answered. Asked of the apps channel alone, the one whose turns have a page behind them.
+    Task<string> CallPageToolAsync(CallPageToolParams call, CancellationToken ct) =>
+        throw new NotSupportedException($"No page is behind a turn of the channel '{ChannelId}'.");
+
     // An attachment's bytes, by naming its reference. Where they rest is never mounted, so this is
     // the only way in (ADR 0021). Null is "not connected", and also "the file could not be had":
     // both hydrate to a placeholder naming the file rather than failing the turn.

@@ -185,7 +185,8 @@ public static partial class AppOriginFiles
     // or, asked with options.schema ({name, schema}), the reply's JSON as value — a refusal thrown as an
     // AskError carrying the envelope (an unreadable reply's words as reply, on the preview alone);
     // options.conversation, an earlier answer's, continues that conversation; options.files, images from a
-    // camera or a picker, go with it; options.signal lets the page give up, which stops the turn. Small and dependent on nothing; one
+    // camera or a picker, go with it; options.tools, functions of the page's own the model may call on its way to the
+    // reply; options.signal lets the page give up, which stops the turn. Small and dependent on nothing; one
     // expression, so the classic script and the module are the same object, and the error listeners below
     // are installed once whichever loads first.
     //
@@ -193,8 +194,8 @@ public static partial class AppOriginFiles
     // rejection, failed or refused read or write and failed ask, so the agent can see why an app broke on somebody's phone.
     // - What went wrong, never what was read, written or asked: a read's operation, path and envelope; a
     //   write's operation, path, a move's destination and envelope (never its content, edits or words); an ask's
-    //   envelope's code, message and hint (never its text, nor a reply that rides on it); an Error's name,
-    //   message and stack; a thrown or rejected value that is no Error by its type alone.
+    //   envelope's code, message and hint (never its text, nor a reply that rides on it), nor a call's arguments or
+    //   answer; an Error's name, message and stack, one a page's tool threw at its call among them; a thrown or rejected value that is no Error by its type alone.
     // - A failed read, write or ask is reported as such, once: its ReadError or AskError is never reported again as
     //   the rejection or uncaught error it becomes when the app does not catch it.
     // - One broken loop is one report: the same error is sent once a page, and at most ten a minute, well
@@ -362,11 +363,60 @@ public static partial class AppOriginFiles
             : { ok: false, errorCode: 'transient_dependency', retryable: true,
                 message: `The ask was not answered (HTTP ${status}).`, hint: 'Ask again in a moment.' };
 
+          // What the server is told of the page's own tools (options.tools): each but its `run`, which stays here.
+          const untooled = message => failed({ ok: false, errorCode: 'invalid_argument', retryable: false, message,
+            hint: 'options.tools is { name: { description, parameters, run } }, run a function given the arguments.' });
+          const offered = tools => {
+            if (typeof tools !== 'object' || Array.isArray(tools)) {
+              throw untooled('The tools of an ask are an object, each under its name.');
+            }
+            return Object.entries(tools).map(([name, tool]) => {
+              if (typeof tool?.run !== 'function') {
+                throw untooled(`The tool '${name}' has no run function.`);
+              }
+              const { run, ...said } = tool;
+              return { ...said, name };
+            });
+          };
+
+          // Settles as `work` does, or at once as the page gives up: a tool need not heed the signal it is given.
+          const orGivenUp = (work, signal) => new Promise((resolve, reject) => {
+            const giveUp = () => reject(signal.reason);
+            signal?.addEventListener('abort', giveUp, { once: true });
+            work.then(resolve, reject).finally(() => signal?.removeEventListener('abort', giveUp));
+          });
+          const wellFormed = (_, value) => typeof value === 'string' ? value.toWellFormed?.() ?? value : value;
+
+          // One call of a page's tool, as the model is told of it. A tool that fails ends no ask: the model reads why
+          // and goes on, and the app's author is told, unless the failure was reported as the read or write it was.
+          const carriedOut = async (tools, { name, arguments: args }, signal) => {
+            try {
+              if (!Object.hasOwn(tools, name)) {
+                throw new Error(`The app has no tool '${name}'.`);
+              }
+              const result = await orGivenUp((async () => tools[name].run(args, { signal }))(), signal);
+              const json = JSON.stringify(result, wellFormed);
+              const bytes = new TextEncoder().encode(json).length;
+              if (bytes > {{AppAsks.MaxToolResultBytes}}) {
+                throw new Error(`The answer of the tool '${name}' is ${bytes} bytes, over the {{AppAsks.MaxToolResultBytes}} it may be: ask it for less.`);
+              }
+              return { result: json === undefined ? 'Done.' : result };
+            } catch (error) {
+              signal?.throwIfAborted();
+              if (!reported.has(error)) {
+                report({ kind: '{{AppErrors.Kinds.Error}}', ...described(error, `The tool '${name}' threw ${typeOf(error)}, not an Error`) });
+              }
+              return { error: clip(error instanceof Error ? error.message : String(error), 2000) ?? 'The tool failed.' };
+            }
+          };
+
           // Every other option goes to the server, which refuses one it does not take rather than ignore it.
           // Images (options.files: Files or Blobs, a FileList too) make it a form of the same JSON and a part
           // each, its type set by the browser with the form's boundary.
-          const ask = async (text, { signal, files, ...options } = {}) => {
-            const json = JSON.stringify({ ...options, text });
+          // Tools of the page's own make it a loop: each answer that is a call is carried out here and answered, until
+          // one is the reply. Between two requests only the page can say it gave up, which stops the turn.
+          const ask = async (text, { signal, files, tools, ...options } = {}) => {
+            const json = JSON.stringify({ ...options, tools: tools == null ? undefined : offered(tools), text });
             const form = files == null ? null : new FormData();
             if (form) {
               form.append('{{AppAsks.AskField}}', json);
@@ -374,12 +424,27 @@ public static partial class AppOriginFiles
                 form.append('{{AppAsks.FilesField}}', file, file.name || 'image');
               }
             }
-            const response = await post('{{AppAsks.OriginPath}}', { signal, ...(form ? { body: form } : asJson(json)) }, failed);
-            if (response.ok) {
-              return whole(response.json(), failed, { write: true, signal });
+            const leg = async (path, init) => {
+              const response = await post(path, { signal, ...init }, failed);
+              if (response.ok) {
+                return whole(response.json(), failed, { write: true, signal });
+              }
+              const envelope = await response.json().catch(() => null);
+              throw failed(envelope?.ok === false ? envelope : unasked(response.status));
+            };
+            let answer = await leg('{{AppAsks.OriginPath}}', form ? { body: form } : asJson(json));
+            while (answer.call) {
+              const { turn, call } = answer;
+              try {
+                signal?.throwIfAborted();
+                const said = await carriedOut(tools, call, signal);
+                answer = await leg('{{AppAsks.ResultPath}}', asJson(JSON.stringify({ turn, call: call.id, ...said }, wellFormed)));
+              } catch (error) {
+                post('{{AppAsks.StopPath}}', { keepalive: true, ...asJson(JSON.stringify({ turn })) }, envelope => envelope).catch(() => {});
+                throw error;
+              }
             }
-            const envelope = await response.json().catch(() => null);
-            throw failed(envelope?.ok === false ? envelope : unasked(response.status));
+            return answer;
           };
 
           // Not the tools' envelope: no app session (the origin's one 404), or nobody answered.

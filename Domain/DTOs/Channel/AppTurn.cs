@@ -14,4 +14,8 @@ public record AppTurn
     public required string Instructions { get; init; }
 
     public IReadOnlyList<string> Servers { get; init; } = [];
+
+    // What the asking page carries out itself, called on the ask's own channel (call_page_tool) while its turn
+    // waits. It widens nothing the app may reach: the page's code already runs as the viewer.
+    public IReadOnlyList<PageTool> Tools { get; init; } = [];
 }

@@ -48,6 +48,11 @@ public static class ChannelProtocol
     // through its own tool (AskPersonTool).
     public const string AskQuestionTool = "ask_question";
 
+    // One call of a tool the asking page carries out itself (PageTool), waited on until the page has answered.
+    // Advertised by the apps server alone, the one channel with a page behind a turn; hidden from the model like
+    // every other channel-protocol tool, which calls the page's tool by its own name.
+    public const string CallPageToolTool = "call_page_tool";
+
     // An insistent alert for one person — one no satellite can ring, or can say the words of — rung on every
     // channel that can show one (AlertRelay): offered there, and settled everywhere on the first
     // dismissal. offer_alert is advertised only by a channel with a person to reach (the chat

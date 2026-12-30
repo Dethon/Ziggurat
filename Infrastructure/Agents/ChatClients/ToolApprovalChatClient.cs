@@ -160,6 +160,13 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         FunctionInvocationContext context, WrittenOrder.Place place, CancellationToken cancellationToken)
     {
         var toolName = context.Function.Name;
+        // An app's own code, which already runs as its viewer with no leave asked, and answers for nothing of the
+        // agent's: no whitelist names it, and what its arguments are called means nothing here.
+        if (IsPageTool(context.Function))
+        {
+            return await InvokeInTurnAsync(context, toolName, place, cancellationToken);
+        }
+
         var arguments = ToReadOnlyDictionary(context.CallContent.Arguments);
         var asPerson = AsPersonSubject.Of(toolName, arguments);
         var request = new ToolApprovalRequest(context.Messages.LastOrDefault()?.MessageId, toolName, arguments)
@@ -291,6 +298,8 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
             ? PersonQuestions.Nobody
             : new PersonQuestions((question, choices, ct) => _approvalHandler.AskQuestionAsync(
                 QuestionAsk.For(_conversationId, question, choices, ConversationContextMeta.TryRead(options)), ct));
+
+    private static bool IsPageTool(AIFunction function) => function.GetService<PageToolFunction>() is not null;
 
     private static bool AsksNobody(ChatOptions? options) =>
         options?.AdditionalProperties?.GetValueOrDefault(AsksNobodyKey) is true;
@@ -568,7 +577,7 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
 
             _metricsPublisher.Publish(new ToolCallEvent
             {
-                ToolName = toolName,
+                ToolName = IsPageTool(context.Function) ? PageToolFunction.MeasuredAs : toolName,
                 DurationMs = latency.ElapsedMilliseconds,
                 Success = failure is null,
                 Error = failure?.Message,
