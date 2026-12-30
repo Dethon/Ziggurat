@@ -40,6 +40,18 @@ public partial class VisualStylesheetTests
         Enumerable.Range(1, 8).Select(n => $"--series-{n}").ShouldBeSubsetOf(light.Keys);
     }
 
+    // The one place an author learns the names. One it is told that no page has draws in black, and one it is not
+    // told is a colour the chat's theme does not reach.
+    [Fact]
+    public void TheNamesAnAuthorIsTold_AreTheStylesheets()
+    {
+        var told = Name.Matches(VfsFileShowTool.ToolDescription).Select(m => m.Value).ToHashSet();
+
+        told.ShouldBe(
+            Block(VisualStylesheet.Css, ":root {").Keys.Where(name => !Regex.IsMatch(name, "^--series-[2-7]$")),
+            ignoreOrder: true);
+    }
+
     private static Dictionary<string, string> Block(string css, string selector)
     {
         var start = css.IndexOf(selector, StringComparison.Ordinal);
@@ -50,4 +62,7 @@ public partial class VisualStylesheetTests
 
     [GeneratedRegex("(?<name>--[a-z0-9-]+):\\s*(?<value>#[0-9a-f]{6});")]
     private static partial Regex Colour { get; }
+
+    [GeneratedRegex("--[a-z][a-z0-9-]*")]
+    private static partial Regex Name { get; }
 }
