@@ -140,6 +140,32 @@ internal sealed class FakeChannelConnection : IChannelConnection
     public Task SettleApprovalAsync(string approvalId, ToolApprovalResult result, CancellationToken ct) =>
         Task.CompletedTask;
 
+    // What the page behind this channel's turns answers a call of its own tool with, and every call it was given.
+    public Func<CallPageToolParams, string>? Page { get; init; }
+
+    private readonly List<CallPageToolParams> _pageCalls = [];
+
+    public IReadOnlyList<CallPageToolParams> PageCalls
+    {
+        get
+        {
+            lock (_pageCalls)
+            {
+                return [.. _pageCalls];
+            }
+        }
+    }
+
+    public Task<string> CallPageToolAsync(CallPageToolParams call, CancellationToken ct)
+    {
+        lock (_pageCalls)
+        {
+            _pageCalls.Add(call);
+        }
+
+        return Task.FromResult(Page?.Invoke(call) ?? throw new NotSupportedException("This channel has no page."));
+    }
+
     public Dictionary<string, byte[]> Attachments { get; } = [];
 
     private readonly List<(string Id, ConversationContext? Turn)> _fetched = [];

@@ -96,7 +96,7 @@ public sealed partial class AppTurnAgentTests
         AgentDefinition jonas, IThreadStateStore history, IReadOnlyDictionary<string, byte[]> images,
         params ChannelMessage[] messages)
     {
-        var apps = new FakeChannelConnection { ChannelId = AppChannels.Apps };
+        var apps = new FakeChannelConnection { ChannelId = AppChannels.Apps, Page = _page };
         images.ToList().ForEach(image => apps.Attachments[image.Key] = image.Value);
         var chat = new FakeChannelConnection
         {

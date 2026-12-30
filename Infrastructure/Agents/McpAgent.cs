@@ -206,7 +206,7 @@ public sealed class McpAgent : DisposableAgent
 
         var turnConfig = _turnConfigs.Resolve([message], null);
         var options = _turnOptions.Build(
-            Surface(reconciled, turnConfig), context, turnConfig, steering: null, mocked: null, saysBeside: _ => { });
+            Surface(reconciled, turnConfig, page: null), context, turnConfig, steering: null, mocked: null, saysBeside: _ => { });
         options.ChatOptions!.MaxOutputTokens = FewestOutputTokens;
         options.ChatOptions.AdditionalProperties![ToolApprovalChatClient.RunsNoCallsKey] = true;
 
@@ -381,7 +381,7 @@ public sealed class McpAgent : DisposableAgent
         var steering = (options as TurnRunOptions)?.Steering;
         var mocked = (options as TurnRunOptions)?.MockedWrites;
         options = TurnConfigResolver.AreTheAgentsToBuild(options)
-            ? _turnOptions.Build(Surface(reconciled, turnConfig), conversationContext, turnConfig, steering, mocked, beside.Say)
+            ? _turnOptions.Build(Surface(reconciled, turnConfig, (options as TurnRunOptions)?.Page), conversationContext, turnConfig, steering, mocked, beside.Say)
             : options;
 
         await foreach (var update in _innerAgent.RunStreamingAsync(messageList, thread, options, cancellationToken))
@@ -392,15 +392,20 @@ public sealed class McpAgent : DisposableAgent
 
     // What the turn is told and may call. An app's ask calls what its declared servers offer, the file
     // tools over their mounts alone, and nothing that is no server's (workers, memory); declaring none of
-    // the agent's servers, it calls nothing.
-    private (IList<AITool> Tools, string Instructions) Surface(ReconciledSession? reconciled, TurnConfig turnConfig) =>
+    // the agent's servers, it calls nothing of the agent's. Either way it calls what its own page offers.
+    private (IList<AITool> Tools, string Instructions) Surface(
+        ReconciledSession? reconciled, TurnConfig turnConfig, PageToolCaller? page) =>
         (turnConfig.App, reconciled) switch
         {
-            ({ } app, null) => (new List<AITool>(), _instructions.ForApp(app, null)),
-            ({ } app, { Session: var session }) => ([.. session.Tools], _instructions.ForApp(app, session)),
+            ({ } app, null) => ([.. OfferedBy(app, page)], _instructions.ForApp(app, null)),
+            ({ } app, { Session: var session }) =>
+                ([.. session.Tools, .. OfferedBy(app, page)], _instructions.ForApp(app, session)),
             (null, { Session: var session }) => ([.. session.Tools], _instructions.ForPersona(session)),
             _ => throw new InvalidOperationException("A turn that is no app's ask runs in a session.")
         };
+
+    private static IEnumerable<AITool> OfferedBy(AppTurn app, PageToolCaller? page) =>
+        page is null ? [] : app.Tools.Select(tool => new PageToolFunction(tool, page));
 
     // Asked by the conversation before each later turn, of the same view the agent was built from,
     // which the reader keeps a moment and drops when the accounts service announces a save. One the household no
