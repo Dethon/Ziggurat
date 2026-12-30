@@ -24,7 +24,8 @@ namespace McpServerApps.Checks;
 //   CheckRuns.cs             each check's own folder, swept and published
 //   CheckPasses.cs           how each assertion file last came out, and on which of the app's code (AppCode.cs)
 public sealed partial class AppChecks(
-    AppsSettings settings, AppSessions sessions, PageCalls calls, BuiltAppStore store, BackgroundChecks background, CheckDriver driver,
+    AppsSettings settings, AppSessions sessions, PageCalls calls, BuiltAppStore store, WorkingCopies copies, BackgroundChecks background,
+    CheckDriver driver,
     TimeProvider clock, ILogger<AppChecks> logger)
 {
     public const string LatestDirectory = "latest";
@@ -45,33 +46,40 @@ public sealed partial class AppChecks(
 
     private readonly CheckSlots _slots = new(settings, clock);
     private readonly CheckRuns _runs = new();
-    private readonly CheckPasses _passes = new(store);
+    private readonly CheckPasses _passes = new();
 
     internal int Running => _slots.Running;
 
     internal int Waiting => _slots.Waiting;
 
     // Held to what a real page could have saved; null where the app's tree says nothing.
-    public async Task<(string? Json, ToolErrorResult? Problem)> SettingsAsync(BuiltApp app, string path, CancellationToken ct)
+    public async Task<(string? Json, ToolErrorResult? Problem)> SettingsAsync(WorkingFiles files, string path, CancellationToken ct)
     {
         var limit = settings.ViewerSettings.MaxBytes;
-        return await store.Repository(app).TreeFileAsync(path, limit + 1, ct) is not { } file ? (null, null)
+        return await files.Repository.TreeFileAsync(path, limit + 1, ct) is not { } file ? (null, null)
             : KeptJson.Of(file, limit) is { } json ? (json, null)
             : (null, AppViewerSettings.Takes(limit));
     }
 
     // The request's assertions that have not passed as they are, at its route, on each of its viewports
     // (CheckPasses): what `--failed` runs.
-    public Task<IReadOnlyList<CheckAssertion>> NotPassedAsync(BuiltApp app, CheckRequest request, CancellationToken ct) =>
-        _passes.NotPassedAsync(app, request, ct);
+    public Task<IReadOnlyList<CheckAssertion>> NotPassedAsync(WorkingFiles files, CheckRequest request, CancellationToken ct) =>
+        _passes.NotPassedAsync(files, request, ct);
 
     // How the app's assertion files stand on that code (CheckPasses): what a publish says of what it serves.
     public Task<CheckStanding> StandingAsync(
-        BuiltApp app, IReadOnlyList<CheckAssertion> assertions, string? settings, AppCode code, CancellationToken ct) =>
-        _passes.StandingAsync(app, assertions, settings, code, ct);
+        WorkingFiles files, IReadOnlyList<CheckAssertion> assertions, string? settings, AppCode code, CancellationToken ct) =>
+        _passes.StandingAsync(files, assertions, settings, code, ct);
+
+    // What was seen of a conversation's files, once a publish has made them the shared ones.
+    public async Task HandOverAsync(WorkingFiles published, WorkingFiles shared, CancellationToken ct)
+    {
+        _runs.HandOver(published, shared);
+        await _passes.HandOverAsync(published, shared, ct);
+    }
 
     // From the ask, a slot wait included: the call's token has the deadline's length left and no more.
-    public async Task<CheckOutcome> RunAsync(BuiltApp app, CheckRequest request, CancellationToken ct)
+    public async Task<CheckOutcome> RunAsync(BuiltApp app, WorkingFiles files, CheckRequest request, CancellationToken ct)
     {
         var asked = new Asked(clock.GetUtcNow(), clock.GetTimestamp());
         if (await _slots.AdmitAsync(app.HouseholdId, Remaining(asked), ct) is { } refused)
@@ -88,13 +96,14 @@ public sealed partial class AppChecks(
 
             // A file that passed while the page's calls were refused has not passed as a suite runs it.
             var kept = request is { Refuse.Count: 0, Assertions.Count: > 0 };
-            var before = kept ? await CodeAsync(app, ct) : null;
-            var report = await CheckAsync(app, request, asked, ct);
+            var before = kept ? await CodeAsync(app, files, ct) : null;
+            var report = await CheckAsync(app, files, request, asked, ct);
             if (kept)
             {
-                var after = await CodeAsync(app, CancellationToken.None);
+                var checkedFiles = await SeenNowAsync(app, files);
+                var after = await CodeAsync(app, checkedFiles, CancellationToken.None);
                 await _passes.RecordAsync(
-                    app, request, report, before?.Fingerprint == after?.Fingerprint ? before : null, CancellationToken.None);
+                    checkedFiles, request, report, before?.Fingerprint == after?.Fingerprint ? before : null, CancellationToken.None);
             }
 
             return new CheckOutcome.Ran(report);
@@ -105,13 +114,17 @@ public sealed partial class AppChecks(
         }
     }
 
+    // Where the files a check began on are now: published under it, they are the shared ones, and what it saw is theirs.
+    private Task<WorkingFiles> SeenNowAsync(BuiltApp app, WorkingFiles files) =>
+        copies.SeenAsync(app, files.Copy?.Name, CancellationToken.None);
+
     // What the preview serves now, or none where git could not read it whole: a file written or deleted under it. The
     // check stands without it.
-    private async Task<AppCode?> CodeAsync(BuiltApp app, CancellationToken ct)
+    private async Task<AppCode?> CodeAsync(BuiltApp app, WorkingFiles files, CancellationToken ct)
     {
         try
         {
-            return AppCode.Of(await store.Repository(app).TreeFilesAsync(ct));
+            return AppCode.Of(await files.Repository.TreeFilesAsync(ct));
         }
         catch (Exception ex) when (!ct.IsCancellationRequested
                                    && ex is InvalidOperationException or IOException or OperationCanceledException)
@@ -133,26 +146,26 @@ public sealed partial class AppChecks(
     // On the report's one timeline: a start or a finish never comes before the ask.
     private DateTimeOffset Now(Asked asked) => asked.At + clock.GetElapsedTime(asked.Timestamp);
 
-    private async Task<CheckReport> CheckAsync(BuiltApp app, CheckRequest request, Asked asked, CancellationToken ct)
+    private async Task<CheckReport> CheckAsync(BuiltApp app, WorkingFiles files, CheckRequest request, Asked asked, CancellationToken ct)
     {
         var started = Now(asked);
         var limits = settings.Checks;
         var deadlineAt = asked.At + limits.Deadline;
-        var host = $"{app.Slug}-{app.Id}{AppOrigin.PreviewSuffix}.{settings.AppsDomain}";
+        var origin = AppOrigin.PreviewOf(app.Id, files.Copy?.Name);
+        var host = origin.Host(app.Slug, settings.AppsDomain);
         var address = $"http://{host}";
-        var checks = store.ChecksDirectory(app);
-        using var lease = _runs.Begin(checks);
+        using var lease = _runs.Begin(store.Shared(app).ChecksDirectory);
         var run = lease.Path;
         var record = new CheckRecord(request.Settings, request.Refuse);
         string openSession(CheckRecord kept) => sessions.OpenCheck(
-            app.Author, new AppOrigin(app.Id, Preview: true), request.CallToken, request.Household, deadlineAt, kept);
+            app.Author, origin, request.CallToken, request.Household, deadlineAt, kept);
         var session = openSession(record);
         var preview = new Preview(address + request.Path,
             new HashSet<string>([address, .. settings.Cdns, .. request.Manifest.Connect], StringComparer.OrdinalIgnoreCase));
         using var deadline = new CancellationTokenSource(Remaining(asked), clock);
         using var stopped = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         // Beside the viewports, not after: each may take most of the check.
-        var script = background.RunAsync(app, request, stopped.Token);
+        var script = background.RunAsync(app, files, request, stopped.Token);
         var viewports = new List<ViewportRun>();
         var iconShown = false;
         string? failure = null;
@@ -175,7 +188,7 @@ public sealed partial class AppChecks(
                 await AssertApartAsync(browser, seen, preview, request, openSession, stopped.Token);
             }
 
-            await ShowIconAsync(browser, AppIcon.Svg(request.Manifest, IconDrawing(app, request.Manifest)), run, stopped.Token);
+            await ShowIconAsync(browser, AppIcon.Svg(request.Manifest, IconDrawing(files, request.Manifest)), run, stopped.Token);
             iconShown = true;
         }
         catch (Exception ex) when (stopped.IsCancellationRequested)
@@ -226,7 +239,7 @@ public sealed partial class AppChecks(
             Background = await script
         };
         await File.WriteAllTextAsync(Path.Combine(run, ReportFile), JsonSerializer.Serialize(report, _json), CancellationToken.None);
-        _runs.Publish(checks, lease);
+        _runs.Publish((await SeenNowAsync(app, files)).ChecksDirectory, lease);
         return report;
     }
 

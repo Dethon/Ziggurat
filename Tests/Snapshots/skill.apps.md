@@ -1,4 +1,4 @@
-# apps — description 130 / 130 tokens, body 5822 / 5830 tokens, served by mcp-apps
+# apps — description 130 / 130 tokens, body 5898 / 5910 tokens, served by mcp-apps
 
 ================================================================================================
 
@@ -167,7 +167,8 @@ A check's asks are real and counted, answering within the check's 5 minutes; its
 
 - `./publish` commits the working tree and serves it, answering the link. It refuses an invalid manifest, a missing root, an instructions file missing, empty or over its bound, and unpinned outside code, naming each.
 - An app the household shares as an **app space** is granted only the reads, origins, ask servers and write patterns (as written) an owner approved; the preview is not held to that. When the publish answer names what waits on an owner, tell the person: an owner approves it on the spaces page.
-- `./history [--limit N]` lists commits newest first, the served one marked; `./rollback <rev>` (a hash or `HEAD~1`) serves an earlier one, history kept, and leaves the working files as they are.
+- `./history [--limit N]` lists commits newest first, the served one marked; `./rollback <rev>` (a hash or `HEAD~1`) serves an earlier one, history kept, and leaves unpublished work as it is.
+- What you change in a published app is this conversation's alone until you publish; others see the served version and change files of their own. Once another has published, `./publish` refuses: `./update` brings its work into your files and names each conflict for you to settle; check again, then publish.
 - `./restore [rev]` puts the working files back to the served commit, or to `<rev>`: what "go back to the published version" asks after edits. What they held is kept as a commit it names. `./diff [rev]` lists the files that differ: say that they match only once it does.
 - Rename by moving `/apps/<slug>` to `/apps/<new-slug>`; old links keep working. Delete with `domain__filesystem__remove` on `/apps/<slug>`, refused while it is an app space: an owner removes the space first.
 - A limit (apps, bytes, checks) is refused naming it and its value: tell the person rather than retrying.

@@ -81,7 +81,8 @@ public class AppsPublishingTests
         history.Count.ShouldBe(2);
         history[0].ShouldStartWith("  ");
         history[1].ShouldStartWith($"* {first}");
-        (await server.ReadAsync(AppsServer.Her, "/glucose/index.html")).ShouldContain("Two");
+        // Nothing of the conversation's own is there, so what it sees is what is served.
+        (await server.ReadAsync(AppsServer.Her, "/glucose/index.html")).ShouldContain("One");
         Lines(await server.ExecAsync(AppsServer.Her, "/glucose", "./history --limit 1")).ShouldHaveSingleItem();
     }
 
@@ -218,10 +219,11 @@ public class AppsPublishingTests
 
     // Read as "the app is back as it was", a rollback left an agent's edits where they were on prod.
     [Fact]
-    public async Task ARollback_SaysTheWorkingFilesAreLeftAsTheyAre()
+    public async Task ARollback_LeavesUnpublishedWork_AndSaysSo()
     {
         await using var server = await AppsServer.StartAsync();
         var first = await PublishedTwiceAsync(server);
+        await server.CreateAsync(AppsServer.Her, "/glucose/new.js", "3");
 
         var rolled = Stdout(await server.ExecAsync(AppsServer.Her, "/glucose", $"./rollback {first}"));
         var again = Stdout(await server.ExecAsync(AppsServer.Her, "/glucose", $"./rollback {first}"));
@@ -230,6 +232,27 @@ public class AppsPublishingTests
         rolled.ShouldContain("the working files are left as they are: ./restore puts them back to this commit, ./publish serves them");
         again.ShouldStartWith($"already serving {first} ");
         again.ShouldContain("the working files are left as they are");
+        (await server.ReadAsync(AppsServer.Her, "/glucose/new.js")).ShouldContain("3");
+        // This conversation chose the version served, so its files are not behind by it.
+        Stdout(await server.ExecAsync(AppsServer.Her, "/glucose", "./publish")).ShouldStartWith("published ");
+    }
+
+    // With nothing unpublished the working files are what is served, the version rolled back to, and the one left is
+    // named for whoever is to mend it.
+    [Fact]
+    public async Task ARollback_WithNothingUnpublished_NamesTheVersionToGoOnFrom()
+    {
+        await using var server = await AppsServer.StartAsync();
+        var first = await PublishedTwiceAsync(server);
+        var second = await ServedAsync(server);
+
+        var rolled = Stdout(await server.ExecAsync(AppsServer.Her, "/glucose", $"./rollback {first}"));
+
+        rolled.ShouldContain($"the working files are this commit's: ./restore {second} goes on from the version this replaced");
+        await server.ExecAsync(AppsServer.Her, "/glucose", $"./restore {second}");
+        (await server.ReadAsync(AppsServer.Her, "/glucose/index.html")).ShouldContain("Two");
+        (await server.ExecAsync(AppsServer.Her, "/glucose", "./publish"))["exitCode"]!.GetValue<int>().ShouldBe(0);
+        (await ServedAsync(server)).ShouldBe(second);
     }
 
     // Before the first publish there is no version to compare with or go back to, and a revision is refused as a
@@ -273,7 +296,7 @@ public class AppsPublishingTests
             AppsServer.TurnOf(AppsServer.Her));
 
         var result = await server.Actions.RunAsync(
-            read, "/glucose", action, action == "rollback" ? [first] : [], new AppActions.Caller("jonas", null, null), CancellationToken.None);
+            read, "/glucose", action, action == "rollback" ? [first] : [], new AppActions.Caller(AppsServer.TurnOf(AppsServer.Her).Workspace, "jonas", null, null), CancellationToken.None);
 
         result.ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value.Stdout.ShouldContain("https://sugar-");
         var now = (await server.Store.FindAsync(read.Id, CancellationToken.None)).ShouldNotBeNull();
@@ -294,7 +317,7 @@ public class AppsPublishingTests
         await server.Store.DeleteAsync(read);
 
         var result = await server.Actions.RunAsync(
-            read, "/glucose", action, [], new AppActions.Caller("jonas", null, null), CancellationToken.None);
+            read, "/glucose", action, [], new AppActions.Caller(AppsServer.TurnOf(AppsServer.Her).Workspace, "jonas", null, null), CancellationToken.None);
 
         result.ShouldBeOfType<FsResult<FsExecResult>.Err>().Error.ErrorCode.ShouldBe(ToolError.Codes.NotFound);
     }

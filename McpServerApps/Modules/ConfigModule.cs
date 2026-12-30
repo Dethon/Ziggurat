@@ -31,6 +31,7 @@ public static class ConfigModule
         services
             .AddSingleton(TimeProvider.System)
             .AddSingleton(sp => new BuiltAppStore(settings, sp.GetRequiredService<TimeProvider>()))
+            .AddSingleton<WorkingCopies>()
             .AddSingleton<AppSessions>()
             .AddSingleton<AppViewers>()
             .AddSingleton<SessionRenewals>()
@@ -83,8 +84,8 @@ public static class ConfigModule
             .AddSingleton<AskModels>()
             .AddSingleton<StorageLimits>()
             .AddSingleton(sp => new AppsFileSystem(
-                sp.GetRequiredService<BuiltAppStore>(), sp.GetRequiredService<StorageLimits>(), sp.GetRequiredService<AppChecks>(),
-                sp.GetRequiredService<AskModels>(), sp.GetRequiredService<AppErrorLog>(),
+                sp.GetRequiredService<BuiltAppStore>(), sp.GetRequiredService<WorkingCopies>(), sp.GetRequiredService<StorageLimits>(),
+                sp.GetRequiredService<AppChecks>(), sp.GetRequiredService<AskModels>(), sp.GetRequiredService<AppErrorLog>(),
                 // On the volume its files end on, among what is beside the households there.
                 new ArrivingFiles(settings.StoragePath, sp.GetRequiredService<TimeProvider>()),
                 settings.AppsDomain, settings.Background.MaxScriptBytes))

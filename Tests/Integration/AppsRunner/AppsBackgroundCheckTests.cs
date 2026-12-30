@@ -422,7 +422,7 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container, ITestOutput
     {
         var answer = await server.ExecAsync(AppsServer.Her, $"/{app}", $"./check {arguments}");
         var built = (await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single(a => a.Slug == app);
-        var report = Path.Combine(server.Store.ChecksDirectory(built), "latest", "report.json");
+        var report = Path.Combine((await server.FilesAsync(built)).LatestCheck, "report.json");
         return (answer["exitCode"]!.GetValue<int>(), answer["stdout"]!.GetValue<string>() + answer["stderr"]!.GetValue<string>(),
             JsonNode.Parse(await File.ReadAllTextAsync(report))!);
     }

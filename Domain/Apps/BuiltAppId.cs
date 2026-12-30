@@ -14,10 +14,6 @@ public static class BuiltAppId
 
     public static bool IsValid(string? id) => id is { Length: Length } && id.All(Alphabet.Contains);
 
-    // The published app's origin: `<slug>-<id>` under the apps domain.
-    public static string Link(string slug, string id, string appsDomain) => $"https://{slug}-{id}.{appsDomain}/";
-
-    // Its working tree's origin, the author's alone: the same label with -preview appended.
-    public static string PreviewLink(string slug, string id, string appsDomain) =>
-        $"https://{slug}-{id}{AppOrigin.PreviewSuffix}.{appsDomain}/";
+    // Where the published app is opened.
+    public static string Link(string slug, string id, string appsDomain) => $"https://{AppOrigin.Published(id).Host(slug, appsDomain)}/";
 }

@@ -79,27 +79,56 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
         }, ct);
     }
 
-    // The working tree made what a commit holds, and the commit that holds what it held: one there already, or a new
-    // one named `keptAs`, kept beside the branch since no publish judged it. A file still on its way into the tree
-    // stays, as does an empty directory, which no commit holds. One at a time: the caller holds the app.
-    public Task<AppCommit> RestoreAsync(string commit, string keptAs, CancellationToken ct) =>
+    // The working tree made what a commit holds, and the commit that holds what it held (KeptAsync). A file still on its
+    // way into the tree stays, as does an empty directory, which no commit holds. One at a time: the caller holds the app.
+    public Task<AppCommit> RestoreAsync(string commit, string keptAs, string madeFrom, CancellationToken ct) =>
         Sha().IsMatch(commit)
             ? StagedAsync(async apart =>
             {
-                var tree = (await GitAsync(apart, ct, "write-tree")).Trim();
-                var holding = (await GitAsync(ct, "log", "--all", "--format=%T %H")).Split('\n')
-                    .FirstOrDefault(line => line.StartsWith(tree, StringComparison.Ordinal))?[(tree.Length + 1)..];
-                if (holding is null)
-                {
-                    holding = (await GitAsync(ct, "commit-tree", tree, "-p", "HEAD", "-m", keptAs)).Trim();
-                    await GitAsync(CancellationToken.None, "update-ref", $"{KeptRefs}/{holding}", holding);
-                }
-
-                // To its end once begun: stopped midway, the tree would be neither.
-                await GitAsync(apart, CancellationToken.None, "read-tree", "--reset", "-u", commit);
-                return (await ResolveAsync(holding, CancellationToken.None))!;
+                var held = await KeptAsync(await WrittenAsync(apart, ct), keptAs, madeFrom, ct);
+                await TakeAsync(apart, commit);
+                return held;
             }, ct)
             : throw new ArgumentException("Not a commit's hash.", nameof(commit));
+
+    // The working tree made anew of a commit, where there is none.
+    public async Task CheckOutAsync(string commit, CancellationToken ct)
+    {
+        Directory.CreateDirectory(workTree);
+        await StagedAsync(async apart =>
+        {
+            await TakeAsync(apart, commit);
+            return commit;
+        }, ct);
+    }
+
+    // To its end once begun: stopped midway, the tree would be neither what it was nor what it is made.
+    private Task TakeAsync(Dictionary<string, string> staged, string tree) =>
+        GitAsync(staged, CancellationToken.None, "read-tree", "--reset", "-u", tree);
+
+    // The commit that holds what the working tree does (KeptAsync), which is left as it is.
+    public Task<AppCommit> KeepAsync(string keptAs, string madeFrom, CancellationToken ct) =>
+        StagedAsync(async apart => await KeptAsync(await WrittenAsync(apart, ct), keptAs, madeFrom, ct), ct);
+
+    private async Task<string> WrittenAsync(Dictionary<string, string> staged, CancellationToken ct) =>
+        (await GitAsync(staged, ct, "write-tree")).Trim();
+
+    // The commit that holds a tree: a published one, or one kept beside the branch since no publish judged it, there
+    // already or named `keptAs` now. A kept one's parent is the commit its files were made from.
+    private async Task<AppCommit> KeptAsync(string tree, string keptAs, string madeFrom, CancellationToken ct)
+    {
+        var published = await GitAsync(ct, "log", "HEAD", "--format=%T %H");
+        var kept = await GitAsync(ct, "for-each-ref", "--format=%(tree) %(objectname) %(parent)", KeptRefs);
+        var holding = $"{published}\n{kept}".Split('\n').Select(line => line.Split(' '))
+            .FirstOrDefault(said => said[0] == tree && (said.Length < 3 || said[2] == madeFrom))?[1];
+        if (holding is null)
+        {
+            holding = (await GitAsync(ct, "commit-tree", tree, "-p", madeFrom, "-m", keptAs)).Trim();
+            await GitAsync(CancellationToken.None, "update-ref", $"{KeptRefs}/{holding}", holding);
+        }
+
+        return (await ResolveAsync(holding, CancellationToken.None))!;
+    }
 
     // The working tree staged whole, for `work` to go on from by the environment it is handed: through an index of its
     // own, gone after. It starts empty, so every file is read for what it holds: kept, git would take one as unchanged
@@ -142,19 +171,19 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
         }
 
         var log = await GitAsync(ct, "log", "HEAD", $"--glob={KeptRefs}", "--date-order", $"--max-count={limit}", CommitFormat);
-        return Commits(log, await KeptAsync(ct));
+        return Commits(log, await KeptRefsAsync(ct));
     }
 
-    private const string CommitFormat = "--format=%H%x09%h%x09%cI%x09%s";
+    private const string CommitFormat = "--format=%H%x09%h%x09%cI%x09%P%x09%s";
 
     private static IReadOnlyList<AppCommit> Commits(string listed, IReadOnlySet<string> kept) =>
     [
         .. listed.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(line => line.Split('\t', 4))
-            .Select(f => new AppCommit(f[0], f[1], DateTimeOffset.Parse(f[2]), f.Length > 3 ? f[3] : "", kept.Contains(f[0])))
+            .Select(line => line.Split('\t', 5))
+            .Select(f => new AppCommit(f[0], f[1], DateTimeOffset.Parse(f[2]), f[4], kept.Contains(f[0]) ? f[3] : null))
     ];
 
-    private async Task<IReadOnlySet<string>> KeptAsync(CancellationToken ct) =>
+    private async Task<IReadOnlySet<string>> KeptRefsAsync(CancellationToken ct) =>
         (await GitAsync(ct, "for-each-ref", "--format=%(objectname)", KeptRefs))
         .Split('\n', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
 
@@ -174,7 +203,7 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
         }
 
         var sha = resolved.Output.Trim();
-        return Commits(await GitAsync(ct, "show", "--no-patch", CommitFormat, sha), await KeptAsync(ct)).Single();
+        return Commits(await GitAsync(ct, "show", "--no-patch", CommitFormat, sha), await KeptRefsAsync(ct)).Single();
     }
 
     // What a commit holds at a path relative to the repository's root: a file's bytes as they were
@@ -207,16 +236,7 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
         var scratch = Directory.CreateTempSubdirectory("app-tree-");
         try
         {
-            var apart = new Dictionary<string, string>
-            {
-                ["GIT_INDEX_FILE"] = Path.Combine(scratch.FullName, "index"),
-                // There before git starts: without it git finds no repository.
-                ["GIT_OBJECT_DIRECTORY"] = scratch.CreateSubdirectory("objects").FullName,
-                ["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = Path.Combine(gitDirectory, "objects"),
-                ["GIT_CONFIG_COUNT"] = "1",
-                ["GIT_CONFIG_KEY_0"] = "core.looseCompression",
-                ["GIT_CONFIG_VALUE_0"] = "0"
-            };
+            var apart = Apart(scratch);
             await GitAsync(apart, ct, _addAll);
             return Files(await GitAsync(apart, ct, "ls-files", "--stage", "-z"), hash: 1);
         }
@@ -226,27 +246,39 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
         }
     }
 
+    // An environment in which git reads this repository and writes nothing in it: its index and what it stores are in
+    // `scratch`.
+    private Dictionary<string, string> Apart(DirectoryInfo scratch) => new()
+    {
+        ["GIT_INDEX_FILE"] = Path.Combine(scratch.FullName, "index"),
+        // There before git starts: without it git finds no repository.
+        ["GIT_OBJECT_DIRECTORY"] = scratch.CreateSubdirectory("objects").FullName,
+        ["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = Path.Combine(gitDirectory, "objects"),
+        ["GIT_CONFIG_COUNT"] = "1",
+        ["GIT_CONFIG_KEY_0"] = "core.looseCompression",
+        ["GIT_CONFIG_VALUE_0"] = "0"
+    };
+
     // A commit's files, as TreeFilesAsync says a tree's.
     public async Task<IReadOnlyDictionary<string, string>> FilesOfAsync(string commit, CancellationToken ct) =>
-        Sha().IsMatch(commit)
-            ? Files(await GitAsync(ct, "ls-tree", "-r", "-z", "--full-tree", commit), hash: 2)
-            : throw new ArgumentException("Not a commit's hash.", nameof(commit));
+        Sha().IsMatch(commit) ? await FilesInAsync([], commit, ct) : throw new ArgumentException("Not a commit's hash.", nameof(commit));
+
+    private async Task<IReadOnlyDictionary<string, string>> FilesInAsync(Dictionary<string, string> environment, string tree, CancellationToken ct) =>
+        Files(await GitAsync(environment, ct, "ls-tree", "-r", "-z", "--full-tree", tree), hash: 2);
 
     // What the working tree holds that a commit does not, file by file in the order of their paths; none where a
     // publish of the one would serve the other.
-    public async Task<IReadOnlyList<AppFileDifference>> DifferencesAsync(string commit, CancellationToken ct)
-    {
-        var committed = await FilesOfAsync(commit, ct);
-        var tree = await TreeFilesAsync(ct);
-        return
-        [
-            .. committed.Keys.Union(tree.Keys)
-                .Where(path => committed.GetValueOrDefault(path) != tree.GetValueOrDefault(path))
-                .Order(StringComparer.Ordinal)
-                .Select(path => new AppFileDifference(path,
-                    !committed.ContainsKey(path) ? AppFileChange.Added : !tree.ContainsKey(path) ? AppFileChange.Missing : AppFileChange.Changed))
-        ];
-    }
+    public async Task<IReadOnlyList<AppFileDifference>> DifferencesAsync(string commit, CancellationToken ct) =>
+        Differences(await FilesOfAsync(commit, ct), await TreeFilesAsync(ct));
+
+    private static IReadOnlyList<AppFileDifference> Differences(IReadOnlyDictionary<string, string> committed, IReadOnlyDictionary<string, string> tree) =>
+    [
+        .. committed.Keys.Union(tree.Keys)
+            .Where(path => committed.GetValueOrDefault(path) != tree.GetValueOrDefault(path))
+            .Order(StringComparer.Ordinal)
+            .Select(path => new AppFileDifference(path,
+                !committed.ContainsKey(path) ? AppFileChange.Added : !tree.ContainsKey(path) ? AppFileChange.Missing : AppFileChange.Changed))
+    ];
 
     // Git's own listing, `<mode> <…> <hash>` in its command's order, then a tab and the path: its --format would say
     // both commands alike, but quotes a path it finds unusual, -z or not.
@@ -352,8 +384,12 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
     }
 }
 
-// Kept: by a restore, of what the working tree held. No publish judged it, so nothing serves it.
-public sealed record AppCommit(string Sha, string Short, DateTimeOffset At, string Subject, bool Kept);
+// MadeFrom: of one kept of what working files held, the commit those were made from, and null of a published one.
+public sealed record AppCommit(string Sha, string Short, DateTimeOffset At, string Subject, string? MadeFrom)
+{
+    // No publish judged it, so nothing serves it.
+    public bool Kept => MadeFrom is not null;
+}
 
 // What the working tree did to a commit's file: wrote it otherwise, has it beside the commit's, or lacks it.
 public enum AppFileChange

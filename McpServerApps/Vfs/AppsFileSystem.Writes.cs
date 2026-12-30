@@ -2,8 +2,10 @@ using Domain.Apps;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
+using Domain.Tools;
 using Domain.Tools.Files;
 using Domain.Tools.Text;
+using McpServerApps.Store;
 
 namespace McpServerApps.Vfs;
 
@@ -35,30 +37,30 @@ public sealed partial class AppsFileSystem
                     return refused;
                 }
 
-                if (File.Exists(entry.Full) && !overwrite)
-                {
-                    return FsError.AlreadyExists<FsCreateResult>($"'{path}' already exists: set overwrite to replace it.");
-                }
-
                 if (entry.Relative == AppManifest.FileName && await ManifestRefusalAsync<FsCreateResult>(content, ct) is { } manifest)
                 {
                     return manifest;
                 }
 
-                var existed = File.Exists(entry.Full);
-                var part = BlobPart.Whole(path, TextFile.Unmarked.GetBytes(content), overwrite, createDirectories);
-                if (!(await PutAsync(entry, part, ct)).TryGetValue(out var made, out var unwritten))
+                return await ChangeAsync(entry, path, async own =>
                 {
-                    return new FsResult<FsCreateResult>.Err(unwritten);
-                }
+                    var existed = File.Exists(own.Full);
+                    if (existed && !overwrite)
+                    {
+                        return FsError.AlreadyExists<FsCreateResult>($"'{path}' already exists: set overwrite to replace it.");
+                    }
 
-                return new FsResult<FsCreateResult>.Ok(new FsCreateResult
-                {
-                    Status = existed ? "overwritten" : "created",
-                    FilePath = path,
-                    Size = made.TotalBytes.ToString(),
-                    Lines = content.Split('\n').Length
-                });
+                    var part = BlobPart.Whole(path, TextFile.Unmarked.GetBytes(content), overwrite, createDirectories);
+                    return (await PutAsync(own, part, ct)).TryGetValue(out var made, out var unwritten)
+                        ? new FsResult<FsCreateResult>.Ok(new FsCreateResult
+                        {
+                            Status = existed ? "overwritten" : "created",
+                            FilePath = path,
+                            Size = made.TotalBytes.ToString(),
+                            Lines = content.Split('\n').Length
+                        })
+                        : new FsResult<FsCreateResult>.Err(unwritten);
+                }, ct);
             default:
                 return NotFound<FsCreateResult>(path);
         }
@@ -88,34 +90,34 @@ public sealed partial class AppsFileSystem
                     return Invalid<FsEditResult>("edits must contain at least one entry.");
                 }
 
-                if (!TextFile.Whole(entry.Full, path).TryGetValue(out var whole, out var notText))
+                return await ChangeAsync(entry, path, async own =>
                 {
-                    return new FsResult<FsEditResult>.Err(notText);
-                }
+                    if (!TextFile.Whole(own.Full, path).TryGetValue(out var whole, out var notText))
+                    {
+                        return new FsResult<FsEditResult>.Err(notText);
+                    }
 
-                if (!TextEditTool.Apply(whole.Text, edits).TryGetValue(out var applied, out var error))
-                {
-                    return new FsResult<FsEditResult>.Err(error);
-                }
+                    if (!TextEditTool.Apply(whole.Text, edits).TryGetValue(out var applied, out var error))
+                    {
+                        return new FsResult<FsEditResult>.Err(error);
+                    }
 
-                if (entry.Relative == AppManifest.FileName && await ManifestRefusalAsync<FsEditResult>(applied.Content, ct) is { } manifest)
-                {
-                    return manifest;
-                }
+                    if (own.Relative == AppManifest.FileName && await ManifestRefusalAsync<FsEditResult>(applied.Content, ct) is { } manifest)
+                    {
+                        return manifest;
+                    }
 
-                var part = BlobPart.Whole(path, whole.With(applied.Content), overwrite: true, createDirectories: false);
-                if (!(await PutAsync(entry, part, ct)).TryGetValue(out _, out var unwritten))
-                {
-                    return new FsResult<FsEditResult>.Err(unwritten);
-                }
-
-                return new FsResult<FsEditResult>.Ok(new FsEditResult
-                {
-                    Status = "success",
-                    FilePath = path,
-                    TotalOccurrencesReplaced = applied.TotalReplaced,
-                    Edits = applied.Edits
-                });
+                    var part = BlobPart.Whole(path, whole.With(applied.Content), overwrite: true, createDirectories: false);
+                    return (await PutAsync(own, part, ct)).TryGetValue(out _, out var unwritten)
+                        ? new FsResult<FsEditResult>.Ok(new FsEditResult
+                        {
+                            Status = "success",
+                            FilePath = path,
+                            TotalOccurrencesReplaced = applied.TotalReplaced,
+                            Edits = applied.Edits
+                        })
+                        : new FsResult<FsEditResult>.Err(unwritten);
+                }, ct);
             default:
                 return NotFound<FsEditResult>(path);
         }
@@ -156,16 +158,23 @@ public sealed partial class AppsFileSystem
                     return refused;
                 }
 
-                if (File.Exists(entry.Full))
+                return await ChangeAsync(entry, path, own =>
                 {
-                    File.Delete(entry.Full);
-                }
-                else
-                {
-                    Directory.Delete(entry.Full, recursive: true);
-                }
+                    if (File.Exists(own.Full))
+                    {
+                        File.Delete(own.Full);
+                    }
+                    else if (Directory.Exists(own.Full))
+                    {
+                        Directory.Delete(own.Full, recursive: true);
+                    }
+                    else
+                    {
+                        return Task.FromResult(NotFound<FsRemoveResult>(path));
+                    }
 
-                return Removed(path, "deleted");
+                    return Task.FromResult(Removed(path, "deleted"));
+                }, ct);
             default:
                 return NotFound<FsRemoveResult>(path);
         }
@@ -196,7 +205,7 @@ public sealed partial class AppsFileSystem
                     return refused;
                 }
 
-                return await PutAsync(entry, part, ct);
+                return await ChangeAsync(entry, path, own => PutAsync(own, part, ct), ct);
             default:
                 return Invalid<FsBlobWriteResult>($"Write a file inside an app: /<slug>/<file> (got '{path}').");
         }
@@ -249,9 +258,23 @@ public sealed partial class AppsFileSystem
         }, ct);
     }
 
+    private Task<FsResult<T>> ChangeAsync<T>(AppNode.Entry entry, string path, Func<AppNode.Entry, Task<FsResult<T>>> change, CancellationToken ct)
+        where T : class =>
+        ChangeAsync(entry.App, path, files => change(EntryIn(files, entry)), ct);
+
+    // A change made in the calling conversation's own files, where a path met before is found again (EntryIn). One that
+    // failed part of the way changed something.
+    private Task<FsResult<T>> ChangeAsync<T>(BuiltApp app, string path, Func<WorkingFiles, Task<FsResult<T>>> change, CancellationToken ct)
+        where T : class =>
+        copies.ChangeAsync(app, _workspace!, async files =>
+        {
+            var answer = await change(files);
+            return (answer, answer is FsResult<T>.Ok or FsResult<T>.Err { Error.ErrorCode: ToolError.Codes.PartialSuccess });
+        }, () => NotFound<T>(path), ct);
+
     // Bytes and text alike: in the app's place for it, within its quota.
     private Task<FsResult<FsBlobWriteResult>> PutAsync(AppNode.Entry entry, BlobPart part, CancellationToken ct) =>
-        new BlobWriteTool(store.Repository(entry.App).WorkTree, arriving).RunAsync(
+        new BlobWriteTool(entry.Base, arriving).RunAsync(
             part, ct, entry.Full, growth => OverQuotaAsync(entry.App, growth, ct));
 
     private static FsResult<FsRemoveResult> Removed(string path, string message) =>

@@ -28,7 +28,7 @@ namespace McpServerApps.Background;
 //
 // Nothing here is an app error: it is in the report, and no person met it.
 public sealed class BackgroundChecks(
-    BuiltAppStore store, RunnerTurns turns, ScriptRunner runner, BackgroundCalls calls, AppNotifier notifier, AppsSettings settings, TimeProvider clock,
+    RunnerTurns turns, ScriptRunner runner, BackgroundCalls calls, AppNotifier notifier, AppsSettings settings, TimeProvider clock,
     ILogger<BackgroundChecks> logger)
 {
     private static readonly TimeSpan _busy = TimeSpan.FromSeconds(1);
@@ -37,7 +37,7 @@ public sealed class BackgroundChecks(
     private const int StartTries = 3;
 
     // Null where the app has no script. `stopped` is the check's end.
-    public async Task<CheckScript?> RunAsync(BuiltApp app, CheckRequest request, CancellationToken stopped)
+    public async Task<CheckScript?> RunAsync(BuiltApp app, WorkingFiles files, CheckRequest request, CancellationToken stopped)
     {
         if (request.Manifest.Background is not { Script: var path })
         {
@@ -51,7 +51,7 @@ public sealed class BackgroundChecks(
 
         try
         {
-            var tree = new WorkingTreeFiles(request.Manifest, store.Repository(app));
+            var tree = new WorkingTreeFiles(request.Manifest, files.Repository);
             var limit = settings.Background.MaxScriptBytes;
             return AppBackground.ReadScript(path, await tree.RepositoryFileAsync(path, limit + 1, stopped), limit) switch
             {

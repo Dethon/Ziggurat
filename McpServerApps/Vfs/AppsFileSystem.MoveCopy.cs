@@ -48,8 +48,9 @@ public sealed partial class AppsFileSystem
                     return refused;
                 }
 
-                return DiskTransfer.Move(
-                    new DiskEnd(from.Full, sourcePath), new DiskEnd(to.Full, destinationPath), overwrite, createDirectories);
+                return await ChangeAsync(to.App, destinationPath, files => Task.FromResult(DiskTransfer.Move(
+                    new DiskEnd(EntryIn(files, from).Full, sourcePath), new DiskEnd(EntryIn(files, to).Full, destinationPath),
+                    overwrite, createDirectories)), ct);
             case (AppNode.Entry, AppNode.Missing { Slug: var slug }):
                 return NoSuchApp<FsMoveResult>(slug);
             case (AppNode.Entry, _):
@@ -67,9 +68,7 @@ public sealed partial class AppsFileSystem
             return Nobody<FsCopyResult>();
         }
 
-        var source = await ResolveAsync(sourcePath, ct);
-        var destination = await ResolveAsync(destinationPath, ct);
-        switch (source, destination)
+        switch (await ResolveAsync(sourcePath, ct), await ResolveAsync(destinationPath, ct))
         {
             case (AppNode.Invalid invalid, _):
                 return Invalid<FsCopyResult>(invalid.Reason);
@@ -97,13 +96,14 @@ public sealed partial class AppsFileSystem
                     return NodeModules<FsCopyResult>();
                 }
 
-                if (await OverQuotaAsync(to.App, DiskTransfer.Growth(from.Full, to.Full), ct) is { } quota)
+                return await ChangeAsync<FsCopyResult>(to.App, destinationPath, async files =>
                 {
-                    return new FsResult<FsCopyResult>.Err(quota);
-                }
-
-                return DiskTransfer.Copy(
-                    new DiskEnd(from.Full, sourcePath), new DiskEnd(to.Full, destinationPath), overwrite, createDirectories);
+                    var source = from.App.Id == to.App.Id ? EntryIn(files, from).Full : from.Full;
+                    var place = EntryIn(files, to).Full;
+                    return await OverQuotaAsync(to.App, DiskTransfer.Growth(source, place), ct) is { } quota
+                        ? new FsResult<FsCopyResult>.Err(quota)
+                        : DiskTransfer.Copy(new DiskEnd(source, sourcePath), new DiskEnd(place, destinationPath), overwrite, createDirectories);
+                }, ct);
             case (AppNode.Entry, AppNode.Missing { Slug: var slug }):
                 return NoSuchApp<FsCopyResult>(slug);
             case (AppNode.Entry, _):
