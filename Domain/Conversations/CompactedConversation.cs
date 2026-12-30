@@ -64,7 +64,10 @@ public static class CompactedConversation
 
     // The conversation itself where it has no summary, or no longer holds what its summary ended on:
     // edited away, forked or rerolled, what the summary describes is another line.
-    public static IReadOnlyList<ChatMessage> AsRead(IReadOnlyList<ChatMessage> messages, ConversationCompaction? compaction)
+    // canLookBack: whether the turn's tools reach the conversation as it was (ConversationFileSystem), which the summary then
+    // says.
+    public static IReadOnlyList<ChatMessage> AsRead(
+        IReadOnlyList<ChatMessage> messages, ConversationCompaction? compaction, bool canLookBack = false)
     {
         var end = EndIn(messages, compaction);
         if (end < 0)
@@ -80,9 +83,10 @@ public static class CompactedConversation
         var covered = messages.Take(end + 1).ToList();
         var turn = compaction!.AfterCallId is null ? -1 : covered.FindLastIndex(Transcript.StartsPersonsTurn);
         var words = PersonsWords(covered.Where((_, at) => at != turn));
-        var summary = new ChatMessage(ChatRole.User, words.Count > 0
+        var told = words.Count > 0
             ? CompactionPrompt.SummarisedAfterWords(compaction.Summary)
-            : CompactionPrompt.Summarised(compaction.Summary));
+            : CompactionPrompt.Summarised(compaction.Summary);
+        var summary = new ChatMessage(ChatRole.User, canLookBack ? $"{told}\n\n{CompactionPrompt.KeptInFull}" : told);
         summary.MarkSummary();
         return
         [

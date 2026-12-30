@@ -5,13 +5,15 @@ using Microsoft.Extensions.AI;
 namespace Infrastructure.Agents.ChatClients;
 
 // A conversation as one turn's requests read it: through its summary, with its files put back into it
-// (`hydrated`), and cut to what the model holds. `decorated` is the whole of it.
+// (`hydrated`), and cut to what the model holds. `decorated` is the whole of it; `canLookBack`, whether the turn's tools
+// reach it as it was (ConversationFileSystem).
 internal sealed class SentConversation(
     IReadOnlyList<ChatMessage> decorated,
     int? window,
     int fixedOverhead,
     TokenDensity density,
-    Func<IReadOnlyList<ChatMessage>, Task<IReadOnlyList<ChatMessage>>> hydrated)
+    Func<IReadOnlyList<ChatMessage>, Task<IReadOnlyList<ChatMessage>>> hydrated,
+    bool canLookBack)
 {
     public IReadOnlyList<ChatMessage> Decorated => decorated;
 
@@ -40,7 +42,7 @@ internal sealed class SentConversation(
     public async Task ReadAsync(IReadOnlyList<ChatMessage> messages, ConversationCompaction? compaction)
     {
         Compaction = compaction;
-        Whole = await hydrated(CompactedConversation.AsRead(messages, compaction));
+        Whole = await hydrated(CompactedConversation.AsRead(messages, compaction, canLookBack));
         Fit(window);
     }
 
@@ -54,7 +56,7 @@ internal sealed class SentConversation(
     public int TokensThrough(ConversationCompaction compaction)
     {
         MessageTruncator.Truncate(
-            CompactedConversation.AsRead(decorated, compaction), null,
+            CompactedConversation.AsRead(decorated, compaction, canLookBack), null,
             out _, out var tokens, out _, out _, fixedOverheadTokens: fixedOverhead, density: Uncounted);
         return tokens;
     }
@@ -123,7 +125,7 @@ internal sealed class SentConversation(
         // Past the size by this turn's own messages (a long paste, a file) rather than by the turns
         // before, a summary would stand for next to nothing: those must weigh half of what is sent.
         var before = MessageTruncator.Truncate(
-            await hydrated(CompactedConversation.AsRead(earlier, Compaction)), window,
+            await hydrated(CompactedConversation.AsRead(earlier, Compaction, canLookBack)), window,
             out _, out var weighed, out _, out _, fixedOverheadTokens: fixedOverhead, density: Density);
         return weighed * 2 < TokensBefore
             ? null

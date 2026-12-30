@@ -42,4 +42,9 @@ public record FileSystemMount(string Name, string MountPoint, string Description
     // cross-mount copy or move onto one that takes none is refused. A mount that published no operations (an older
     // server) is taken to, as its proxy tries the write.
     public bool TakesBytes { get; init; } = true;
+
+    // Whether the prompt lists the mount, and a sandbox command may reach it. Not so for one of the host's own that is of
+    // use in some turns alone, which are told of it as they come (the conversation, by its summary): every turn would pay
+    // for the line, and what a command runs is anybody's code.
+    public bool IsListed { get; init; } = true;
 }

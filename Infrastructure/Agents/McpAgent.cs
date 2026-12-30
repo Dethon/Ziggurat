@@ -180,7 +180,7 @@ public sealed class McpAgent : DisposableAgent
         // cost overlaps with first-message handling. The _syncLock in
         // GetOrCreateSessionAsync makes the subsequent RunStreaming reuse it.
         using var latency = _metricsPublisher.MeasureLatency(LatencyStage.SessionWarmup, _conversationId);
-        await GetOrCreateSessionAsync(thread, _reach, _domainTools, ct);
+        await PersonasSessionAsync(thread, ct);
     }
 
     // The least any provider takes: OpenAI's refuse a request for fewer.
@@ -193,7 +193,7 @@ public sealed class McpAgent : DisposableAgent
     {
         ObjectDisposedException.ThrowIf(_isDisposed == 1, this);
         var thread = await CreateSessionAsync(ct);
-        var reconciled = await GetOrCreateSessionAsync(thread, _reach, _domainTools, ct);
+        var reconciled = await PersonasSessionAsync(thread, ct);
 
         var context = new ConversationContext(
             _agentId, _conversationId, ServiceSenders.PromptPrime, new ReplyTarget(channelId, null));
@@ -366,7 +366,7 @@ public sealed class McpAgent : DisposableAgent
     {
         var reconciled = turnConfig.App is { } app
             ? await AppSessionAsync(thread, app, cancellationToken)
-            : await GetOrCreateSessionAsync(thread, _reach, _domainTools, cancellationToken);
+            : await PersonasSessionAsync(thread, cancellationToken);
 
         // Said on the turn's own message, never in the instructions: the system prompt is the cached
         // prefix every turn shares, and which of a household's machines are on is this turn's news.
@@ -393,14 +393,14 @@ public sealed class McpAgent : DisposableAgent
     // What the turn is told and may call. An app's ask calls what its declared servers offer, the file
     // tools over their mounts alone, and nothing that is no server's (workers, memory); declaring none of
     // the agent's servers, it calls nothing of the agent's. Either way it calls what its own page offers.
-    private (IList<AITool> Tools, string Instructions) Surface(
-        ReconciledSession? reconciled, TurnConfig turnConfig, PageToolCaller? page) =>
+    private TurnSurface Surface(ReconciledSession? reconciled, TurnConfig turnConfig, PageToolCaller? page) =>
         (turnConfig.App, reconciled) switch
         {
-            ({ } app, null) => ([.. OfferedBy(app, page)], _instructions.ForApp(app, null)),
-            ({ } app, { Session: var session }) =>
-                ([.. session.Tools, .. OfferedBy(app, page)], _instructions.ForApp(app, session)),
-            (null, { Session: var session }) => ([.. session.Tools], _instructions.ForPersona(session)),
+            ({ } app, null) => new TurnSurface([.. OfferedBy(app, page)], _instructions.ForApp(app, null), MountsItsConversation: false),
+            ({ } app, { Session: var session }) => new TurnSurface(
+                [.. session.Tools, .. OfferedBy(app, page)], _instructions.ForApp(app, session), session.MountsItsConversation),
+            (null, { Session: var session }) =>
+                new TurnSurface([.. session.Tools], _instructions.ForPersona(session), session.MountsItsConversation),
             _ => throw new InvalidOperationException("A turn that is no app's ask runs in a session.")
         };
 
@@ -438,12 +438,18 @@ public sealed class McpAgent : DisposableAgent
     {
         if (_reach.NarrowedTo(app.Servers) is { } declared)
         {
-            return await GetOrCreateSessionAsync(thread, declared, [], ct);
+            return await GetOrCreateSessionAsync(thread, declared, [], conversation: null, ct);
         }
 
         await DisposeThreadSessionAsync(thread);
         return null;
     }
+
+    // The session the agent's own turns run in, which can look back into its conversation (ConversationFileSystem).
+    private Task<ReconciledSession> PersonasSessionAsync(AgentSession thread, CancellationToken ct) =>
+        GetOrCreateSessionAsync(
+            thread, _reach, _domainTools,
+            new ConversationFileSystem(() => _history.ReadSoFarAsync(thread), _instructions.Zone), ct);
 
     // Reconciled at every turn's start. The household's servers and (for an agent opted in) its
     // machines are asked again — a lookup, not a dial — and a session built with the very servers
@@ -453,7 +459,8 @@ public sealed class McpAgent : DisposableAgent
     // session's tools never change under it (ADR 0012). Turns of one conversation group run one at a
     // time, so the session replaced has no call in flight.
     private async Task<ReconciledSession> GetOrCreateSessionAsync(
-        AgentSession thread, SessionReach sessionReach, IReadOnlyList<AIFunction> domainTools, CancellationToken ct)
+        AgentSession thread, SessionReach sessionReach, IReadOnlyList<AIFunction> domainTools,
+        ConversationFileSystem? conversation, CancellationToken ct)
     {
         return await _syncLock.WithLockAsync(async () =>
         {
@@ -481,7 +488,7 @@ public sealed class McpAgent : DisposableAgent
                 // A write's bare time is read in the household's zone, as the server that keeps the
                 // schedule reads it, so the delegation describes the same instant the server will
                 // fire at.
-                _instructions.Zone), ct);
+                _instructions.Zone, conversation), ct);
 
             var reconciled = new ReconciledSession(newSession, reached);
             _threadSessions[thread] = reconciled;

@@ -147,6 +147,13 @@ public sealed class RedisChatMessageStore(
     public async Task<IReadOnlyList<ChatMessage>> ReadAsync(AgentSession session) =>
         TryGetStateKey(session, out var key) ? FailedTurns.LeftOut(await store.GetMessagesAsync(key!) ?? []) : [];
 
+    // The same with the turn under way, which the store holds nothing of until it ends: what the turn's own tools look back
+    // into (ConversationFileSystem).
+    public async Task<IReadOnlyList<ChatMessage>> ReadSoFarAsync(AgentSession session) =>
+        _underWay.TryGetValue(session, out var underWay) && underWay.Turn is { } turn
+            ? turn.AsReadSoFar()
+            : await ReadAsync(session);
+
     public override IReadOnlyList<string> StateKeys => [StateKey];
 
     private static string ResolveRedisKey(AgentSession session)

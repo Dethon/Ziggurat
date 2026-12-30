@@ -1,4 +1,5 @@
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.Prompts;
@@ -17,7 +18,8 @@ internal sealed record ThreadSessionData(
     IReadOnlyList<PromptSection> FileSystemPrompts,
     IReadOnlyList<string> MountedNames,
     IReadOnlyList<string> ShadowedNames,
-    IReadOnlyList<PromptSkill> Skills);
+    IReadOnlyList<PromptSkill> Skills,
+    bool MountsItsConversation);
 
 internal sealed class ThreadSession : IAsyncDisposable
 {
@@ -32,6 +34,9 @@ internal sealed class ThreadSession : IAsyncDisposable
     // server is taught its skills, and one that is not is not.
     public IReadOnlyList<PromptSkill> Skills => _data.Skills;
     public IVirtualFileSystemRegistry? FileSystemRegistry => _data.FileSystemRegistry;
+
+    // Whether its file tools reach the conversation it belongs to (ConversationFileSystem).
+    public bool MountsItsConversation => _data.MountsItsConversation;
 
     // What this build made of the filesystems it found: the ones mounted, and the ones shadowed by a
     // mount already holding their mount point — a collision only knowable here.
@@ -58,11 +63,12 @@ internal sealed class ThreadSession : IAsyncDisposable
         bool noTools = false,
         IReadOnlySet<string>? withheldTools = null,
         CallTokens? callTokens = null,
-        TimeZoneInfo? localZone = null)
+        TimeZoneInfo? localZone = null,
+        ConversationFileSystem? conversation = null)
     {
         var builder = new ThreadSessionBuilder(endpoints, name, description,
             userId, domainTools, filesystemEnabledTools, loggerFactory, promptCache, readImages, bridge, noTools,
-            withheldTools, callTokens, localZone);
+            withheldTools, callTokens, localZone, conversation);
         var data = await builder.BuildAsync(ct);
         return new ThreadSession(data);
     }
@@ -92,7 +98,8 @@ internal sealed class ThreadSessionBuilder(
     bool noTools = false,
     IReadOnlySet<string>? withheldTools = null,
     CallTokens? callTokens = null,
-    TimeZoneInfo? localZone = null)
+    TimeZoneInfo? localZone = null,
+    ConversationFileSystem? conversation = null)
 {
     private static readonly HashSet<string> _fileSystemMcpToolNames = [.. FileSystemOperations.ToolNames];
 
@@ -138,7 +145,7 @@ internal sealed class ThreadSessionBuilder(
         // No skills is also what keeps the preload judge from being asked on its turns.
         if (noTools)
         {
-            return new ThreadSessionData(clientManager, [], null, [], [], [], []);
+            return new ThreadSessionData(clientManager, [], null, [], [], [], [], MountsItsConversation: false);
         }
 
         IVirtualFileSystemRegistry? registry = null;
@@ -148,12 +155,14 @@ internal sealed class ThreadSessionBuilder(
             ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
         var fsRegistry = new VirtualFileSystemRegistry();
         var shadowed = McpFileSystemDiscovery.Mount(clientManager.DialledServers, fsRegistry, fsLogger, localZone);
+        var mounted = fsRegistry.GetMounts().Select(m => m.Name).ToList();
+        var mountsItsConversation = false;
 
-        if (fsRegistry.GetMounts().Count > 0)
+        if (mounted.Count > 0)
         {
             if (filesystemEnabledTools.Count == 0)
             {
-                var mountNames = string.Join(", ", fsRegistry.GetMounts().Select(m => m.Name));
+                var mountNames = string.Join(", ", mounted);
                 fsLogger.LogDebug(
                     "MCP servers expose filesystem resources ({Mounts}) but the 'filesystem' feature is not enabled for this agent. " +
                     "Add 'filesystem' to enabledFeatures to use virtual filesystem tools",
@@ -162,6 +171,10 @@ internal sealed class ThreadSessionBuilder(
             else
             {
                 registry = fsRegistry;
+                // After the servers' own, and only beside them: an agent that reaches no files has no file tools.
+                mountsItsConversation = conversation is not null
+                    && ConversationFileSystem.IsOfUseTo(filesystemEnabledTools)
+                    && fsRegistry.TryMount(conversation.Mount, new InProcessMount(conversation));
                 var fsFeatureConfig = new FeatureConfig(EnabledTools: filesystemEnabledTools);
                 var feature = new FileSystemToolFeature(registry, readImages, bridge);
                 fileSystemTools = feature.GetTools(fsFeatureConfig).ToList();
@@ -185,7 +198,7 @@ internal sealed class ThreadSessionBuilder(
 
         return new ThreadSessionData(
             clientManager, tools, registry, fileSystemPrompts,
-            [.. fsRegistry.GetMounts().Select(m => m.Name)], shadowed, clientManager.Skills);
+            mounted, shadowed, clientManager.Skills, mountsItsConversation);
     }
 
     // The filesystem tools lead; the rest keep the order they had. The list is read in order, and

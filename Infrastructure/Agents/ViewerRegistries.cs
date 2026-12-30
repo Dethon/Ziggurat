@@ -64,7 +64,8 @@ public sealed class ViewerRegistries(
             definition.NoTools,
             WithheldTools: new HashSet<string>(),
             callTokens,
-            TimeZones.Named(household.TimeZone) ?? TimeZoneInfo.Local), ct);
+            TimeZones.Named(household.TimeZone) ?? TimeZoneInfo.Local,
+            Conversation: null), ct);
 
         return new ViewerRegistry(
             session, reach, reached, householdNow, household.AsBuilt(definition.Id), ViewerRegistry.CallerFor(viewer, definition.Id),

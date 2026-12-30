@@ -17,7 +17,24 @@ public sealed class ConversationFileSystem(Func<Task<IReadOnlyList<ChatMessage>>
 
     public const string Root = "/" + Name;
 
+    // Rides a turn's chat options where its session mounts the conversation, for the summary to say so.
+    public const string OptionsKey = "ConversationMounted";
+
     public override string FilesystemName => Name;
+
+    // Mounted where the session's own tools can do both: the summary names the two.
+    public static bool IsOfUseTo(IReadOnlySet<string> fileTools)
+    {
+        var offers = FileSystemToolFeature.Offers(fileTools);
+        return offers(VfsTextSearchTool.Name) && offers(VfsFileReadTool.Name);
+    }
+
+    public FileSystemMount Mount => new(Name, Root, DescribeMount)
+    {
+        Capabilities = [.. FileSystemOperations.SupportedBy(GetType()).Select(o => o.Capability).OfType<string>()],
+        TakesBytes = false,
+        IsListed = false
+    };
 
     public override string DescribeMount =>
         "This conversation, kept in full: a text file per turn, numbered from the first (0001.md). Read-only.";

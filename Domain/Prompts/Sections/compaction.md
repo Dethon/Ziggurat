@@ -19,12 +19,15 @@
 # host never offers one the conversation holds, so a summary that took the text away left the model
 # without it for good. A message of its own, so that it reads the same after the next summary.
 #
+# After either comes 'kept-in-full' where the turn's own file tools reach the conversation as it was
+# (ConversationFileSystem): only there is the model told of it, since before a summary nothing is missing.
+#
 # Unmeasured wording: the suite proves when it is asked and how the answer is read back.
 name: compaction
 purpose: A conversation too long to keep sending whole is summarised by its own model, which then reads the summary in place of what it covers.
 priority: ChannelOverride
 budget: 400
-placeholders: summary, skills
+placeholders: summary, skills, root, search, read
 ---
 
 [By the host: this conversation has grown too long to keep sending whole. Your next reply is not read by the person and does not end their turn: it takes the place of everything above as your own record of it, and you carry on from it afterwards. Call no tool. Write the handoff you would want if you had to resume this work knowing nothing else:
@@ -46,6 +49,9 @@ Be specific and complete rather than short. Leave out pleasantries and whatever 
 [By the host: the conversation up to this point was too long to send whole. The person's messages just above are the latest they wrote in it, word for word: any older are left out, and the oldest kept may be cut short. What follows is the summary you wrote of all of it, your work so far included. Carry on from it: do not redo what it says is done, and read a file again rather than trust a detail you are unsure of.]
 
 {{summary}}
+
+<!-- part: kept-in-full -->
+[By the host: this conversation is also kept in full, one text file per turn under `{{root}}`, the highest number the latest: what was said, and each of your calls with what it answered. When you need something the summary leaves out (an exact value, an error's words, what the person said), look for it there with `{{search}}`, or read a turn with `{{read}}`, before you ask the person again or answer from memory.]
 
 <!-- part: skills -->
 [By the host: the skills loaded in the part of this conversation you read below as a summary, each word for word. They are still loaded: do not load them again.]

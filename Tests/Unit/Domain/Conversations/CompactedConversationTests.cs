@@ -199,5 +199,18 @@ public class CompactedConversationTests
         read[^1].Contents.OfType<FunctionResultContent>().Single().Result.ShouldBe(SkillLoadTool.Wrapped(TestSkills.Timers));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASummary_SaysWhereTheRestIs_WhereTheModelCanLook(bool canLookBack)
+    {
+        List<ChatMessage> line = [Person("go"), Calls("c1"), Results("c1"), Person("and now?")];
+
+        var read = CompactedConversation.AsRead(line, ConversationCompaction.AfterCall("c1", "what was done"), canLookBack);
+
+        var summary = CompactionPrompt.Summarised("what was done");
+        read[0].Text.ShouldBe(canLookBack ? $"{summary}\n\n{CompactionPrompt.KeptInFull}" : summary);
+    }
+
     private static ChatMessage Person(string text) => new(ChatRole.User, text);
 }

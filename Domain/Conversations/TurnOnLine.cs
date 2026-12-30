@@ -60,12 +60,13 @@ public sealed class TurnOnLine(
 
     // The line as the model reads it, ahead of the request: no failed turn but the earlier words of the one this
     // retries, which it answers too, and a message rerolled only once, in the request.
-    public IReadOnlyList<ChatMessage> AsRead() =>
-    [
-        .. FailedTurns.LeftOut(_again is null ? line : line.SkipLast(1)),
-        .. _news,
-        .. _retry?.Earlier.Select(FailedTurns.Answered) ?? []
-    ];
+    public IReadOnlyList<ChatMessage> AsRead() => [.. BeforeTheTurn(), .. _retry?.Earlier.Select(FailedTurns.Answered) ?? []];
+
+    // The line with the turn on it as far as it got (SoFar), which nobody else holds while it runs.
+    public IReadOnlyList<ChatMessage> AsReadSoFar() => [.. BeforeTheTurn(), .. SoFar().Finished];
+
+    private IEnumerable<ChatMessage> BeforeTheTurn() =>
+        [.. FailedTurns.LeftOut(_again is null ? line : line.SkipLast(1)), .. _news];
 
     public void Stream(AgentResponseUpdate update)
     {

@@ -247,7 +247,8 @@ public sealed class OpenRouterChatClient : IChatClient
                     MessageTruncator.DocumentPagesWithin(maxContextTokens, fixedOverhead) ?? int.MaxValue),
                 _mediaLimits,
                 ct,
-                inputs));
+                inputs),
+            canLookBack: options?.AdditionalProperties?.GetValueOrDefault(ConversationFileSystem.OptionsKey) is true);
 
         using var media = _media?.Begin();
         var request = new ModelRequest(

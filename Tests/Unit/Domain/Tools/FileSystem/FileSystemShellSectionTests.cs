@@ -57,4 +57,20 @@ public class FileSystemShellSectionTests
         bridged.GetTools(execOnly).Single().Description.ShouldContain("vfsChanges");
         plain.GetTools(execOnly).Single().Description.ShouldNotContain("vfsChanges");
     }
+
+    // One the prompt leaves out is told of where there is use for it, and is no place of a command's: what runs in a sandbox
+    // is anybody's code.
+    [Fact]
+    public void AMountThatIsNotListed_IsNoWhereInThePrompt_AndNotServedToACommand()
+    {
+        FileSystemMount unlisted = new("conversation", "/conversation", "This conversation.") { IsListed = false };
+        var registry = new Mock<IVirtualFileSystemRegistry>();
+        registry.Setup(r => r.GetMounts()).Returns([.. _mounts, unlisted]);
+
+        var prompt = new FileSystemToolFeature(registry.Object, bridge: new VfsBridge(new FakeTimeProvider(), new VfsBridgeSettings())).Prompt;
+
+        prompt.ShouldNotBeNull().ShouldContain("/vault");
+        prompt.ShouldNotContain("/conversation");
+        VfsCall.IsServed(unlisted).ShouldBeFalse();
+    }
 }

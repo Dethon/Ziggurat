@@ -68,11 +68,11 @@ public sealed class VfsCall
     public bool Revoked => Volatile.Read(ref _revoked) == 1;
 
     // The one rule for which mounts a command sees: every mount but an outpost — a separate
-    // machine, never reachable from the sandbox — and a mount with a shell of its own, the
-    // sandbox being the command's own disk already. The prompt, the screen's reach and the exec
-    // tool's rerouting all ask this.
+    // machine, never reachable from the sandbox — a mount with a shell of its own, the
+    // sandbox being the command's own disk already, and one the prompt does not list. The prompt,
+    // the screen's reach and the exec tool's rerouting all ask this.
     public static bool IsServed(FileSystemMount mount) =>
-        !OutpostMountPoint.Addresses(mount.MountPoint) && mount.ShellReach is null;
+        mount.IsListed && !OutpostMountPoint.Addresses(mount.MountPoint) && mount.ShellReach is null;
 
     public IReadOnlyList<VfsChange> Changes => [.. _changes];
 

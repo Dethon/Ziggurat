@@ -153,6 +153,20 @@ public sealed partial class AppTurnAgentTests
         apps.SentReplies.ShouldNotContain(r => r.ContentType == ReplyContentType.Error);
     }
 
+    // An ask is told of its declared servers' files alone, and has no summary to say where else to look.
+    [Fact]
+    public async Task AnAsk_DoesNotReachItsConversationAsFiles()
+    {
+        _model.Script(FakeOpenRouter.CallingToolNamed("domain__filesystem__file_read", """{"filePath":"/conversation/0001.md"}"""));
+
+        await RunAsync(Ask(servers: ["sugary"]));
+
+        var answered = _model.Requests[^1].ToolOutputs.ShouldHaveSingleItem();
+        answered.ShouldContain("No filesystem mounted");
+        answered.ShouldContain("/sugary");
+        answered.ShouldNotContain("(conversation)");
+    }
+
     [Fact]
     public async Task AnAsksUsage_IsCountedOnTheAppsChannel_UnderTheViewer_NamingTheApp()
     {

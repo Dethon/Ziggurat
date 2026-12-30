@@ -1,4 +1,5 @@
 using Domain.Agents;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.Tools.FileSystem;
@@ -10,11 +11,14 @@ using Microsoft.Extensions.Logging;
 
 namespace Infrastructure.Agents;
 
+// What a turn is told and may call, and whether that reaches the conversation it is in (ConversationFileSystem).
+internal sealed record TurnSurface(IList<AITool> Tools, string Instructions, bool MountsItsConversation);
+
 // A turn's chat options: whatever is one turn's alone rides them, since the chat client is shared.
 internal sealed class TurnOptions(string agentName, ILogger? logger)
 {
     public ChatClientAgentRunOptions Build(
-        (IList<AITool> Tools, string Instructions) surface, ConversationContext? conversationContext, TurnConfig turnConfig,
+        TurnSurface surface, ConversationContext? conversationContext, TurnConfig turnConfig,
         TurnSteering? steering, MockedWrites? mocked, Action<AgentResponseUpdate> saysBeside)
     {
         return new ChatClientAgentRunOptions(new ChatOptions
@@ -37,19 +41,24 @@ internal sealed class TurnOptions(string agentName, ILogger? logger)
             ResponseFormat = turnConfig.ResponseFormat is { } format
                 ? ChatResponseFormat.ForJsonSchema(format.Schema, format.Name)
                 : null,
-            AdditionalProperties = BuildTurnProperties(conversationContext, turnConfig, steering, mocked, saysBeside)
+            AdditionalProperties = BuildTurnProperties(surface, conversationContext, turnConfig, steering, mocked, saysBeside)
         });
     }
 
     private AdditionalPropertiesDictionary BuildTurnProperties(
-        ConversationContext? conversationContext, TurnConfig turnConfig, TurnSteering? steering, MockedWrites? mocked,
-        Action<AgentResponseUpdate> saysBeside)
+        TurnSurface surface, ConversationContext? conversationContext, TurnConfig turnConfig, TurnSteering? steering,
+        MockedWrites? mocked, Action<AgentResponseUpdate> saysBeside)
     {
         var properties = BuildConversationContextProperties(conversationContext);
         // Where a call that runs a worker says what the worker does (WorkerActivity), and the chat client
         // that its conversation is being summarised, on this turn's options alone: a worker's steps go
         // into the reply of the turn that ran it.
         properties[BesideReplyContent.OptionsKey] = saysBeside;
+        if (surface.MountsItsConversation)
+        {
+            properties[ConversationFileSystem.OptionsKey] = true;
+        }
+
         // Where the tool loop reads it after each call, on this turn's options alone.
         if (steering is not null)
         {

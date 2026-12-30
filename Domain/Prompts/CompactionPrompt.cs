@@ -1,3 +1,6 @@
+using Domain.Conversations;
+using Domain.Tools.FileSystem;
+
 namespace Domain.Prompts;
 
 // What a model is asked for its conversation's summary, and how it reads that summary back
@@ -15,6 +18,12 @@ public static class CompactionPrompt
     private static readonly PromptTemplate _skills = _document.Part("skills", "skills");
 
     public static readonly string Ask = _document.Text;
+
+    // Where the model finds what a summary left out, by the tools it calls.
+    public static readonly string KeptInFull = _document.Part("kept-in-full", "root", "search", "read").Fill(
+        ("root", ConversationFileSystem.Root),
+        ("search", FileSystemToolFeature.Callable(VfsTextSearchTool.Name)),
+        ("read", FileSystemToolFeature.Callable(VfsFileReadTool.Name)));
 
     public static readonly string Cut = _document.Part("cut").Fill();
 
