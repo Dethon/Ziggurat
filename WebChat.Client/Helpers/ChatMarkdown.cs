@@ -15,7 +15,8 @@ public static class ChatMarkdown
         .DisableHtml()
         .Build();
 
-    private static readonly string[] _schemes = ["http", "https", "mailto", "tel"];
+    // What a link may lead to; a visual's links are held to the same (js/visuals.js).
+    public static readonly IReadOnlyList<string> LinkSchemes = ["http", "https", "mailto", "tel"];
 
     public static string ToHtml(string? content)
     {
@@ -57,6 +58,6 @@ public static class ChatMarkdown
         var colon = trimmed.IndexOf(':');
         var end = trimmed.IndexOfAny(['/', '?', '#']);
         return colon < 0 || (end >= 0 && end < colon)
-            || _schemes.Contains(trimmed[..colon], StringComparer.OrdinalIgnoreCase);
+            || LinkSchemes.Contains(trimmed[..colon], StringComparer.OrdinalIgnoreCase);
     }
 }

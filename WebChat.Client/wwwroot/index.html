@@ -7,6 +7,10 @@
     <meta content="light dark" name="color-scheme"/>
     <title>Herfluffness' Assistants</title>
     <base href="/"/>
+    <!-- No frame of this app leads anywhere: one draws a visual (js/visuals.js) from what the app hands it, and
+         without this a link pressed in it could load a site there. In the page, so that a copy the service
+         worker kept has it wherever it has the frame. -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src 'none'"/>
 
     <!-- Self-hosted fonts: preload critical faces for first paint -->
     <link rel="preload" href="/fonts/hanken-grotesk-400.woff2" as="font" type="font/woff2" crossorigin/>
@@ -153,6 +157,7 @@
 <script src="js/hearth-sheet.js"></script>
 <script src="js/topic-order.js"></script>
 <script src="js/helpers.js"></script>
+<script src="js/visuals.js"></script>
 <script src="dictation.js"></script>
 <script src="voice-mode.js"></script>
 <!-- After every global above: from a warm cache the app is up, and calling them, before a script below
