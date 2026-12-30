@@ -11,7 +11,9 @@ public sealed class WyomingClient : IAsyncDisposable
 
     public async Task ConnectAsync(string host, int port, CancellationToken ct)
     {
-        _tcp = new TcpClient();
+        // A reply's audio-start and its first audio are two writes: with Nagle's algorithm on, the audio
+        // waits for the satellite to acknowledge the start (WyomingClientTests).
+        _tcp = new TcpClient { NoDelay = true };
         await _tcp.ConnectAsync(host, port, ct);
         _stream = _tcp.GetStream();
         _writer = new WyomingWriter(_stream);

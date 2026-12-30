@@ -76,6 +76,33 @@ public class TunnelRelayTests(RedisFixture redis) : IClassFixture<RedisFixture>,
         refusal.Message.ShouldContain(nameof(TokenRefusal.Missing));
     }
 
+    // A request reaches the server's listener in the writes it was sent in — a call's body, then the five
+    // bytes that end it — and with Nagle's algorithm on the second waits for an acknowledgement the
+    // listener, which answers only a whole request, holds back for its delayed-ACK timer: ~41 ms on
+    // every tool call and every piece of a reply, seen in a capture of a household's Home Assistant
+    // server. Asked of a socket of the test's own, since Kestrel's here acknowledges at once.
+    [Fact]
+    public async Task ARequestInTwoWrites_IsNotHeldBackByTheServersSocket()
+    {
+        const int head = 600;
+        const int end = 5;
+        await using var listener = new AnsweringListener(head + end);
+        var credential = await _accounts.MintTunnelCredentialAsync(_household, "vault");
+        await using var server = await TunnelledServer.StartAsync(
+            _relay.Hub, credential.Credential, "vault", elsewhere: new Dictionary<string, int> { ["answers"] = listener.Port });
+        await ConnectedAsync(_relay, "vault");
+        await using var stream = await _relay.Registry.Find(_household, "vault")!.OpenStreamAsync("answers", CancellationToken.None);
+
+        var fastest = await DelayedAck.FastestMsAsync(async () =>
+        {
+            await stream.WriteAsync(new byte[head]);
+            await stream.WriteAsync(new byte[end]);
+            await stream.ReadExactlyAsync(new byte[1]);
+        });
+
+        fastest.ShouldBeLessThan(DelayedAck.FloorMs, "every request waited on the server socket's delayed acknowledgement");
+    }
+
     // The household's machine goes away while the agent waits on one of its tools: the call ends,
     // and says the server went offline rather than leaving the turn to wait or to guess at a socket
     // error.

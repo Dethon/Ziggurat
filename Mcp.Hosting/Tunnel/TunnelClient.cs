@@ -371,7 +371,10 @@ internal sealed class TunnelClient(
             return;
         }
 
-        using var connection = new TcpClient();
+        // What the relay sends is written as it arrives, and a request comes in at least two writes: with
+        // Nagle's algorithm on, the second waits ~41 ms for the listener's delayed acknowledgement
+        // (TunnelRelayTests), on every tool call and every piece of a reply.
+        using var connection = new TcpClient { NoDelay = true };
         try
         {
             await connection.ConnectAsync(IPAddress.Loopback, port);
