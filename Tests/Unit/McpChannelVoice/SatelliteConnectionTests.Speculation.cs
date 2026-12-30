@@ -1,4 +1,5 @@
 using Domain.DTOs.Metrics.Enums;
+using Domain.DTOs.Voice;
 using McpChannelVoice.Services.Tse;
 using McpChannelVoice.Services.Verification;
 using McpChannelVoice.Settings;
@@ -77,49 +78,115 @@ public partial class SatelliteConnectionTests
         await StopAsync(run, cts);
     }
 
+    // A room too loud to tell its speaker from the capture as it came: both voices come apart, fran's is a match, and
+    // what is written down is their voice alone. The extractor is asked at the pause, and once.
+    private static (Harness Harness, Mock<ITseExtractorClient> Extractor) LoudHarness(ISpeakerVerifier verifier)
+    {
+        var h = SpeculatingHarness(new TseSettings { Mode = TseMode.Always });
+        h.Voice = h.Voice with
+        {
+            SpeakerVerification = new SpeakerVerificationSettings { Enabled = true, EarlyVerifyMs = 0 }
+        };
+        var extractor = new Mock<ITseExtractorClient>();
+        extractor.Setup(t => t.ExtractAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TseExtractReply(
+                [new ExtractedVoice("fran", new AudioChunk { Data = new byte[4 * 3200], Format = AudioFormat.WyomingStandard }, -3)]));
+        h.Extractor = extractor.Object;
+        h.Verifier = verifier;
+        h.Accounts = new FakeAccountResolver().Holding("fran", "t-home", "Fran");
+        return (h, extractor);
+    }
+
     [Fact]
-    public async Task Speculation_TseWouldSkip_ReusesTheDecodeAndReportsTheSkipOnce()
+    public async Task Speculation_InALoudRoom_ListensAndDecodesTheVoiceAloneFromThePause()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        var h = SpeculatingHarness(new TseSettings { Mode = TseMode.Always });
-        h.TseClient = new Mock<ITseExtractorClient>().Object;
+        var verifier = new ScriptedVerifier(minSpeechMs: 800, Stranger);
+        var (h, extractor) = LoudHarness(verifier);
         var connection = h.Build();
         var run = connection.RunAsync(h.Events, cts.Token);
 
         h.SendWake();
         h.SendAudio(0, 1);
-        h.SendAudio(8000, 4);
-        h.SendAudio(0, 8);
+        h.SendAudio(8000, 10);
+        h.SendAudio(0, 3);
+        await UntilAsync(() => h.DecodedChunkCounts().Length == 1, TimeSpan.FromSeconds(10));
+        connection.Mic.IsOpen.ShouldBeTrue();
+        h.PublishedOf(VoiceMetric.TseInvoked).ShouldBeEmpty();
 
-        // No verifier, no target speaker: TSE skips, so the raw decode is what the chain would decode.
-        (await h.Emitter.FirstAsync(TimeSpan.FromSeconds(10), cts.Token)).Content.ShouldBe("chunks:7");
-        h.PublishedOf(VoiceMetric.TseSkipped).ShouldHaveSingleItem().Outcome.ShouldBe("no_speaker");
+        h.SendAudio(0, 5);
+        var msg = await h.Emitter.FirstAsync(TimeSpan.FromSeconds(10), cts.Token);
+        (msg.Sender, msg.Content).ShouldBe(("Fran", "chunks:4"));
+        h.DecodedChunkCounts().ShouldBe([4]);
+        verifier.Checked().ShouldBeEmpty();
+        h.PublishedOf(VoiceMetric.TseInvoked).ShouldHaveSingleItem().Speaker.ShouldBe("fran");
+        h.PublishedOf(VoiceMetric.SpeculativeSttMs).ShouldHaveSingleItem().Outcome.ShouldBe("used");
+        extractor.Verify(
+            t => t.ExtractAsync(It.IsAny<byte[]>(), "kitchen-01", It.IsAny<CancellationToken>()), Times.Once());
 
         await StopAsync(run, cts);
     }
 
     [Fact]
-    public async Task Speculation_TseWouldExtract_DecodesTheWholeCaptureThroughTse()
+    public async Task Speculation_InALoudRoom_AVoiceThatIsNobodys_IsRejected()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        var h = SpeculatingHarness(new TseSettings { Mode = TseMode.Always });
-        var tse = new Mock<ITseExtractorClient>();
-        tse.Setup(t => t.ExtractAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TseExtractReply(null, false));
-        h.TseClient = tse.Object;
-        h.Verifier = new IdentifyingVerifier("fran");
-        h.Accounts = new FakeAccountResolver().Holding("fran", "t-home", "Fran");
+        var (h, _) = LoudHarness(new ScriptedVerifier(minSpeechMs: 800, Fran) { Alone = Stranger });
         var connection = h.Build();
         var run = connection.RunAsync(h.Events, cts.Token);
 
         h.SendWake();
         h.SendAudio(0, 1);
-        h.SendAudio(8000, 4);
+        h.SendAudio(8000, 10);
         h.SendAudio(0, 8);
 
-        // A recognised speaker gives TSE a target; the raw speculative decode cannot stand in for it.
-        (await h.Emitter.FirstAsync(TimeSpan.FromSeconds(10), cts.Token)).Content.ShouldBe("chunks:11");
-        tse.Verify(t => t.ExtractAsync(It.IsAny<byte[]>(), "fran", It.IsAny<CancellationToken>()), Times.Once());
+        await UntilAsync(() => h.PublishedOf(VoiceMetric.UtteranceRejected).Length == 1, TimeSpan.FromSeconds(10));
+        h.Emitter.Received().ShouldBeEmpty();
+
+        await StopAsync(run, cts);
+    }
+
+    [Fact]
+    public async Task InALoudRoom_WithNoHeadStart_TheVoiceAloneIsDecodedAtTheEnd()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var (h, _) = LoudHarness(new ScriptedVerifier(minSpeechMs: 800, Stranger));
+        h.Voice = h.Voice with { Stt = new SttSettings { SpeculateAfterMs = 0 } };
+        var connection = h.Build();
+        var run = connection.RunAsync(h.Events, cts.Token);
+
+        h.SendWake();
+        h.SendAudio(0, 1);
+        h.SendAudio(8000, 10);
+        h.SendAudio(0, 8);
+
+        (await h.Emitter.FirstAsync(TimeSpan.FromSeconds(10), cts.Token)).Content.ShouldBe("chunks:4");
+        h.DecodedChunkCounts().ShouldBe([4]);
+
+        await StopAsync(run, cts);
+    }
+
+    // The satellite's own questions end one another at the extractor; this one is asked while it may ask another.
+    [Fact]
+    public async Task InALoudRoom_TheEarlyMarkAsksApart()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var (h, extractor) = LoudHarness(new ScriptedVerifier(minSpeechMs: 800, Fran) { Alone = Stranger });
+        h.Voice = h.Voice with
+        {
+            SpeakerVerification = new SpeakerVerificationSettings { Enabled = true, EarlyVerifyMs = 300 }
+        };
+        var connection = h.Build();
+        var run = connection.RunAsync(h.Events, cts.Token);
+
+        h.SendWake();
+        h.SendAudio(0, 1);
+        h.SendAudio(8000, 10);
+
+        await UntilAsync(() => h.PublishedOf(VoiceMetric.UtteranceRejected).Length == 1, TimeSpan.FromSeconds(10));
+        h.PublishedOf(VoiceMetric.UtteranceRejected).Single().Outcome.ShouldBe("unknown_speaker_early");
+        extractor.Verify(
+            t => t.ExtractAsync(It.IsAny<byte[]>(), "kitchen-01:early", It.IsAny<CancellationToken>()), Times.Once());
 
         await StopAsync(run, cts);
     }
@@ -197,11 +264,9 @@ public partial class SatelliteConnectionTests
         await StopAsync(run, cts);
     }
 
-    // The check runs beside the decode, inside the trailing silence, rather than after it. It hears the
-    // capture as the gate will end it — 1 + 10 + 2 chunks and the four of silence still to come — since a
-    // shorter tail scores every voice higher against bars tuned on whole captures.
+    // The check runs beside the decode, inside the trailing silence, rather than after it.
     [Fact]
-    public async Task Speculation_SpeakerCheck_RunsAtThePauseOnTheAudioTheTurnWillEndWith()
+    public async Task Speculation_SpeakerCheck_RunsAtThePause()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var h = SpeculatingHarness();
@@ -220,7 +285,7 @@ public partial class SatelliteConnectionTests
 
         h.SendAudio(0, 5);
         (await h.Emitter.FirstAsync(TimeSpan.FromSeconds(10), cts.Token)).Sender.ShouldBe("Fran");
-        verifier.Checked().ShouldBe([17]);
+        verifier.Checked().ShouldBe([13]);
         h.PublishedOf(VoiceMetric.SpeakerVerifyMs).ShouldHaveSingleItem().Similarity.ShouldBe(0.91);
 
         await StopAsync(run, cts);
@@ -246,7 +311,7 @@ public partial class SatelliteConnectionTests
         h.SendAudio(0, 8);
 
         (await h.Emitter.FirstAsync(TimeSpan.FromSeconds(10), cts.Token)).Sender.ShouldBe("Fran");
-        verifier.Checked().ShouldBe([17, 24]);
+        verifier.Checked().ShouldBe([13, 20]);
         h.PublishedOf(VoiceMetric.UtteranceRejected).ShouldBeEmpty();
 
         await StopAsync(run, cts);
@@ -301,7 +366,7 @@ public partial class SatelliteConnectionTests
         h.SendAudio(0, 8);
 
         await UntilAsync(() => h.PublishedOf(VoiceMetric.UtteranceRejected).Length == 1, TimeSpan.FromSeconds(10));
-        verifier.Checked().ShouldBe([17, 11]);
+        verifier.Checked().ShouldBe([13, 7]);
         h.Emitter.Received().Count.ShouldBe(1);
 
         await StopAsync(run, cts);

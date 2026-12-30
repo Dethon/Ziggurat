@@ -1,4 +1,6 @@
 using System.Net;
+using System.Text;
+using Domain.DTOs.Voice;
 using McpChannelVoice.Services.Tse;
 using McpChannelVoice.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -26,49 +28,72 @@ public class TseExtractorClientTests
         new(new HttpClient(handler), new TseSettings { Endpoint = "http://tse-extractor:9098", TimeoutMs = timeoutMs },
             NullLogger<TseExtractorClient>.Instance);
 
+    private static HttpResponseMessage Json(string body) =>
+        new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    private static string Wav(params byte[] pcm) =>
+        Convert.ToBase64String(WavCodec.Encode([new AudioChunk { Data = pcm, Format = AudioFormat.WyomingStandard }]));
+
     [Fact]
-    public async Task SuccessReturnsBodyAndTargetsExtractRoute()
+    public async Task EveryVoice_ComesBackUnderItsSpeaker()
     {
-        var handler = new StubHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new ByteArrayContent([9, 8, 7])
-        }));
-        var result = await Client(handler).ExtractAsync([1, 2], "Dethon", CancellationToken.None);
-        result.Wav.ShouldBe(new byte[] { 9, 8, 7 });
-        result.Rejected.ShouldBeFalse();
-        handler.LastRequest!.RequestUri!.ToString().ShouldBe("http://tse-extractor:9098/extract?speaker=Dethon");
+        var handler = new StubHandler(_ => Task.FromResult(Json(
+            $$"""{"voices":[{"speaker":"fran","levelDb":-2.5,"audio":"{{Wav(1, 2)}}"},{"speaker":"bob","levelDb":-20,"audio":"{{Wav(3, 4)}}"}]}""")));
+
+        var reply = await Client(handler).ExtractAsync([1, 2], "kitchen 01", CancellationToken.None);
+
+        reply.Failure.ShouldBeNull();
+        reply.Voices.Select(v => v.Speaker).ShouldBe(["fran", "bob"]);
+        reply.Voices.Select(v => v.Audio.Data.ToArray()).ShouldBe([[1, 2], [3, 4]]);
+        reply.Voices.Select(v => v.LevelDb).ShouldBe([-2.5, -20]);
+        // Which satellite asks: its next question ends the one before it.
+        handler.LastRequest!.RequestUri!.AbsoluteUri.ShouldBe("http://tse-extractor:9098/extract?satellite=kitchen%2001");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Post);
     }
 
-    [Fact]
-    public async Task UnknownSpeaker404ReturnsRejected()
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, "rejected")]
+    [InlineData(HttpStatusCode.Conflict, "rejected")]
+    [InlineData(HttpStatusCode.InternalServerError, "unavailable")]
+    public async Task ARefusal_IsNoVoices_AndSaysWhich(HttpStatusCode status, string failure)
     {
-        var handler = new StubHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)));
-        var result = await Client(handler).ExtractAsync([1], "ghost", CancellationToken.None);
-        result.Wav.ShouldBeNull();
-        result.Rejected.ShouldBeTrue();
+        var handler = new StubHandler(_ => Task.FromResult(new HttpResponseMessage(status)));
+
+        var reply = await Client(handler).ExtractAsync([1], "kitchen-01", CancellationToken.None);
+
+        reply.Voices.ShouldBeEmpty();
+        reply.Failure.ShouldBe(failure);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("{}")]
+    [InlineData("""{"voices":[]}""")]
+    [InlineData("""{"voices":[{"speaker":"fran","audio":"AAAA"}]}""")]
+    [InlineData("""{"voices":[{"speaker":"fran","audio":"not base64"}]}""")]
+    public async Task AnAnswerThatIsNoVoices_IsMalformed(string body)
+    {
+        var handler = new StubHandler(_ => Task.FromResult(Json(body)));
+
+        var reply = await Client(handler).ExtractAsync([1], "kitchen-01", CancellationToken.None);
+
+        reply.Voices.ShouldBeEmpty();
+        reply.Failure.ShouldBe("malformed");
     }
 
     [Fact]
-    public async Task ServerError500ReturnsUnavailable()
-    {
-        var handler = new StubHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)));
-        var result = await Client(handler).ExtractAsync([1], "Dethon", CancellationToken.None);
-        result.Wav.ShouldBeNull();
-        result.Rejected.ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task DeadlineExpiryReturnsUnavailable()
+    public async Task NoAnswerInTime_IsUnavailable()
     {
         var handler = new StubHandler(async _ =>
         {
             await Task.Delay(Timeout.Infinite);
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
-        var result = await Client(handler, timeoutMs: 50).ExtractAsync([1], "Dethon", CancellationToken.None);
-        result.Wav.ShouldBeNull();
-        result.Rejected.ShouldBeFalse();
+
+        var reply = await Client(handler, timeoutMs: 50).ExtractAsync([1], "kitchen-01", CancellationToken.None);
+
+        reply.Voices.ShouldBeEmpty();
+        reply.Failure.ShouldBe("unavailable");
     }
 
     [Fact]
@@ -81,6 +106,6 @@ public class TseExtractorClientTests
         });
         using var cts = new CancellationTokenSource(50);
         await Should.ThrowAsync<OperationCanceledException>(
-            () => Client(handler).ExtractAsync([1], "Dethon", cts.Token));
+            () => Client(handler).ExtractAsync([1], "kitchen-01", cts.Token));
     }
 }

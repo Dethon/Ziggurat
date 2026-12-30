@@ -14,7 +14,8 @@ public sealed class SpeakerProfileStore(string voicesPath, ISpeakerEmbedder embe
     // change, normalization change, etc.) so every cached profile.json is invalidated.
     // v2: mean-centroid Embedding became per-take Prototypes (+ mean).
     // v3: embedding model swapped CAM++ → ERes2NetV2 (same fbank frontend, new vectors).
-    private const int CacheVersion = 3;
+    // v4: ERes2NetV2 → ReDimNet2+.
+    private const int CacheVersion = 4;
 
     private sealed record CacheEntry(int Version, List<CachedFile> Files, float[][] Prototypes);
     private sealed record CachedFile(string Name, long Length, DateTime ModifiedUtc);
@@ -37,7 +38,7 @@ public sealed class SpeakerProfileStore(string voicesPath, ISpeakerEmbedder embe
     private SpeakerProfile? BuildProfile(string dir)
     {
         var name = Path.GetFileName(dir);
-        var files = Directory.EnumerateFiles(dir, "*.wav")
+        var files = Directory.EnumerateFiles(dir, "enroll-*.wav")
             .OrderBy(f => f)
             .Select(f => new FileInfo(f))
             .ToList();

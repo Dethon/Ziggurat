@@ -87,8 +87,7 @@ public static class ConfigModule
         services.AddSingleton<Services.Tse.ITseExtractorClient>(sp =>
             new Services.Tse.TseExtractorClient(
                 // No HttpClient.Timeout: the client arms its own deadline from Tse.TimeoutMs via a
-                // linked token, so the framework's 100s default must not silently cap it — an owner
-                // raising TimeoutMs above 100s would otherwise get a misreported sidecar failure.
+                // linked token, and the framework's own must not cap it.
                 new HttpClient { Timeout = Timeout.InfiniteTimeSpan },
                 settings.Tse,
                 sp.GetRequiredService<ILogger<Services.Tse.TseExtractorClient>>()));
@@ -114,15 +113,8 @@ public static class ConfigModule
                 sp.GetRequiredService<Domain.Contracts.IAudioTranscriber>(),
                 settings.Stt.OpenAi);
 
-            var segmented = McpChannelVoice.Services.Stt.SegmentedSpeechToText.Wrap(
+            return McpChannelVoice.Services.Stt.SegmentedSpeechToText.Wrap(
                 inner, settings.Stt.Streaming, settings.WyomingClient, sp.GetRequiredService<ILoggerFactory>());
-            return Services.Tse.TseSpeechToText.Wrap(
-                segmented,
-                settings.Tse,
-                sp.GetRequiredService<Services.Tse.ITseExtractorClient>(),
-                sp.GetRequiredService<Services.Tse.TseAuditTrail>(),
-                sp.GetRequiredService<Domain.Contracts.IMetricsPublisher>(),
-                sp.GetRequiredService<ILoggerFactory>());
         });
 
         services.AddSingleton<ISpeakerVerifier>(sp =>
@@ -139,6 +131,7 @@ public static class ConfigModule
                 },
                 sp.GetRequiredService<ILogger<SpeakerVerifier>>()));
 
+        services.AddSingleton<CaptureListener>();
         services.AddHostedService<WyomingSatelliteHost>();
         services.AddSingleton(settings.WyomingClient);
         // One per process: it owns the per-satellite room-noise memory, which is deliberately keyed

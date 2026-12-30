@@ -37,40 +37,6 @@ public sealed class CapturePause(IReadOnlyList<AudioChunk> audio, CaptureStats s
 {
     public IReadOnlyList<AudioChunk> Audio { get; } = audio;
     public CaptureStats Stats { get; } = stats;
-
-    // The audio as it will stand if the gate ends the utterance on this pause, having waited out this much
-    // silence in all: the pause's own, repeated for what is still to come. A speaker's score depends on how
-    // much silence follows the speech — 800 ms less of it scored everybody higher, strangers too, by 0.03
-    // and up to 0.10 — so a check made at the pause is given what the whole capture would have been.
-    public IReadOnlyList<AudioChunk> EndedAfter(TimeSpan trailingSilence)
-    {
-        var heard = TimeSpan.FromMilliseconds(Stats.TrailingSilenceMs);
-        var missing = trailingSilence - heard;
-        if (heard <= TimeSpan.Zero || missing <= TimeSpan.Zero)
-        {
-            return Audio;
-        }
-
-        var silence = Lasting(Audio.Reverse(), heard).Reverse().ToList();
-        var repeats = (int)Math.Ceiling(missing / heard);
-        return [.. Audio, .. Lasting(Enumerable.Repeat(silence, repeats).SelectMany(s => s), missing)];
-    }
-
-    // The first of the chunks that last this long between them.
-    private static IEnumerable<AudioChunk> Lasting(IEnumerable<AudioChunk> chunks, TimeSpan span)
-    {
-        var lasted = TimeSpan.Zero;
-        foreach (var chunk in chunks)
-        {
-            if (lasted >= span)
-            {
-                yield break;
-            }
-
-            yield return chunk;
-            lasted += chunk.Duration;
-        }
-    }
 }
 
 // Told, on the Wyoming read loop, when an open capture's speech has paused for PauseAfter and when
@@ -115,9 +81,8 @@ public sealed class UtteranceCapture(
     // the listener's mark, or there is no listener).
     public CapturePause? Pause => Volatile.Read(ref _pause);
 
-    // The full continuous capture — every fed chunk, buffered so the speaker verifier embeds
-    // enrollment-matching continuous audio (silence-cut speech-only fragments collapse CAM++
-    // similarity). Returned as a snapshot under lock: the early-close check reads it mid-capture
+    // The full continuous capture — every fed chunk, pauses included, as the enrolment takes the speaker is
+    // compared with are. Returned as a snapshot under lock: the early-close check reads it mid-capture
     // on the conversation task while Feed appends on the Wyoming read loop.
     public IReadOnlyList<AudioChunk> BufferedAudio
     {

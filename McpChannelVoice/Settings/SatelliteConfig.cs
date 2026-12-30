@@ -77,6 +77,12 @@ public record SatelliteConfig
     public double? ResolveDemoteMarginDb(WyomingClientSettings global) =>
         Gate?.DemoteMarginDb ?? global.DemoteMarginDb;
 
+    // How loud this room must be before voices are extracted from its captures.
+    public TseOverrides? Tse { get; init; }
+
+    public double ResolveTseNoiseFloorThreshold(TseSettings global) =>
+        Tse?.NoiseFloorThreshold ?? global.NoiseFloorThreshold;
+
     public VerificationOverrides? Verification { get; init; }
 
     public bool ResolveVerificationEnabled(SpeakerVerificationSettings global) =>
@@ -135,6 +141,11 @@ public record TtsOverrides
 public record OpenAiTtsOverrides
 {
     public string? Voice { get; init; }
+}
+
+public record TseOverrides
+{
+    public double? NoiseFloorThreshold { get; init; }
 }
 
 public record VerificationOverrides

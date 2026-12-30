@@ -1,24 +1,26 @@
 using System.Diagnostics;
 using Domain.Contracts;
 using Domain.DTOs.Voice;
-using McpChannelVoice.Services.Verification;
 
 namespace McpChannelVoice.Services;
 
 // One satellite's head start on a turn: when a turn capture's speech pauses past the mark, the audio so
-// far is decoded, and its speaker checked, while the gate is still waiting out its trailing silence. If
-// the capture then ends on that same pause the turn takes both (Claim); speech resuming, a newer pause or
-// a claim for another pause throws them away. At most one attempt is in flight — the newest pause's —
+// far is listened to (CaptureListener) and written down while the gate is still waiting out its trailing
+// silence. If the capture then ends on that same pause the turn takes both (Claim); speech resuming, a newer
+// pause or a claim for another pause throws them away. At most one attempt is in flight — the newest pause's —
 // because the server decodes one request at a time and a stale one only delays the next.
+//
+// The decode starts at once, except where the room is loud: it is then of the voice extracted from it, and waits.
 //
 // Nothing an attempt does is visible until a turn takes it: it publishes no transcript and no TSE or
 // verification event, and its decode reports itself only as "used" or "discarded" (SpeculativeSttMs).
 public sealed class SpeculativeTurn(
     ISpeechToText speechToText,
     TimeSpan pauseAfter,
-    Func<CaptureStats, TranscriptionOptions> optionsFor,
+    TranscriptionOptions options,
     Action<string, long> report,
-    Func<CapturePause, CancellationToken, Task<SpeakerVerification>>? checkSpeaker = null) : ICapturePauseListener
+    Func<CapturePause, CancellationToken, Task<HeardCapture>>? listen = null,
+    Func<CaptureStats, bool>? isLoud = null) : ICapturePauseListener
 {
     private readonly Lock _lock = new();
     private Attempt? _current;
@@ -27,7 +29,8 @@ public sealed class SpeculativeTurn(
 
     public void Paused(CapturePause pause)
     {
-        var started = Attempt.Start(pause, speechToText, optionsFor(pause.Stats), report, checkSpeaker);
+        var started = Attempt.Start(
+            pause, speechToText, options, report, listen, decodesWhatWasHeard: isLoud?.Invoke(pause.Stats) ?? false);
         Attempt? replaced;
         lock (_lock)
         {
@@ -78,19 +81,20 @@ public sealed class SpeculativeTurn(
     {
         private readonly CancellationTokenSource _cts = new();
         private readonly Action<string, long> _report;
-        private readonly long _startedAt = Stopwatch.GetTimestamp();
-        // Null where no speaker is checked.
-        private readonly Task<SpeakerVerification>? _speakerCheck;
+        // Null where nobody listens for the speaker.
+        private readonly Task<HeardCapture>? _heard;
         private int _settled;
+        // When the decode began, 0 until it does, and how long it took.
+        private long _decodingSince;
         private long _decodeMs;
 
         private Attempt(
             CapturePause pause, Action<string, long> report,
-            Func<CapturePause, CancellationToken, Task<SpeakerVerification>>? checkSpeaker)
+            Func<CapturePause, CancellationToken, Task<HeardCapture>>? listen)
         {
             Pause = pause;
             _report = report;
-            _speakerCheck = checkSpeaker is null ? null : Observed(Task.Run(() => checkSpeaker(pause, _cts.Token)));
+            _heard = listen is null ? null : Observed(Task.Run(() => listen(pause, _cts.Token)));
         }
 
         public CapturePause Pause { get; }
@@ -99,14 +103,17 @@ public sealed class SpeculativeTurn(
 
         internal static Attempt Start(
             CapturePause pause, ISpeechToText speechToText, TranscriptionOptions options, Action<string, long> report,
-            Func<CapturePause, CancellationToken, Task<SpeakerVerification>>? checkSpeaker)
+            Func<CapturePause, CancellationToken, Task<HeardCapture>>? listen, bool decodesWhatWasHeard)
         {
-            var attempt = new Attempt(pause, report, checkSpeaker);
+            var attempt = new Attempt(pause, report, listen);
             attempt.Decode = Observed(Task.Run(async () =>
             {
+                var extracted = decodesWhatWasHeard && attempt._heard is { } heard ? (await heard).Extracted : null;
+                Volatile.Write(ref attempt._decodingSince, Stopwatch.GetTimestamp());
                 try
                 {
-                    return await speechToText.TranscribeAsync(Replay(pause.Audio), options, attempt._cts.Token);
+                    return await speechToText.TranscribeAsync(
+                        (extracted ?? pause.Audio).ToAsyncEnumerable(), options, attempt._cts.Token);
                 }
                 finally
                 {
@@ -116,18 +123,18 @@ public sealed class SpeculativeTurn(
             return attempt;
         }
 
-        // Whose voice it is, or null when nobody was asked or the check failed — the caller then checks the
-        // capture the ordinary way.
-        public async Task<SpeakerVerification?> CheckedSpeakerAsync(CancellationToken ct)
+        // Who spoke, or null when nobody was asked or listening failed — the caller then listens to the capture the
+        // ordinary way.
+        public async Task<HeardCapture?> HeardAsync(CancellationToken ct)
         {
-            if (_speakerCheck is null)
+            if (_heard is null)
             {
                 return null;
             }
 
             try
             {
-                return await _speakerCheck.WaitAsync(ct);
+                return await _heard.WaitAsync(ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -163,7 +170,9 @@ public sealed class SpeculativeTurn(
             }
         }
 
-        private long ElapsedMs => (long)Stopwatch.GetElapsedTime(_startedAt).TotalMilliseconds;
+        private long ElapsedMs => Volatile.Read(ref _decodingSince) is var since and not 0
+            ? (long)Stopwatch.GetElapsedTime(since).TotalMilliseconds
+            : 0;
 
         private bool Settle(string outcome, long durationMs)
         {
@@ -182,15 +191,6 @@ public sealed class SpeculativeTurn(
                 static t => _ = t.Exception,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
             return work;
-        }
-
-        private static async IAsyncEnumerable<AudioChunk> Replay(IReadOnlyList<AudioChunk> chunks)
-        {
-            foreach (var chunk in chunks)
-            {
-                yield return chunk;
-            }
-            await Task.CompletedTask;
         }
     }
 }

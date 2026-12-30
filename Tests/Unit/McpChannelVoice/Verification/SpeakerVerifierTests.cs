@@ -1,4 +1,5 @@
 using Domain.DTOs.Voice;
+using McpChannelVoice.Services.Tse;
 using McpChannelVoice.Services.Verification;
 using McpChannelVoice.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -135,6 +136,68 @@ public class SpeakerVerifierTests
         (await verifier.VerifyAsync(Chunks(), 2000, Config(), default))
             .Decision.ShouldBe(SpeakerDecision.Unavailable);
     }
+
+    // Hears whoever the audio's first sample stands for.
+    private sealed class ToldApartEmbedder(params float[][] voices) : ISpeakerEmbedder
+    {
+        public float[] Embed(ReadOnlySpan<byte> pcmS16Le) => voices[pcmS16Le[0]];
+    }
+
+    private static ExtractedVoice Alone(string speaker, byte soundsLike, double levelDb = 0) =>
+        new(speaker, new AudioChunk { Data = new[] { soundsLike, (byte)0 }, Format = AudioFormat.WyomingStandard }, levelDb);
+
+    // What is extracted for somebody is bent towards their voice, so it is compared with nobody else's: here what
+    // was made for bob sounds exactly like fran, and is no match for bob.
+    [Fact]
+    public async Task VerifyExtractedAsync_ComparesEachVoiceWithItsOwnPersonAlone()
+    {
+        var verifier = new SpeakerVerifier(
+            new SpeakerVerificationSettings { Enabled = true },
+            () => (new ToldApartEmbedder(_franVoice, Unit(0.8f, 0.6f, 0f)),
+                [new SpeakerProfile("bob", [_tvVoice]), new SpeakerProfile("fran", [_franVoice])]),
+            NullLogger<SpeakerVerifier>.Instance);
+
+        var result = await verifier.VerifyExtractedAsync([Alone("bob", 0), Alone("fran", 1)], 2000, Config(), default);
+
+        result.ShouldBe(new SpeakerVerification(SpeakerDecision.Accepted, result.Similarity, "fran", "fran"));
+        result.Similarity!.Value.ShouldBe(0.8, 1e-5);
+    }
+
+    // Two people of the household talking at once: each voice, alone, is its own person's, so what tells whose
+    // command it is is who was the louder. It never makes a match of a voice that is none.
+    [Theory]
+    [InlineData(0.60, -1, 0.62, -9, "fran", "fran")]
+    [InlineData(0.60, -4, 0.62, -5, "fran", null)] // as loud as each other: anybody's guess
+    [InlineData(0.60, -9, 0.30, -1, "fran", "fran")] // the louder is a television, which is nobody's
+    [InlineData(0.60, -1, 0.55, -1, "fran", null)]
+    public async Task VerifyExtractedAsync_OfTwoWhoBothMatch_TheLouderSpoke(
+        double fran, double franDb, double bob, double bobDb, string best, string? named)
+    {
+        float[] at(double cosine, bool first) => first
+            ? Unit((float)cosine, 0f, (float)Math.Sqrt(1 - (cosine * cosine)))
+            : Unit(0f, (float)cosine, (float)Math.Sqrt(1 - (cosine * cosine)));
+        var verifier = new SpeakerVerifier(
+            new SpeakerVerificationSettings { Enabled = true },
+            () => (new ToldApartEmbedder(at(fran, true), at(bob, false)),
+                [new SpeakerProfile("fran", [_franVoice]), new SpeakerProfile("bob", [_tvVoice])]),
+            NullLogger<SpeakerVerifier>.Instance);
+
+        var result = await verifier.VerifyExtractedAsync(
+            [Alone("bob", 1, bobDb), Alone("fran", 0, franDb)], 3000, Config(), default);
+
+        (result.Decision, result.BestMatch, result.IdentifiedSpeaker).ShouldBe((SpeakerDecision.Accepted, best, named));
+    }
+
+    // The hub reads its profiles as it starts and the extractor whenever they change.
+    [Fact]
+    public async Task VerifyExtractedAsync_NobodyAmongThemHasAProfile_IsUnavailable() =>
+        (await Verifier(_franVoice).VerifyExtractedAsync([Alone("bob", 0)], 2000, Config(), default))
+            .Decision.ShouldBe(SpeakerDecision.Unavailable);
+
+    [Fact]
+    public async Task VerifyExtractedAsync_HoweverLittleSpeech_IsJudged() =>
+        (await Verifier(_tvVoice).VerifyExtractedAsync([Alone("fran", 0)], 100, Config(), default))
+            .Decision.ShouldBe(SpeakerDecision.Rejected);
 
     private sealed class ThrowingEmbedder : ISpeakerEmbedder
     {

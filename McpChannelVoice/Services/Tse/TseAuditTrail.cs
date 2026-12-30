@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using McpChannelVoice.Services.Verification;
 
 namespace McpChannelVoice.Services.Tse;
 
@@ -11,7 +12,8 @@ public sealed partial class TseAuditTrail(string? dir, int maxPairs, TimeProvide
     private bool Enabled => !string.IsNullOrWhiteSpace(dir);
 
     public void Record(
-        string speaker, string? satelliteId, double? floorRms, long latencyMs, byte[] mixtureWav, byte[] extractedWav)
+        SpeakerVerification heard, string satelliteId, double floorRms, long latencyMs, byte[] mixtureWav,
+        byte[] extractedWav)
     {
         if (!Enabled)
         {
@@ -20,13 +22,16 @@ public sealed partial class TseAuditTrail(string? dir, int maxPairs, TimeProvide
         try
         {
             var stamp = clock.GetUtcNow().UtcDateTime.ToString("yyyyMMdd-HHmmss-fff");
-            var pairDir = Path.Combine(dir!, $"{stamp}-{SanitizeSpeaker(speaker)}");
+            var pairDir = Path.Combine(dir!, $"{stamp}-{SanitizeSpeaker(heard.BestMatch ?? string.Empty)}");
             Directory.CreateDirectory(pairDir);
             File.WriteAllBytes(Path.Combine(pairDir, "mixture.wav"), mixtureWav);
             File.WriteAllBytes(Path.Combine(pairDir, "extracted.wav"), extractedWav);
             File.WriteAllText(Path.Combine(pairDir, "meta.json"), JsonSerializer.Serialize(new
             {
-                speaker,
+                speaker = heard.BestMatch,
+                similarity = heard.Similarity,
+                decision = heard.Decision.ToString(),
+                named = heard.IdentifiedSpeaker is not null,
                 satellite = satelliteId,
                 floorRms,
                 latencyMs,

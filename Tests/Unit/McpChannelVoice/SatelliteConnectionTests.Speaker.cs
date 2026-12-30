@@ -39,10 +39,6 @@ public partial class SatelliteConnectionTests
         msg.Sender.ShouldBe("Fran"); // the matched profile's account, under its name, not "household"
         msg.Principal!.Account.ShouldBe(new Account("t-home", "fran"));
 
-        // The TSE policy is keyed off TargetSpeaker, so the verdict must reach the STT chain too.
-        h.SttOptions.ShouldNotBeNull();
-        h.SttOptions!.TargetSpeaker.ShouldBe("fran");
-
         await StopAsync(run, cts);
     }
 

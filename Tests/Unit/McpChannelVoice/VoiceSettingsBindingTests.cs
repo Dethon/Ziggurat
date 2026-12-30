@@ -22,6 +22,39 @@ public class VoiceSettingsBindingTests
         (settings.WyomingClient.TrailingSilenceMs - settings.Stt.SpeculateAfterMs).ShouldBeGreaterThanOrEqualTo(650);
     }
 
+    // The bars were measured together and are written down beside the numbers they come from.
+    [Fact]
+    public void Bind_ShippedAppSettings_JudgeVoicesByTheMeasuredBars()
+    {
+        var settings = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(
+                Tests.Integration.McpServers.McpServerRegistrations.RepoRoot, "McpChannelVoice/appsettings.json"))
+            .Build()
+            .Get<VoiceSettings>()!;
+
+        settings.SpeakerVerification.ShouldBe(new SpeakerVerificationSettings());
+        settings.Tse.ShouldBe(new TseSettings { AuditDir = "" });
+    }
+
+    [Fact]
+    public void Bind_ASatellitesOwnExtractionThreshold_IsItsRoomsAlone()
+    {
+        var settings = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Satellites:kitchen-01:Identity"] = "household",
+                ["Satellites:kitchen-01:Room"] = "Kitchen",
+                ["Satellites:kitchen-01:Tse:NoiseFloorThreshold"] = "120",
+                ["Satellites:office-01:Identity"] = "household",
+                ["Satellites:office-01:Room"] = "Office"
+            })
+            .Build()
+            .Get<VoiceSettings>()!;
+
+        settings.Satellites["kitchen-01"].ResolveTseNoiseFloorThreshold(settings.Tse).ShouldBe(120);
+        settings.Satellites["office-01"].ResolveTseNoiseFloorThreshold(settings.Tse).ShouldBe(200);
+    }
+
     [Fact]
     public void WithResolvedLocalityDefaults_SatelliteWithoutLocality_InheritsGlobal()
     {
@@ -76,7 +109,7 @@ public class VoiceSettingsBindingTests
             Locality = "Valladolid, Spain"
         };
 
-        var options = TranscriptionOptionsFactory.Create("fran-office-01", config, null, default);
+        var options = TranscriptionOptionsFactory.Create(config);
 
         options.Room.ShouldBe("Fran's office");
         options.Locality.ShouldBe("Valladolid, Spain");
@@ -92,7 +125,7 @@ public class VoiceSettingsBindingTests
             Stt = new SttOverrides { OpenAi = new OpenAiSttOverrides { Prompt = "room text" } }
         };
 
-        TranscriptionOptionsFactory.Create("kitchen-01", config, null, default)
+        TranscriptionOptionsFactory.Create(config)
             .PromptTemplate.ShouldBe("room text");
     }
 }

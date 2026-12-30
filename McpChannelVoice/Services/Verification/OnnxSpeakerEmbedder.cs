@@ -1,15 +1,12 @@
+using System.Buffers.Binary;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 
 namespace McpChannelVoice.Services.Verification;
 
-// Runs a WeSpeaker/CAM++-family speaker-embedding ONNX model: input [1, T, 80] RAW
-// log-mel fbank features, output [1, D] speaker embedding. This model family applies
-// its own normalization internally, so feeding externally mean-normalized fbank
-// double-normalizes and collapses embeddings into a narrow cosine-similarity cone
-// (verified empirically against the sherpa-onnx reference implementation on the
-// project's fixture WAVs). InferenceSession is thread-safe for concurrent Run
-// calls; one instance serves the whole hub.
+// ReDimNet2+ as speaker-model/export.py leaves it: audio in [1, samples], a unit vector out [1, 192]. What it
+// makes of the audio first (levelling, mel bands) is inside the model. InferenceSession is thread-safe for
+// concurrent Run calls; one instance serves the whole hub.
 public sealed class OnnxSpeakerEmbedder(string modelPath) : ISpeakerEmbedder, IDisposable
 {
     // A default session takes a thread for every core and spins them between runs, which on a 32-core box made
@@ -35,22 +32,15 @@ public sealed class OnnxSpeakerEmbedder(string modelPath) : ISpeakerEmbedder, ID
 
     public float[] Embed(ReadOnlySpan<byte> pcmS16Le)
     {
-        var frames = new FbankExtractor().Extract(pcmS16Le);
-        if (frames.Length == 0)
+        var samples = new float[pcmS16Le.Length / 2];
+        for (var i = 0; i < samples.Length; i++)
         {
-            throw new InvalidOperationException("Audio too short to embed");
+            samples[i] = BinaryPrimitives.ReadInt16LittleEndian(pcmS16Le[(2 * i)..]) / 32768f;
         }
 
-        var tensor = new DenseTensor<float>([1, frames.Length, 80]);
-        for (var f = 0; f < frames.Length; f++)
-        {
-            for (var b = 0; b < 80; b++)
-            { tensor[0, f, b] = frames[f][b]; }
-        }
-
-        var inputName = _session.InputMetadata.Keys.First();
-        using var results = _session.Run([NamedOnnxValue.CreateFromTensor(inputName, tensor)]);
-        return L2Normalize(results.First().AsEnumerable<float>().ToArray());
+        var audio = new DenseTensor<float>(samples, [1, samples.Length]);
+        using var results = _session.Run([NamedOnnxValue.CreateFromTensor("audio", audio)]);
+        return L2Normalize(results[0].AsEnumerable<float>().ToArray());
     }
 
     public static float[] L2Normalize(float[] v)

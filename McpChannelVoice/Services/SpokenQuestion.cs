@@ -42,7 +42,7 @@ public sealed class SpokenQuestion(
     TimeProvider time,
     IMetricsPublisher metrics,
     ILogger<SpokenQuestion> logger,
-    ISpeakerVerifier? voices = null)
+    CaptureListener? listener = null)
 {
     // From being queued to being heard to the end, and as long again for what its turn said before it. Past
     // anything there is to say: what it bounds is a speech server that never answers.
@@ -204,16 +204,21 @@ public sealed class SpokenQuestion(
     {
         try
         {
-            SpeakerVerification? voice = asker is null || voices is null
+            var heard = asker is null || listener is null
                 ? null
-                : await voices.VerifyAsync(capture.BufferedAudio, stats.SpeechMs, session.Config, ct);
-            if (asker is not null && voice is { } heard && IsAnothers(heard, asker))
+                : await listener.HearAsync(session, capture.BufferedAudio, stats, ct);
+            if (heard is not null)
             {
-                return new SpokenAnswer.AnotherVoice();
+                listener!.Report(session, stats, heard);
+                if (IsAnothers(heard.Speaker, asker!))
+                {
+                    return new SpokenAnswer.AnotherVoice();
+                }
             }
 
-            var options = TranscriptionOptionsFactory.Create(session.SatelliteId, session.Config, voice, stats);
-            var result = await stt.TranscribeAsync(capture.Audio, options, ct);
+            var result = await stt.TranscribeAsync(
+                heard?.Extracted?.ToAsyncEnumerable() ?? capture.Audio,
+                TranscriptionOptionsFactory.Create(session.Config), ct);
             return new SpokenAnswer.Heard(result.Text ?? string.Empty);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)

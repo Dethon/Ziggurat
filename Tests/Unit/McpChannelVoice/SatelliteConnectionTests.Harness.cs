@@ -65,8 +65,7 @@ public partial class SatelliteConnectionTests
         public readonly List<int> Decodes = [];
         // Names a decode's text by its chunk count, telling which audio a transcript came from.
         public Func<int, string>? TranscriptFor;
-        // When set with a Tse mode other than Off, the STT chain is the real TSE stage over the fake.
-        public ITseExtractorClient? TseClient;
+        public ITseExtractorClient Extractor = new Mock<ITseExtractorClient>().Object;
         public long SttFinishedAt;
         public TranscriptionOptions? SttOptions;
         public Mock<ISpeechToText> Stt = null!;
@@ -141,24 +140,21 @@ public partial class SatelliteConnectionTests
             var host = new WyomingSatelliteHost(
                 Wyoming, Voice,
                 new SatelliteRegistry(new Dictionary<string, SatelliteConfig> { [id] = Config }),
-                Sessions, manager, SttChain(publisher.Object), dispatcher, Alerts, publisher.Object,
+                Sessions, manager, Stt.Object, dispatcher, Alerts, publisher.Object,
                 TimeProvider.System, Arbiter,
                 new SilenceGateFactory(Voice, Wyoming, TimeProvider.System),
                 NullLogger<WyomingSatelliteHost>.Instance,
-                Verifier,
+                Verifier is null
+                    ? null
+                    : new CaptureListener(
+                        Verifier, Extractor, Voice,
+                        new TseAuditTrail(null, 0, TimeProvider.System, NullLogger<TseAuditTrail>.Instance),
+                        publisher.Object, NullLogger<CaptureListener>.Instance),
                 new SpeechWarmUp(Speech, Voice.Tts, NullLogger<SpeechWarmUp>.Instance),
                 new PromptWarmUp(Accounts, Prompts, Voice, NullLogger<PromptWarmUp>.Instance));
 
             return host.CreateConnection(id, Config, WriteAsync);
         }
-
-        private ISpeechToText SttChain(IMetricsPublisher publisher) =>
-            TseClient is null
-                ? Stt.Object
-                : TseSpeechToText.Wrap(
-                    Stt.Object, Voice.Tse, TseClient,
-                    new TseAuditTrail(null, 0, TimeProvider.System, NullLogger<TseAuditTrail>.Instance),
-                    publisher, NullLoggerFactory.Instance);
 
         public int[] DecodedChunkCounts()
         {
@@ -214,6 +210,10 @@ public partial class SatelliteConnectionTests
             bool enforceMinSpeech = true) =>
             Task.FromResult(new SpeakerVerification(SpeakerDecision.Rejected, 0.12, null));
 
+        public Task<SpeakerVerification> VerifyExtractedAsync(
+            IReadOnlyList<ExtractedVoice> voices, long speechMs, SatelliteConfig config, CancellationToken ct) =>
+            Stranger();
+
         public bool Skips(long speechMs, SatelliteConfig config, bool enforceMinSpeech = true) => false;
     }
 
@@ -222,6 +222,10 @@ public partial class SatelliteConnectionTests
         public Task<SpeakerVerification> VerifyAsync(
             IReadOnlyList<AudioChunk> speechAudio, long speechMs, SatelliteConfig config, CancellationToken ct,
             bool enforceMinSpeech = true) =>
+            Task.FromResult(new SpeakerVerification(SpeakerDecision.Accepted, 0.91, name, name));
+
+        public Task<SpeakerVerification> VerifyExtractedAsync(
+            IReadOnlyList<ExtractedVoice> voices, long speechMs, SatelliteConfig config, CancellationToken ct) =>
             Task.FromResult(new SpeakerVerification(SpeakerDecision.Accepted, 0.91, name, name));
 
         public bool Skips(long speechMs, SatelliteConfig config, bool enforceMinSpeech = true) => false;
@@ -233,6 +237,9 @@ public partial class SatelliteConnectionTests
         long minSpeechMs, params Func<Task<SpeakerVerification>>[] answers) : ISpeakerVerifier
     {
         private readonly List<int> _checked = [];
+
+        // What it makes of voices taken out of a loud room's capture, one by one.
+        public Func<Task<SpeakerVerification>> Alone { get; init; } = Fran;
 
         // The length of each check's audio, in chunks.
         public int[] Checked()
@@ -256,6 +263,10 @@ public partial class SatelliteConnectionTests
                 return answers[Math.Min(_checked.Count, answers.Length) - 1]();
             }
         }
+
+        public Task<SpeakerVerification> VerifyExtractedAsync(
+            IReadOnlyList<ExtractedVoice> voices, long speechMs, SatelliteConfig config, CancellationToken ct) =>
+            Alone();
 
         public bool Skips(long speechMs, SatelliteConfig config, bool enforceMinSpeech = true) =>
             enforceMinSpeech && speechMs < minSpeechMs;
@@ -283,6 +294,10 @@ public partial class SatelliteConnectionTests
                 ? new SpeakerVerification(SpeakerDecision.Accepted, 0.91, "fran", "fran")
                 : new SpeakerVerification(SpeakerDecision.Rejected, 0.213, null));
         }
+
+        public Task<SpeakerVerification> VerifyExtractedAsync(
+            IReadOnlyList<ExtractedVoice> voices, long speechMs, SatelliteConfig config, CancellationToken ct) =>
+            Stranger();
 
         public bool Skips(long speechMs, SatelliteConfig config, bool enforceMinSpeech = true) =>
             enforceMinSpeech && speechMs < minSpeechMs;
