@@ -49,6 +49,7 @@ paths:
 - **An ask leaves nothing a later turn acts on** (user's decision, 2026-11-26): schedule and watch writes, `web_login` and `web_handoff` are refused whatever the whitelist, so an app's text never runs later as a full turn of the viewer.
 - **A check's ask writes nowhere** (`MockedWrites`), chosen from its call token alone, never ambient.
 - **The daily cap** is never lifted: an unreadable `app-asks` view refuses the ask. Published and preview are one count.
+- **A page tool is the page's code, not the agent's**: called on the `apps` channel (`call_page_tool`) with nobody asked, told by its type, never its name. The page answers in requests of its own, so only `RunningAsks` holds the turn between them.
 - `reply`, `failure` and `mockedWrites` ride only on the preview's answers (published viewers may be any member).
 
 ## Storage

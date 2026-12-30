@@ -804,6 +804,11 @@ error. A check's page makes them too: its reads and asks are real, and what any 
 nowhere.
 _Avoid_: API call, request (alone), tool call (that is an agent's)
 
+**Page tool**:
+A function of a built app's page that one of its asks offers the assistant, which may call it on the way to
+its answer. The page carries each call out, as its viewer; the whole loop is one ask.
+_Avoid_: custom tool, callback, tool (alone: that is an agent's or a server's)
+
 **Check**:
 One run of a built app's preview in the apps server's own browser, as the person whose turn asked for
 it, reported back into the app as screenshots, what the page logged and refused, and its own
