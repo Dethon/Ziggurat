@@ -129,13 +129,14 @@ public sealed class KeptConversationSweeper(
                 ct);
             foreach (var conversation in gone)
             {
-                Said(await client.CallToolAsync(
-                    ChannelProtocol.DropConversationTool,
-                    new Dictionary<string, object?>
-                    {
-                        ["agentId"] = conversation.AgentId, ["conversationId"] = conversation.ConversationId, ["household"] = household
-                    },
-                    cancellationToken: ct));
+                var named = new Dictionary<string, object?> { ["agentId"] = conversation.AgentId, ["conversationId"] = conversation.ConversationId };
+                // Only to a server that says whose each is: a household's own may be of a version that takes none.
+                if (server.Household is null)
+                {
+                    named["household"] = household;
+                }
+
+                Said(await client.CallToolAsync(ChannelProtocol.DropConversationTool, named, cancellationToken: ct));
                 logger.LogInformation(
                     "Removed what {Server} of household {Household} kept of {AgentId}'s conversation {ConversationId}, which is gone",
                     server.Name, household, conversation.AgentId, conversation.ConversationId);

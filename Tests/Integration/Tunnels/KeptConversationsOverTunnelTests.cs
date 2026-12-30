@@ -77,15 +77,15 @@ public class KeptConversationsOverTunnelTests(RedisFixture redis) : IClassFixtur
         var removed = await sweeper.SweepAsync(CancellationToken.None);
 
         removed.ShouldBe(1);
-        kept.Dropped.ShouldBe([_deleted]);
+        kept.Dropped.ShouldBe([new KeptConversation(_deleted)]);
         households.ShouldBe([_fran.TenantId]);
     }
 
     private sealed class Kept(params ConversationKey[] conversations) : IKeptConversations
     {
-        private readonly List<ConversationKey> _dropped = [];
+        private readonly List<KeptConversation> _dropped = [];
 
-        public IReadOnlyList<ConversationKey> Dropped
+        public IReadOnlyList<KeptConversation> Dropped
         {
             get
             {
@@ -104,7 +104,7 @@ public class KeptConversationsOverTunnelTests(RedisFixture redis) : IClassFixtur
         {
             lock (_dropped)
             {
-                _dropped.Add(conversation);
+                _dropped.Add(new KeptConversation(conversation, household));
             }
 
             return Task.CompletedTask;
