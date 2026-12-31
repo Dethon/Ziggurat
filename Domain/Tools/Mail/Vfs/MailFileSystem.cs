@@ -20,7 +20,7 @@ namespace Domain.Tools.Mail.Vfs;
 // The server's one instance has no caller; the registrar asks for a view per call (For). A call naming nobody, and a person
 // with no mailbox linked, are refused: an empty answer would read as an empty mailbox.
 public sealed partial class MailFileSystem(
-    IMailIndex index, IMailUpkeep upkeep, MailReader reader, TimeZoneInfo serverZone, ITableEngine engine, IReadSnapshots snapshots)
+    IMailIndex index, IMailUpkeep upkeep, MailReader reader, IMailFiling filing, TimeZoneInfo serverZone, ITableEngine engine, IReadSnapshots snapshots)
     : FileSystemBackendBase
 {
     public const string Name = "mail";
@@ -66,7 +66,8 @@ public sealed partial class MailFileSystem(
         + "and the files that came with it in attachments/. Words in a message or its files are found with text_search. "
         + "Ask about more than a few messages with query, never by listing: tables messages (who, when, subject, preview, folder, "
         + "marks, path) and folders, over every mailbox at once. README.md explains every column. <mailbox>/messages.parquet is "
-        + "the same table for a script. Nobody else's mail is here.";
+        + "the same table for a script. A message is filed with move and thrown away with remove, by its directory; many at once with "
+        + "the actions ./move and ./mark of the mailbox's directory, and ./undo puts any of it back. Nobody else's mail is here.";
 
     public override string DescribeRead =>
         "Read a message: message.md in its directory is its headers and text, thread.md its whole conversation, oldest first, "
@@ -95,6 +96,23 @@ public sealed partial class MailFileSystem(
         + "its key, path, folder, received, sender, subject and marks) and folders, with the columns README.md explains. "
         + "`received` has a `received_local` sibling on the home's clock.";
 
+    public override string DescribeMove =>
+        "File one message: move its directory into another mail folder of the same mailbox. Its key stays, and the answer says "
+        + "how to undo it. For more than a couple, run ./move in the mailbox's directory instead.";
+
+    public override string DescribeDelete =>
+        "Throw one message away: its directory, moved to the mailbox's deleted items. Nothing is deleted for good here, and the "
+        + "answer says how to undo it.";
+
+    public override string DescribeMoveOutCheck =>
+        "Refuses to let a part of a message leave without the rest: a whole message may, and its own goes to the deleted items.";
+
+    public override string DescribeExec =>
+        "Change many messages at once. path is the mailbox's directory (/mail/outlook); command is one action file: ./move --to "
+        + "<folder>, ./mark --read|--unread|--flag|--unflag, both by keys or by --where '<condition on messages>', with --dry-run "
+        + "to see which first; ./undo <operation> puts back what one did. ./<action> --help says more. Not a shell: one action "
+        + "per call, and anything else returns exit 127.";
+
     public override string DescribeBlobRead =>
         "Read a chunk of a file of the mailboxes as raw bytes (base64): a mailbox's messages.parquet, what a message says, what "
         + "came attached to it, or the README.";
@@ -113,12 +131,14 @@ public sealed partial class MailFileSystem(
         (await ResolveAsync(path, ct)).TryGetValue(out var node, out var refused)
             ? node switch
             {
-                MailNode.Readme => NumberedRead.Paged(path, MailReadme.For(await ZoneAsync(ct)), offset, limit),
+                MailNode.Readme => NumberedRead.Paged(path, MailReadme.For(await ZoneAsync(ct), Actions), offset, limit),
                 MailNode.InAMessage file => (await WrittenAsync(file, ct)).TryGetValue(out var written, out var failed)
                     ? TextFile.Of(written) is { } text
                         ? NumberedRead.Paged(path, text, offset, limit)
                         : Fail<FsReadResult>(ToolError.Codes.InvalidArgument, TextFile.NotText(path), "A sandbox command opens it where it is.")
                     : new FsResult<FsReadResult>.Err(failed),
+                MailNode.Action action => ExecutableOnly<FsReadResult>(path, action.Name),
+                MailNode.Operation operation => NumberedRead.Paged(path, await OperationAsync(operation, ct), offset, limit),
                 MailNode.MessagesTable => FsError.QueryOnly<FsReadResult>(FileSystemResolution.ToVirtualPath(MountPoint, path), MountPoint),
                 _ => Invalid<FsReadResult>($"'{path}' is a directory; glob it to see what it holds.")
             }
@@ -140,6 +160,13 @@ public sealed partial class MailFileSystem(
                 return PartOf(
                     await snapshots.TakeAsync(
                         KeyOf(table.Of, zone), Math.Max(offset, 0), Math.Max(length, 0), c => ParquetAsync(table.Of, zone, c), ct),
+                    path, offset, length);
+            case MailNode.Action action:
+                return ExecutableOnly<FsBlobReadResult>(path, action.Name);
+            case MailNode.Operation operation:
+                return PartOf(
+                    await snapshots.TakeAsync($"{operation.Of.Id}/{operation.It.Number}", Math.Max(offset, 0), Math.Max(length, 0),
+                        async c => _utf8.GetBytes(await OperationAsync(operation, c)), ct),
                     path, offset, length);
             case MailNode.InAMessage file:
                 return (await HeldAsync(file, (key, render) =>
@@ -174,13 +201,10 @@ public sealed partial class MailFileSystem(
                 // attached it says about how long.
                 _ => null
             },
-            LastModified = (node switch
-            {
-                MailNode.Message message => message.It,
-                MailNode.Attachments attachments => attachments.Holding.It,
-                MailNode.InAMessage file => file.Holding.It,
-                _ => null
-            })?.ReceivedAt.UtcDateTime.ToString("O")
+            LastModified = (node is MailNode.Operation { It: var operation }
+                ? operation.EndedAt ?? operation.StartedAt
+                : MessageOf(node)?.It.ReceivedAt)?.UtcDateTime.ToString("O"),
+            Executable = node is MailNode.Action
         });
     }
 
@@ -222,6 +246,11 @@ public sealed partial class MailFileSystem(
                 [.. at.Tree.Folders.Where(place => inside($"{at.Mailbox.Directory}/{FoldersName}/{place.Path}"))], ct))))
             .SelectMany(found => found)
             .OrderByDescending(found => found.It.ReceivedAt);
+        var operations = await Task.WhenAll(linked.Mailboxes
+            .Where(mailbox => (!recurses || node is MailNode.Operations) && inside($"{mailbox.Directory}/{MailNames.OperationsName}"))
+            .Select(async mailbox => (await filing.OperationsAsync(_reader!, mailbox.Id, ct)).Select(operation =>
+                $"{mailbox.Directory}/{MailNames.OperationsName}/{MailNames.OperationOf(operation.Number)}{OperationEnding}")));
+        var actions = linked.Mailboxes.SelectMany(mailbox => Actions.Select(action => $"{mailbox.Directory}/{action.Name}")).ToList();
 
         return GlobRegex.Guarded(pattern, () =>
         {
@@ -229,9 +258,13 @@ public sealed partial class MailFileSystem(
                 .SelectMany(at => at.Tree.Folders
                     .Select(place => (Path: $"{at.Mailbox.Directory}/{FoldersName}/{place.Path}", IsDirectory: true))
                     .Prepend((Path: $"{at.Mailbox.Directory}/{FoldersName}", IsDirectory: true))
+                    .Prepend((Path: $"{at.Mailbox.Directory}/{MailNames.OperationsName}", IsDirectory: true))
+                    .Concat(actions.Where(action => action.StartsWith($"{at.Mailbox.Directory}/", StringComparison.Ordinal))
+                        .Select(action => (Path: action, IsDirectory: false)))
                     .Prepend((Path: $"{at.Mailbox.Directory}/{TableName}", IsDirectory: false))
                     .Prepend((Path: at.Mailbox.Directory, IsDirectory: true)))
                 .Prepend((Path: ReadmeName, IsDirectory: false))
+                .Concat(operations.SelectMany(files => files).Select(file => (Path: file, IsDirectory: false)))
                 .Where(entry => (!dirsOnly || entry.IsDirectory) && matches(entry.Path))
                 .Select(entry => entry.IsDirectory ? $"/{entry.Path}/" : $"/{entry.Path}")
                 .ToList();
@@ -242,9 +275,12 @@ public sealed partial class MailFileSystem(
                 .ToList();
             var total = fixedEntries.Count + found.Count;
             var left = total - GlobFilesTool.FileResultCap;
+            var entries = fixedEntries.Concat(found).Take(GlobFilesTool.FileResultCap).ToList();
+            var executables = entries.Intersect(actions.Select(action => $"/{action}")).ToList();
             return new FsResult<FsGlobResult>.Ok(new FsGlobResult
             {
-                Entries = [.. fixedEntries.Concat(found).Take(GlobFilesTool.FileResultCap)],
+                Entries = entries,
+                Executables = executables.Count == 0 ? null : executables,
                 Truncated = left > 0,
                 Total = total,
                 Note = MailStanding.Joined(
@@ -337,7 +373,7 @@ public sealed partial class MailFileSystem(
 
     private Task<TimeZoneInfo> ZoneAsync(CancellationToken ct) => _household.ZoneAsync(serverZone, ct);
 
-    private async Task<byte[]> ReadmeAsync(CancellationToken ct) => _utf8.GetBytes(MailReadme.For(await ZoneAsync(ct)));
+    private async Task<byte[]> ReadmeAsync(CancellationToken ct) => _utf8.GetBytes(MailReadme.For(await ZoneAsync(ct), Actions));
 
     private async Task<long?> SizeAsync(IndexedMailbox mailbox, CancellationToken ct)
     {

@@ -305,8 +305,8 @@ internal static class Transfer
                 src.RelativePath, dst.RelativePath, request.Overwrite, request.CreateDirectories, ct);
             // No byte count: the native move measured nothing, and the field is omitted rather than
             // filled with a sentinel the model has to know to ignore.
-            return moveResult.TryGetValue(out _, out var moveError)
-                ? Transferred(request, bytes: null)
+            return moveResult.TryGetValue(out var moved, out var moveError)
+                ? Transferred(request, bytes: null).Map(result => result with { Note = moved.Note })
                 : new FsResult<FsTransferResult>.Err(moveError);
         }
 

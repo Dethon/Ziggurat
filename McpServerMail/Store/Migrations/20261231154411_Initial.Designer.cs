@@ -10,8 +10,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace McpServerMail.Store.Migrations;
 
 [DbContext(typeof(MailDbContext))]
-[Migration("20261231145036_Initial")]
-partial class _20261231145036_Initial
+[Migration("20261231154411_Initial")]
+partial class _20261231154411_Initial
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -205,6 +205,63 @@ partial class _20261231145036_Initial
                 b.ToTable("Messages");
             });
 
+        modelBuilder.Entity("McpServerMail.Store.Operation", b =>
+            {
+                b.Property<int>("MailboxId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Number")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("AskedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("EndedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("StartedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("StoppedBy")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("What")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("MailboxId", "Number");
+
+                b.ToTable("Operations");
+            });
+
+        modelBuilder.Entity("McpServerMail.Store.OperationStep", b =>
+            {
+                b.Property<int>("MailboxId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("OperationNumber")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Number")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Of")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Becomes")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("State")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Was")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("MailboxId", "OperationNumber", "Number", "Of");
+
+                b.ToTable("Steps");
+            });
+
         modelBuilder.Entity("McpServerMail.Store.Folder", b =>
             {
                 b.HasOne("McpServerMail.Store.Mailbox", "Mailbox")
@@ -232,6 +289,33 @@ partial class _20261231145036_Initial
                 b.Navigation("Folder");
 
                 b.Navigation("Mailbox");
+            });
+
+        modelBuilder.Entity("McpServerMail.Store.Operation", b =>
+            {
+                b.HasOne("McpServerMail.Store.Mailbox", "Mailbox")
+                    .WithMany()
+                    .HasForeignKey("MailboxId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Mailbox");
+            });
+
+        modelBuilder.Entity("McpServerMail.Store.OperationStep", b =>
+            {
+                b.HasOne("McpServerMail.Store.Operation", "Operation")
+                    .WithMany("Steps")
+                    .HasForeignKey("MailboxId", "OperationNumber")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Operation");
+            });
+
+        modelBuilder.Entity("McpServerMail.Store.Operation", b =>
+            {
+                b.Navigation("Steps");
             });
 #pragma warning restore 612, 618
     }

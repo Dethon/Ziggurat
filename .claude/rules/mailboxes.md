@@ -28,6 +28,10 @@ paths:
 - **No text of a message leaves unjudged**: `MessageText` is the one way to a body, and a subject and a preview are judged before they reach the index (`MailSecrets`). A body is never written to disk or a log.
 - **What came attached is served as it is, and held in memory alone**; a message that came attached goes through `MessageText` as any other.
 - What a sender wrote is told between lines that hold the message's key, the one thing in the file no sender knows.
+- **A mailbox is written in its turn alone** (`MailUpkeep.InTurnAsync`), from its provider's own answer to a change, and never from a page read before it.
+- **A change is asked for only where its message is as the operation says it was**: that one rule keeps what its person moved since, and what an undo may touch.
+- An operation's step is kept as asked before the provider is; one never answered is settled by the next whole reading of the mailbox, not asked again blindly. A restart ends what was going on.
+- A long action answers before a sandbox command's own end (`Filing.AnswerWithin` in the server's `appsettings.json`, 60 s in the sandbox).
 - An answer older than it should be says so (`MailTrouble`, `RefreshedAt`); a provider that is away never fails a read.
 - An `IMailProvider` answers `MailProviderContract`. `FakeGraph` answers as the real one was seen to; what it is taught, try on the test account first.
 
@@ -36,7 +40,8 @@ paths:
 - It consents to an app nobody verified, and answers no lifetime for the refresh token. A replaced one still refreshes.
 - There is no address to end a sign-in at: only the person removes the app, on their Microsoft account.
 - An ended sign-in is `invalid_grant`; a wrong or expired app secret is `invalid_client`, which linking again does not mend.
-- A message erased for good still opens by its id: only its folder's changes say that it left.
+- A message erased for good still opens by its id, and **changing it brings it back**: only its folder's changes say that it left.
+- A move answers with the whole message, body included, whatever `$select` says; `Prefer: return=minimal` answers 204 with nothing. A folder that is gone is 404 `ErrorToFolderNotFound`, a message 404 `ErrorItemNotFound`.
 - **A search answers the newest 275 messages, in one folder or in all, and says nothing of there being more**: `$top` and paging do not pass it. It reads attachments too (a CSV seen), ignores accents, and matches a bare word by how it begins but a quoted one whole.
 - An attachment's `size` is its bytes and some 190 more, and `hasAttachments` is false for a message with only pictures in its text.
 - Folder changes come newest first, 512 a page at most, and name only what changed; a message's size cannot be asked there. `/me/mailFolders/delta` answers every folder at any depth, with `wellKnownName`.

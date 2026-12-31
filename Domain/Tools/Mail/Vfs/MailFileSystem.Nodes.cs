@@ -35,6 +35,9 @@ public sealed partial class MailFileSystem
             {
                 [] => Found(new MailNode.Mailbox(mailbox)),
                 [TableName] => Found(new MailNode.MessagesTable(mailbox)),
+                [var name] when Actions.Any(action => action.Name == name) => Found(new MailNode.Action(mailbox, name)),
+                [MailNames.OperationsName] => Found(new MailNode.Operations(mailbox)),
+                [MailNames.OperationsName, var name] => await OperationAtAsync(mailbox, path!, name, ct),
                 [FoldersName] => Found(new MailNode.Folders(mailbox)),
                 [FoldersName, .. var under] => await InFoldersAsync(mailbox, path!, under, ct),
                 _ => NotFound<MailNode>(path!)
@@ -97,6 +100,22 @@ public sealed partial class MailFileSystem
                 return NotFound<MailNode>(path);
         }
     }
+
+    private async Task<FsResult<MailNode>> OperationAtAsync(IndexedMailbox mailbox, string path, string name, CancellationToken ct) =>
+        name.EndsWith(OperationEnding, StringComparison.OrdinalIgnoreCase)
+        && MailNames.OperationIn(name[..^OperationEnding.Length]) is { } number
+        && (await filing.OperationsAsync(_reader!, mailbox.Id, ct)).FirstOrDefault(operation => operation.Number == number) is { } it
+            ? Found(new MailNode.Operation(mailbox, it))
+            : NotFound<MailNode>(path);
+
+    // The message a node is, or is part of.
+    private static MailNode.Message? MessageOf(MailNode node) => node switch
+    {
+        MailNode.Message message => message,
+        MailNode.Attachments attachments => attachments.Holding,
+        MailNode.InAMessage file => file.Holding,
+        _ => null
+    };
 
     private static FsResult<MailNode> Found(MailNode node) => new FsResult<MailNode>.Ok(node);
 }

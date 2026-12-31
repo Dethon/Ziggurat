@@ -14,7 +14,7 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231145036_Initial";
+    public override string LastMigrationId => "20261231154411_Initial";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -207,6 +207,63 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Messages");
             });
 
+        modelBuilder.Entity("McpServerMail.Store.Operation", b =>
+            {
+                b.Property<int>("MailboxId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Number")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("AskedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("EndedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("StartedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("StoppedBy")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("What")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("MailboxId", "Number");
+
+                b.ToTable("Operations");
+            });
+
+        modelBuilder.Entity("McpServerMail.Store.OperationStep", b =>
+            {
+                b.Property<int>("MailboxId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("OperationNumber")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Number")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Of")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Becomes")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("State")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Was")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("MailboxId", "OperationNumber", "Number", "Of");
+
+                b.ToTable("Steps");
+            });
+
         modelBuilder.Entity("McpServerMail.Store.Folder", b =>
             {
                 b.HasOne("McpServerMail.Store.Mailbox", "Mailbox")
@@ -234,6 +291,33 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Folder");
 
                 b.Navigation("Mailbox");
+            });
+
+        modelBuilder.Entity("McpServerMail.Store.Operation", b =>
+            {
+                b.HasOne("McpServerMail.Store.Mailbox", "Mailbox")
+                    .WithMany()
+                    .HasForeignKey("MailboxId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Mailbox");
+            });
+
+        modelBuilder.Entity("McpServerMail.Store.OperationStep", b =>
+            {
+                b.HasOne("McpServerMail.Store.Operation", "Operation")
+                    .WithMany("Steps")
+                    .HasForeignKey("MailboxId", "OperationNumber")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Operation");
+            });
+
+        modelBuilder.Entity("McpServerMail.Store.Operation", b =>
+            {
+                b.Navigation("Steps");
             });
 #pragma warning restore 612, 618
     }

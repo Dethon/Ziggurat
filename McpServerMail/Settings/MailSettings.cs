@@ -18,6 +18,8 @@ public record MailSettings : IMcpHostSettings
     public OutlookSettings Outlook { get; init; } = new();
 
     public UpkeepSettings Upkeep { get; init; } = new();
+
+    public FilingSettings Filing { get; init; } = new();
 }
 
 public record OutlookSettings
@@ -53,4 +55,22 @@ public record UpkeepSettings
 
     // Mailboxes gone over at once, where nobody asks.
     public int MailboxesAtOnce { get; init; } = 4;
+}
+
+public record FilingSettings
+{
+    // The most messages one operation changes.
+    public int MostMessages { get; init; } = 2000;
+
+    // Asked of the provider between two looks at whether to go on. The mailbox is brought up to date by nobody meanwhile.
+    public int AtOnce { get; init; } = 200;
+
+    // How long an operation is waited for before it is answered as going on: less than the minute a sandbox command has.
+    public TimeSpan AnswerWithin { get; init; } = TimeSpan.FromSeconds(45);
+
+    // How long an operation is known, and can be undone.
+    public TimeSpan Kept { get; init; } = TimeSpan.FromDays(30);
+
+    // How often in a row a provider may leave everything it is asked undone before the operation stops.
+    public int Tries { get; init; } = 3;
 }

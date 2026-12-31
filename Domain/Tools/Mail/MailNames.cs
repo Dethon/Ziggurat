@@ -10,6 +10,8 @@ namespace Domain.Tools.Mail;
 // read it as something else, so it is never taken for a message's.
 public static partial class MailNames
 {
+    public const string OperationsName = "operations";
+
     private const string Digits = "0123456789abcdefghijklmnopqrstuvwxyz";
     private const string DateFormat = "yyyy-MM-dd'T'HHmm";
 
@@ -25,7 +27,20 @@ public static partial class MailNames
     [GeneratedRegex("%(?=[0-9A-Fa-f]{2})", RegexOptions.CultureInvariant)]
     private static partial Regex ReadAsAnEscape();
 
-    public static string KeyOf(int number)
+    [GeneratedRegex("^o([0-9a-z]{1,6})$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AnOperation();
+
+    public static string KeyOf(int number) => $"~k{DigitsOf(number)}";
+
+    // The number a segment's key names; null for a segment that is no message's.
+    public static int? NumberIn(string segment) => NumberOf(KeyAtTheEnd().Match(segment));
+
+    // An operation's id, and the number one names. No tilde: it is no part of a path a sender's words are in.
+    public static string OperationOf(int number) => $"o{DigitsOf(number)}";
+
+    public static int? OperationIn(string id) => NumberOf(AnOperation().Match(id));
+
+    private static string DigitsOf(int number)
     {
         var digits = new StringBuilder();
         for (var left = number; left > 0; left /= Digits.Length)
@@ -33,15 +48,13 @@ public static partial class MailNames
             digits.Insert(0, Digits[left % Digits.Length]);
         }
 
-        return $"~k{digits}";
+        return digits.ToString();
     }
 
-    // The number a segment's key names; null for a segment that is no message's.
-    public static int? NumberIn(string segment)
+    private static int? NumberOf(Match written)
     {
-        var key = KeyAtTheEnd().Match(segment);
-        var number = key.Success
-            ? key.Groups[1].Value.ToLowerInvariant().Aggregate(0L, (sum, digit) => sum * Digits.Length + Digits.IndexOf(digit))
+        var number = written.Success
+            ? written.Groups[1].Value.ToLowerInvariant().Aggregate(0L, (sum, digit) => sum * Digits.Length + Digits.IndexOf(digit))
             : 0;
         return number is > 0 and <= int.MaxValue ? (int)number : null;
     }

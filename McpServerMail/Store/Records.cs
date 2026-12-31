@@ -26,7 +26,7 @@ public sealed class Mailbox
     public DateTimeOffset? BegunAt { get; set; }
     public DateTimeOffset? RefreshedAt { get; set; }
 
-    // The last number a message of it was given. It only grows, so a key never comes to name another message.
+    // The last number a message or an operation of it was given. It only grows, so a key never comes to name another.
     public int LastNumber { get; set; }
 }
 
@@ -78,4 +78,33 @@ public sealed class Message
     public MailImportance Importance { get; set; } = MailImportance.Normal;
     public string Categories { get; set; } = "";
     public string Preview { get; set; } = "";
+}
+
+// Changes made here as one: what was where, kept for a while so that it can be put back.
+public sealed class Operation
+{
+    public int MailboxId { get; init; }
+    public Mailbox Mailbox { get; init; } = null!;
+    public int Number { get; init; }
+    public required string What { get; init; }
+    public DateTimeOffset StartedAt { get; init; }
+
+    // When its provider was last asked for any of it.
+    public DateTimeOffset? AskedAt { get; set; }
+    public DateTimeOffset? EndedAt { get; set; }
+    public MailStop? StoppedBy { get; set; }
+    public List<OperationStep> Steps { get; init; } = [];
+}
+
+// MailStep, as it is kept. It outlives the message and the folders it names.
+public sealed class OperationStep
+{
+    public int MailboxId { get; init; }
+    public int OperationNumber { get; init; }
+    public Operation Operation { get; init; } = null!;
+    public int Number { get; init; }
+    public MailAspect Of { get; init; }
+    public int Was { get; init; }
+    public int Becomes { get; init; }
+    public MailStepState State { get; set; }
 }

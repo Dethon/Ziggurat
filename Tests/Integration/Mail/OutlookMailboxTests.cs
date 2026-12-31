@@ -252,6 +252,8 @@ public sealed class OutlookMailboxTests : MailProviderContract, IAsyncLifetime
                 })
             ]);
         public bool IsRead(string id) => mailbox.IsRead(id);
+        public bool IsFlagged(string id) => mailbox.IsFlagged(id);
+        public string FolderOf(string id) => mailbox.FolderOf(id);
         public void MarkRead(string id) => mailbox.Mark(id, read: true);
         public void Move(string id, string folder) => mailbox.Move(id, folder);
         public void Erase(string id) => mailbox.Erase(id);

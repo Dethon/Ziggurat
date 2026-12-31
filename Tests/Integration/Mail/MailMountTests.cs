@@ -27,7 +27,10 @@ public class MailMountTests
         await server.CopyAsync();
 
         (await server.ListAsync("/", "*")).ShouldBe(["/README.md", "/outlook/"]);
-        (await server.ListAsync("/outlook", "*")).ShouldBe(["/outlook/messages.parquet", "/outlook/folders/"]);
+        (await server.ListAsync("/outlook", "*")).ShouldBe(
+        [
+            "/outlook/messages.parquet", "/outlook/operations/", "/outlook/folders/", "/outlook/move", "/outlook/mark", "/outlook/undo"
+        ]);
         (await server.ListAsync("/outlook/folders", "*")).ShouldBe(
         [
             "/outlook/folders/Bandeja de entrada/", "/outlook/folders/Borradores/", "/outlook/folders/Elementos enviados/",

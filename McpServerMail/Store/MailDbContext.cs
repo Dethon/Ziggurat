@@ -18,6 +18,8 @@ public sealed class MailDbContext(DbContextOptions<MailDbContext> options) : DbC
     public DbSet<Mailbox> Mailboxes => Set<Mailbox>();
     public DbSet<Folder> Folders => Set<Folder>();
     public DbSet<Message> Messages => Set<Message>();
+    public DbSet<Operation> Operations => Set<Operation>();
+    public DbSet<OperationStep> Steps => Set<OperationStep>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -41,6 +43,18 @@ public sealed class MailDbContext(DbContextOptions<MailDbContext> options) : DbC
         message.Property(m => m.Importance).HasConversion<string>();
         message.HasOne(m => m.Folder).WithMany().HasForeignKey(m => m.FolderId).OnDelete(DeleteBehavior.SetNull);
         message.HasQueryFilter(m => m.Mailbox.UserId == OwnerUserId && m.Mailbox.TenantId == OwnerTenantId);
+
+        var operation = modelBuilder.Entity<Operation>();
+        operation.HasKey(o => new { o.MailboxId, o.Number });
+        operation.Property(o => o.StoppedBy).HasConversion<string>();
+        operation.HasQueryFilter(o => o.Mailbox.UserId == OwnerUserId && o.Mailbox.TenantId == OwnerTenantId);
+
+        // Thousands to an operation, so what they are is kept as numbers.
+        var step = modelBuilder.Entity<OperationStep>();
+        step.HasKey(s => new { s.MailboxId, s.OperationNumber, s.Number, s.Of });
+        step.HasOne(s => s.Operation).WithMany(o => o.Steps).HasForeignKey(s => new { s.MailboxId, s.OperationNumber });
+        step.HasQueryFilter(s =>
+            s.Operation.Mailbox.UserId == OwnerUserId && s.Operation.Mailbox.TenantId == OwnerTenantId);
     }
 
     // SQLite has no instant of its own and EF will not order by its text form: seconds sort, and mail is timed to one.

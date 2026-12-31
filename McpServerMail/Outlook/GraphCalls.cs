@@ -130,7 +130,7 @@ public sealed class GraphCalls(
     private async Task<GraphAnswer> ExchangeAsync(IReadOnlyList<GraphCall> calls, string token, CancellationToken ct)
     {
         using var request = calls is [var only]
-            ? new HttpRequestMessage(HttpMethod.Get, only.Address)
+            ? new HttpRequestMessage(only.Method, only.Address) { Content = only.Body is null ? null : JsonContent.Create(only.Body) }
             : new HttpRequestMessage(HttpMethod.Post, new Uri(_graph, "$batch")) { Content = JsonContent.Create(AsBatch(calls)) };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (calls is [var alone])
@@ -142,8 +142,9 @@ public sealed class GraphCalls(
         {
             using var response = await http.SendAsync(request, ct);
             var status = (int)response.StatusCode;
-            // What a refusal says is not read: it need not be JSON, and its status says enough.
-            return !response.IsSuccessStatusCode ? new GraphAnswer(status, default, WaitOf(status, response.Headers.RetryAfter))
+            return !response.IsSuccessStatusCode
+                    ? new GraphAnswer(status, await RefusalAsync(response, ct), WaitOf(status, response.Headers.RetryAfter))
+                : response.StatusCode == HttpStatusCode.NoContent ? new GraphAnswer(status, default)
                 : calls is [{ IsRaw: true }] ? new GraphAnswer(status, default) { Bytes = await response.Content.ReadAsByteArrayAsync(ct) }
                 : new GraphAnswer(status, await response.Content.ReadFromJsonAsync<JsonElement>(ct));
         }
@@ -157,6 +158,19 @@ public sealed class GraphCalls(
         }
     }
 
+    // It need not be JSON: its status says enough of one that is not.
+    private static async Task<JsonElement> RefusalAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            return await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            return default;
+        }
+    }
+
     private JsonObject AsBatch(IReadOnlyList<GraphCall> calls) => new()
     {
         ["requests"] = new JsonArray([.. calls.Select((call, at) =>
@@ -164,10 +178,16 @@ public sealed class GraphCalls(
             var request = new JsonObject
             {
                 ["id"] = $"{at + 1}",
-                ["method"] = "GET",
+                ["method"] = call.Method.Method,
                 ["url"] = $"/{call.Address[_graph.AbsoluteUri.Length..]}",
                 ["headers"] = new JsonObject { ["Prefer"] = call.Prefer }
             };
+            if (call.Body is { } body)
+            {
+                request["body"] = body.DeepClone();
+                request["headers"]!["Content-Type"] = "application/json";
+            }
+
             if (at > 0)
             {
                 request["dependsOn"] = new JsonArray($"{at}");
@@ -245,14 +265,18 @@ public sealed class GraphCalls(
 // One thing asked of Graph: an address under its own, whole or not.
 public sealed record GraphCall(string Address)
 {
+    public HttpMethod Method { get; init; } = HttpMethod.Get;
+
+    public JsonObject? Body { get; init; }
+
     public int? PageSize { get; init; }
 
     // Answered as it is, and not in JSON.
     public bool IsRaw { get; init; }
 
-    public string Prefer => PageSize is { } size
-        ? string.Create(CultureInfo.InvariantCulture, $"IdType=\"ImmutableId\", odata.maxpagesize={size}")
-        : "IdType=\"ImmutableId\"";
+    // A change answers that it was made, and not the whole message it was made to.
+    public string Prefer => string.Create(CultureInfo.InvariantCulture,
+        $"IdType=\"ImmutableId\"{(PageSize is { } size ? $", odata.maxpagesize={size}" : "")}{(Method == HttpMethod.Get ? "" : ", return=minimal")}");
 }
 
 // Wait: how long Outlook wants to be left alone before it is asked this again.
@@ -263,6 +287,12 @@ public sealed record GraphAnswer(int Status, JsonElement Body, TimeSpan? Wait = 
 
     public bool IsSuccess => Status is >= 200 and < 300;
     public bool IsPutOff => Wait is not null;
+
+    // What Outlook calls a refusal, where it says.
+    public string? Code => Body.ValueKind == JsonValueKind.Object && Body.TryGetProperty("error", out var error)
+                           && error.ValueKind == JsonValueKind.Object && error.TryGetProperty("code", out var code)
+        ? code.GetString()
+        : null;
 
     // A call of a batch that waited for one that failed.
     public bool WasNotRun => Status == (int)HttpStatusCode.FailedDependency;

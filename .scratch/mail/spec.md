@@ -153,7 +153,7 @@ fetches it.
 29. Calls to Graph go in batches of 20, **each request waiting for the one before it** (`dependsOn`), at most four batches at
     a time per mailbox, and wait as `Retry-After` says. Left to run side by side a batch is 20 requests at once, of which
     Outlook refuses most: 2,000 moves took 223 s so and 65 s in turn. A long action
-    answers after 60 s with how far it got and goes on; its operation file says when it is done.
+    answers after 45 s (a sandbox command ends at 60) with how far it got and goes on; its operation file says when it is done.
 
 ### Other providers
 

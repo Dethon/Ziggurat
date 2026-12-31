@@ -17,6 +17,8 @@ public abstract class MailProviderContract
         string Archive { get; }
         string Receive(string subject, DateTimeOffset at, string text = "", string html = "", params IReadOnlyList<ProviderFile> files);
         bool IsRead(string id);
+        bool IsFlagged(string id);
+        string FolderOf(string id);
         void MarkRead(string id);
         void Move(string id, string folder);
         void Erase(string id);
@@ -99,6 +101,40 @@ public abstract class MailProviderContract
         // The same id where it went to.
         inArchive.SelectMany(p => p.Messages).ShouldHaveSingleItem().Id.ShouldBe(moved);
         (await ReadAsync(mailbox, onward)).Pages.ShouldAllBe(p => p.Messages.Count == 0 && p.Left.Count == 0);
+    }
+
+    // Of many at once, each is told apart, and one that is not made holds up no other.
+    [Fact]
+    public async Task AChange_IsMade_AndSaidOfEachMessage()
+    {
+        var mailbox = await OpenAsync();
+        mailbox.AddFolder("gone", under: mailbox.Inbox);
+        var gone = (await mailbox.Provider.FoldersAsync(CancellationToken.None)).Single(folder => folder.Name == "gone").Id;
+        mailbox.RemoveFolder(gone);
+        var ids = Enumerable.Range(0, 30).Select(i => mailbox.Receive($"message {i}", _noon.AddHours(-i))).ToList();
+        mailbox.Erase(ids[3]);
+
+        var moved = await mailbox.Provider.ChangeAsync(
+            [.. ids.Select((id, i) => new MailChange.Move(id, i == 7 ? gone : mailbox.Archive))], CancellationToken.None);
+        var marked = await mailbox.Provider.ChangeAsync(
+            [
+                new MailChange.Mark(ids[0], IsRead: true, IsFlagged: null), new MailChange.Mark(ids[1], IsRead: null, IsFlagged: true),
+                new MailChange.Mark(ids[3], IsRead: true, IsFlagged: null)
+            ], CancellationToken.None);
+        var alone = await mailbox.Provider.ChangeAsync([new MailChange.Mark(ids[1], IsRead: null, IsFlagged: false)], CancellationToken.None);
+
+        moved.ShouldBe(ids.Select((_, i) => i switch
+        {
+            3 => MailChanged.MessageGone,
+            7 => MailChanged.FolderGone,
+            _ => MailChanged.Done
+        }));
+        ids.Where((_, i) => i != 3 && i != 7).ShouldAllBe(id => mailbox.FolderOf(id) == mailbox.Archive);
+        mailbox.FolderOf(ids[7]).ShouldBe(mailbox.Inbox);
+        marked.ShouldBe([MailChanged.Done, MailChanged.Done, MailChanged.MessageGone]);
+        alone.ShouldBe([MailChanged.Done]);
+        (mailbox.IsRead(ids[0]), mailbox.IsFlagged(ids[0]), mailbox.IsRead(ids[1]), mailbox.IsFlagged(ids[1]))
+            .ShouldBe((true, false, false, false));
     }
 
     [Fact]

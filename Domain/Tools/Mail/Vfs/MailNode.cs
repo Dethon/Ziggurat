@@ -25,6 +25,19 @@ internal abstract record MailNode
         public override bool IsDirectory => false;
     }
 
+    // One of the mailbox's action files, which runs and is never opened.
+    public sealed record Action(IndexedMailbox Of, string Name) : MailNode
+    {
+        public override bool IsDirectory => false;
+    }
+
+    public sealed record Operations(IndexedMailbox Of) : MailNode;
+
+    public sealed record Operation(IndexedMailbox Of, MailOperation It) : MailNode
+    {
+        public override bool IsDirectory => false;
+    }
+
     public sealed record Folders(IndexedMailbox Of) : MailNode;
 
     public sealed record Folder(IndexedMailbox Of, MailPlace Place) : MailNode;

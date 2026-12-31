@@ -33,6 +33,10 @@ internal sealed class InMemoryMailIndex(int messages, DateTimeOffset newest, int
     public Task<IndexedMessage?> MessageAsync(Account owner, string mailboxId, int number, CancellationToken ct) =>
         Task.FromResult(number <= messages ? _messages[number - 1] : null);
 
+    public Task<IReadOnlyList<IndexedMessage>> NumberedAsync(
+        Account owner, string mailboxId, IReadOnlyCollection<int> numbers, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<IndexedMessage>>([.. _messages.Where(message => numbers.Contains(message.Number))]);
+
     public Task<IReadOnlyList<IndexedMessage>> FindAsync(
         Account owner, string mailboxId, IReadOnlyCollection<string> providerIds, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<IndexedMessage>>([.. _messages.Where(message => providerIds.Contains(message.ProviderId))]);
@@ -67,6 +71,9 @@ internal sealed class InMemoryMailbox(Func<string, (string Name, byte[] Bytes)?>
         throw new NotSupportedException();
 
     public Task<IReadOnlyList<MailFolder>> FoldersAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<MailChanged>> ChangeAsync(IReadOnlyList<MailChange> changes, CancellationToken ct) =>
+        throw new NotSupportedException();
 
     public Task<IReadOnlyList<FolderAnswer>> ChangesAsync(IReadOnlyList<FolderCursor> asked, CancellationToken ct) =>
         throw new NotSupportedException();

@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace McpServerMail.Store.Migrations;
 
 /// <inheritdoc />
-public partial class _20261231145036_Initial : Migration
+public partial class _20261231154411_Initial : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -61,6 +61,29 @@ public partial class _20261231145036_Initial : Migration
             });
 
         migrationBuilder.CreateTable(
+            name: "Operations",
+            columns: table => new
+            {
+                MailboxId = table.Column<int>(type: "INTEGER", nullable: false),
+                Number = table.Column<int>(type: "INTEGER", nullable: false),
+                What = table.Column<string>(type: "TEXT", nullable: false),
+                StartedAt = table.Column<long>(type: "INTEGER", nullable: false),
+                AskedAt = table.Column<long>(type: "INTEGER", nullable: true),
+                EndedAt = table.Column<long>(type: "INTEGER", nullable: true),
+                StoppedBy = table.Column<string>(type: "TEXT", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_Operations", x => new { x.MailboxId, x.Number });
+                table.ForeignKey(
+                    name: "FK_Operations_Mailboxes_MailboxId",
+                    column: x => x.MailboxId,
+                    principalTable: "Mailboxes",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+            });
+
+        migrationBuilder.CreateTable(
             name: "Messages",
             columns: table => new
             {
@@ -99,6 +122,29 @@ public partial class _20261231145036_Initial : Migration
                     column: x => x.MailboxId,
                     principalTable: "Mailboxes",
                     principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "Steps",
+            columns: table => new
+            {
+                MailboxId = table.Column<int>(type: "INTEGER", nullable: false),
+                OperationNumber = table.Column<int>(type: "INTEGER", nullable: false),
+                Number = table.Column<int>(type: "INTEGER", nullable: false),
+                Of = table.Column<int>(type: "INTEGER", nullable: false),
+                Was = table.Column<int>(type: "INTEGER", nullable: false),
+                Becomes = table.Column<int>(type: "INTEGER", nullable: false),
+                State = table.Column<int>(type: "INTEGER", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_Steps", x => new { x.MailboxId, x.OperationNumber, x.Number, x.Of });
+                table.ForeignKey(
+                    name: "FK_Steps_Operations_MailboxId_OperationNumber",
+                    columns: x => new { x.MailboxId, x.OperationNumber },
+                    principalTable: "Operations",
+                    principalColumns: new[] { "MailboxId", "Number" },
                     onDelete: ReferentialAction.Cascade);
             });
 
@@ -150,7 +196,13 @@ public partial class _20261231145036_Initial : Migration
             name: "Messages");
 
         migrationBuilder.DropTable(
+            name: "Steps");
+
+        migrationBuilder.DropTable(
             name: "Folders");
+
+        migrationBuilder.DropTable(
+            name: "Operations");
 
         migrationBuilder.DropTable(
             name: "Mailboxes");

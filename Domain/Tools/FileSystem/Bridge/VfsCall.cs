@@ -372,7 +372,7 @@ public sealed class VfsCall
     // script goes on as if the source were gone.
     private static BridgeAnswer<bool> Whole(FsTransferResult moved) =>
         moved.Status == FsTransferResult.Ok
-            ? new BridgeAnswer<bool>.Ok(true)
+            ? new BridgeAnswer<bool>.Ok(true) { Note = moved.Note }
             : BridgeAnswer<bool>.From(ToolError.Result(
                 ToolError.Codes.PartialSuccess,
                 $"{moved.Note} Not moved: " + string.Join("; ", (moved.Entries ?? [])
@@ -467,8 +467,8 @@ public sealed class VfsCall
             return refused;
         }
 
-        return (await resolution.Backend.DeleteAsync(resolution.RelativePath, ct)).TryGetValue(out _, out var error)
-            ? new BridgeAnswer<bool>.Ok(true)
+        return (await resolution.Backend.DeleteAsync(resolution.RelativePath, ct)).TryGetValue(out var removed, out var error)
+            ? new BridgeAnswer<bool>.Ok(true) { Note = removed.Note }
             : BridgeAnswer<bool>.From(error);
     }
 
@@ -552,6 +552,7 @@ public sealed class VfsCall
             Operation = operation,
             Destination = destination,
             Status = answer is BridgeAnswer<T>.Ok ? VfsChange.Statuses.Applied : VfsChange.Statuses.Refused,
+            Note = (answer as BridgeAnswer<T>.Ok)?.Note,
             Error = (answer as BridgeAnswer<T>.Refused)?.Error?.ToNode()
         });
         return answer;

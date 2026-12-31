@@ -34,8 +34,13 @@ public sealed partial class MailFileSystem
         {
             MailNode.MessagesTable => FsError.QueryOnly<FsSearchResult>(FileSystemResolution.ToVirtualPath(MountPoint, scan.Path), MountPoint),
             MailNode.Readme => await SearchNodesAsync(
-                [$"/{ReadmeName}"], async (readme, c) => (readme, MailReadme.For(await ZoneAsync(c))), scan, ct),
+                [$"/{ReadmeName}"], async (readme, c) => (readme, MailReadme.For(await ZoneAsync(c), Actions)), scan, ct),
             MailNode.Message or MailNode.Attachments or MailNode.InAMessage => await SearchInAMessageAsync(node, scan, admits, ct),
+            MailNode.Action action => ExecutableOnly<FsSearchResult>(scan.Path, action.Name),
+            MailNode.Operation operation => await SearchNodesAsync(
+                [scan.Path], async (file, c) => (file, await OperationAsync(operation, c)), scan, ct),
+            MailNode.Operations => Invalid<FsSearchResult>(
+                $"What was done is not searched: list {scan.Path}, newest first, and read the one you need."),
             _ when regex => Fail<FsSearchResult>(ToolError.Codes.InvalidArgument,
                 "Whoever keeps the mailbox searches it, by words: it takes no regex.",
                 $"Search for the words themselves, or match a pattern over subject, sender and preview with query on {MountPoint}, as "
@@ -133,6 +138,7 @@ public sealed partial class MailFileSystem
     private static IndexedMailbox? OfMailbox(MailNode node) => node switch
     {
         MailNode.Mailbox mailbox => mailbox.Of,
+        MailNode.Action action => action.Of,
         MailNode.Folders folders => folders.Of,
         MailNode.Folder folder => folder.Of,
         _ => null
@@ -185,7 +191,7 @@ public sealed partial class MailFileSystem
             return new FsResult<IReadOnlyList<MailNode.InAMessage>>.Ok([only]);
         }
 
-        var message = node as MailNode.Message ?? ((MailNode.Attachments)node).Holding;
+        var message = MessageOf(node)!;
         return (await AttachedAsync(message, ct)).TryGetValue(out var attached, out var failed)
             ? new FsResult<IReadOnlyList<MailNode.InAMessage>>.Ok(
             [

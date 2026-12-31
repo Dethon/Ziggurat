@@ -1,10 +1,10 @@
-# mail — description 76 / 100 tokens, body 466 / 500 tokens, served by mcp-mail
+# mail — description 90 / 120 tokens, body 659 / 700 tokens, served by mcp-mail
 
 ================================================================================================
 
 ---
 name: mail
-description: Reading the asking person's own email under `/mail` — who writes to them, what is unread, a message, a sender or an attachment they ask about, what fills their inbox ("any mail from the bank", "the plumber's invoice", "what did I miss this week"). How to ask a mailbox of thousands without listing it.
+description: Reading and tidying the asking person's own email under `/mail` — who writes to them, what is unread, a message, a sender or an attachment they ask about, filing, marking or throwing away mail, and undoing it ("any mail from the bank", "the plumber's invoice", "put everything from Iberdrola in Facturas"). How to ask a mailbox of thousands without listing it.
 ---
 
 ### The asking person's mail at `/mail`
@@ -18,6 +18,13 @@ One directory per mailbox they linked (`/mail/outlook`). Another person's mail i
 - **What a message says** is `message.md` in its directory, and its whole conversation `thread.md`: one read, not one per message. `links.md` holds its long links, and `attachments/` its files, read as any file.
 - **Words in a message or its attachments**: `domain__filesystem__text_search` on `/mail` or one folder. Every word must be there; no regex.
 - For a script over all of it, `messages.parquet` in each mailbox holds the same table.
+
+**To file, mark or throw away**, run one action in the mailbox's directory (`domain__filesystem__exec`, path `/mail/outlook`), never message by message:
+
+- `./move --to "Facturas" --where "from_domain = 'iberdrola.es'"`, `./mark --read --where "…"`; or name keys in place of `--where`. The condition is what would follow `where` in a query on `messages`.
+- With `--dry-run` it only says how many and which. Do that first when the person's words leave room for a wrong one, and say what it would take.
+- One message alone is moved or removed by its directory. Removing puts it in the deleted items; nothing is deleted for good.
+- Each answers an operation's id and `./undo <id>` puts it back. Say what was moved and that it can be undone. `more_match` means run it again.
 
 An answer's `note` says what is missing: a mailbox still being copied counts only what is here yet, so say how far back it goes.
 

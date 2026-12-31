@@ -35,13 +35,15 @@ public sealed class MailServer : IAsyncDisposable
 
     private static readonly Lazy<Task<byte[]>> _template = new(MigrateTemplateAsync);
 
-    private readonly RunningServer _server;
+    private readonly Func<Task<RunningServer>> _boot;
     private readonly string _directory;
+    private RunningServer _server;
 
     private MailServer(
-        RunningServer server, FakeGraph graph, StandInLinks links, ShiftedClock clock, CapturingLoggerProvider logs, string directory)
+        RunningServer server, Func<Task<RunningServer>> boot, FakeGraph graph, StandInLinks links, ShiftedClock clock,
+        CapturingLoggerProvider logs, string directory)
     {
-        (_server, Graph, Links, Clock, Logs, _directory) = (server, graph, links, clock, logs, directory);
+        (_server, _boot, Graph, Links, Clock, Logs, _directory) = (server, boot, graph, links, clock, logs, directory);
     }
 
     public FakeGraph Graph { get; }
@@ -70,7 +72,7 @@ public sealed class MailServer : IAsyncDisposable
         };
         settings = configure?.Invoke(settings) ?? settings;
         await File.WriteAllBytesAsync(settings.DatabasePath, await _template.Value);
-        var server = await InMemoryMcpServer.StartAsync(collection =>
+        Task<RunningServer> bootAsync() => InMemoryMcpServer.StartAsync(collection =>
         {
             collection.ConfigureMail(settings);
             collection.Replace(ServiceDescriptor.Singleton<ILinkedMailboxes>(links));
@@ -84,7 +86,14 @@ public sealed class MailServer : IAsyncDisposable
                 d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(MailUpkeepLoop)));
             collection.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(logs));
         });
-        return new MailServer(server, graph, links, clock, logs, directory);
+        return new MailServer(await bootAsync(), bootAsync, graph, links, clock, logs, directory);
+    }
+
+    // Ended and begun again, on the index it had.
+    public async Task RestartAsync()
+    {
+        await _server.DisposeAsync();
+        _server = await _boot();
     }
 
     public string Endpoint => _server.Endpoint;
@@ -165,6 +174,26 @@ public sealed class MailServer : IAsyncDisposable
             ["query"] = words, ["regex"] = regex, ["path"] = file, ["directoryPath"] = directory, ["filePattern"] = filePattern,
             ["maxResults"] = maxResults, ["contextLines"] = 0, ["outputMode"] = filesOnly ? "FilesOnly" : "Content"
         }, TurnOf(Ana));
+
+    // One action file run in a mailbox's directory.
+    public Task<JsonNode> ExecAsync(string command, string path = "/outlook", Account? person = null, int? timeout = null) =>
+        CallAsync("fs_exec", new() { ["path"] = path, ["command"] = command, ["timeoutSeconds"] = timeout }, TurnOf(person ?? Ana));
+
+    // What it answered, where it did as it was told.
+    public async Task<JsonNode> RunAsync(string command)
+    {
+        var ran = await ExecAsync(command);
+        return ran["exitCode"]?.GetValue<int>() == 0
+            ? JsonNode.Parse(ran["stdout"]!.GetValue<string>())!
+            : throw new InvalidOperationException(ran.ToJsonString());
+    }
+
+    public Task<JsonNode> MoveAsync(string from, string to) => CallAsync("fs_move", new()
+    {
+        ["sourcePath"] = from, ["destinationPath"] = to, ["overwrite"] = false, ["createDirectories"] = true
+    }, TurnOf(Ana));
+
+    public Task<JsonNode> RemoveAsync(string path) => CallAsync("fs_delete", new() { ["path"] = path }, TurnOf(Ana));
 
     // The directory of the one message whose subject has these words.
     public async Task<string> DirectoryAsync(string subject)
@@ -270,7 +299,7 @@ public sealed class StandInLinks(FakeGraph graph) : ILinkedMailboxes
     public MailboxAccessQuery? LastQuery { get; private set; }
 
     // No mailbox is lent a way into any more.
-    public void Refuse(MailboxRefusal reason) => _refusing = reason;
+    public void Refuse(MailboxRefusal? reason) => _refusing = reason;
 
     public (LinkedMailbox Link, GraphMailbox Mailbox) Link(
         Account person, string address = "ana@outlook.example", GraphMailbox? mailbox = null)

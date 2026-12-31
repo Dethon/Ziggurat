@@ -27,6 +27,7 @@ public class BareActionTests
     [InlineData("./x 'a*b' \"?\" '~' '#'", "x", "a*b", "?", "~", "#")]
     [InlineData("./x a#b c=d,e:f@g%h+i-j.k/l", "x", "a#b", "c=d,e:f@g%h+i-j.k/l")]
     [InlineData("./x señal", "x", "señal")]
+    [InlineData("./mark --read ~k3f9 ~kz1x2y", "mark", "--read", "~k3f9", "~kz1x2y")]
     public void ASimpleActionLine_ParsesToTheWordsBashWouldPass(string command, string name, params string[] args)
     {
         var action = BareAction.Parse(command).ShouldNotBeNull();
@@ -67,6 +68,8 @@ public class BareActionTests
     [InlineData("./x {a,b}")]
     [InlineData("./x ~")]
     [InlineData("./x ~/notes")]
+    [InlineData("./x ~root")]
+    [InlineData("./x ~k3f9/notes")]
     [InlineData("./x #comment")]
     [InlineData("./x a !b")]
     [InlineData("./x (a)")]
@@ -183,7 +186,7 @@ public class BareActionTests
     [
         "a", "b", "ab", "x-y", "--flag", "k=v", "1,2", "a.b", "a/b", "@", "%", "+", ":", "ñ",
         " ", "  ", "\t", "\u00a0", "\u2003",
-        "*", "?", "[", "]", "[ab]", "{", "}", "{a,b}", ",", "~", "#", "!", "^",
+        "*", "?", "[", "]", "[ab]", "{", "}", "{a,b}", ",", "~", "~k3f9", "#", "!", "^",
         "$", "$HOME", "`", "(", ")", ";", "|", "&", "<", ">",
         "'", "\"", "\\", "\\\\", "\\'", "\\\"", "\\*", "\\ ", "\\$", "\\~"
     ];

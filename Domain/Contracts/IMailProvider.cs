@@ -27,6 +27,10 @@ public interface IMailProvider
     // The messages that hold every one of these words, in what they say of themselves, their text or what came attached;
     // in these folders alone, each for itself, or in the whole mailbox where none is named.
     Task<MailFound> SearchAsync(IReadOnlyList<string> words, IReadOnlyList<string> folders, CancellationToken ct);
+
+    // Makes these changes, and says of each what came of it, in the order they are asked in. Where it throws, any of them
+    // may have been made.
+    Task<IReadOnlyList<MailChanged>> ChangeAsync(IReadOnlyList<MailChange> changes, CancellationToken ct);
 }
 
 public interface IMailProviders

@@ -27,15 +27,22 @@ public static class ConfigModule
             .AddSingleton(settings.Outlook)
             .AddSingleton<IMailProviders, OpenMailboxes>()
             .AddSingleton(settings.Upkeep)
+            .AddSingleton<MailOperations>()
             .AddSingleton<MailUpkeep>()
             .AddSingleton<IMailUpkeep>(sp => sp.GetRequiredService<MailUpkeep>())
+            .AddSingleton(settings.Filing)
+            .AddSingleton<MailFiling>()
+            .AddSingleton<IMailFiling>(sp => sp.GetRequiredService<MailFiling>())
+            // Before the loop: what an ended server left going on is ended first.
+            .AddHostedService(sp => sp.GetRequiredService<MailFiling>())
             .AddHostedService<MailUpkeepLoop>()
             .AddSingleton<ITableEngine, DuckDbTableEngine>()
             .AddSingleton<IReadSnapshots>(sp => new ReadSnapshots(sp.GetRequiredService<TimeProvider>()))
             .AddSingleton<IMailHtml, MailHtml>()
             .AddSingleton<MailReader>()
             .AddSingleton(sp => new MailFileSystem(
-                sp.GetRequiredService<IMailIndex>(), sp.GetRequiredService<IMailUpkeep>(), sp.GetRequiredService<MailReader>(), TimeZoneInfo.Local,
+                sp.GetRequiredService<IMailIndex>(), sp.GetRequiredService<IMailUpkeep>(), sp.GetRequiredService<MailReader>(),
+                sp.GetRequiredService<IMailFiling>(), TimeZoneInfo.Local,
                 sp.GetRequiredService<ITableEngine>(), sp.GetRequiredService<IReadSnapshots>()))
             // The calling household's zone, which its people's dates are read in.
             .AddHouseholdConfiguration(settings.Accounts, settings.Mcp.SharedSecret);

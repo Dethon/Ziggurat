@@ -16,8 +16,8 @@ namespace McpServerMail.Sync;
 //
 // A log line here names a mailbox by its link and counts, and nothing a person or a sender wrote.
 public sealed class MailUpkeep(
-    ILinkedMailboxes accounts, IMailProviders providers, MailIndexWriter index, UpkeepSettings settings, TimeProvider clock,
-    ILogger<MailUpkeep> logger) : IMailUpkeep, IDisposable
+    ILinkedMailboxes accounts, IMailProviders providers, MailIndexWriter index, MailOperations operations, UpkeepSettings settings,
+    FilingSettings filing, TimeProvider clock, ILogger<MailUpkeep> logger) : IMailUpkeep, IDisposable
 {
     private readonly SemaphoreSlim _listing = new(1, 1);
     private readonly SemaphoreSlim _passing = new(settings.MailboxesAtOnce, settings.MailboxesAtOnce);
@@ -58,13 +58,41 @@ public sealed class MailUpkeep(
             .ToDictionary(at => at.LinkId, at => at.Trouble!.Value);
     }
 
+    // The mailbox as it is from now on, however lately it was read, waited for to its end. False where it could not be read.
+    public async Task<bool> ReadAnewAsync(Account owner, string mailboxId, CancellationToken ct)
+    {
+        if (await TheirsAsync(owner, mailboxId, ct) is not { } known || !MayBeAsked(known))
+        {
+            return false;
+        }
+
+        var course = CourseOf(known);
+        // One on its way may have passed over what changed since it began.
+        await course.UnderWay.WaitAsync(ct);
+        if (await TheirsAsync(owner, mailboxId, ct) is not { } mailbox)
+        {
+            return false;
+        }
+
+        await RefreshAsync(mailbox, course).WaitAsync(ct);
+        return course.Trouble is null;
+    }
+
     // Everything linked anywhere gone over: the list, then every first copy to its end, but one already on its way, and
     // every mailbox nobody asked about for a while.
     public async Task PassAsync(CancellationToken ct)
     {
         await ListAsync(TimeSpan.Zero, ct);
         await index.ForgetLeftAsync(clock.GetUtcNow() - settings.LeftKept, ct);
+        await operations.ForgetAsync(clock.GetUtcNow() - filing.Kept, ct);
         await Task.WhenAll((await index.MailboxesAsync(ct)).Where(MayBeAsked).Select(mailbox => GoOverAsync(mailbox, ct)));
+    }
+
+    // A change made here: nothing its provider says of the mailbox is read or written meanwhile. False where this person has
+    // no such mailbox.
+    public async Task<bool> InTurnAsync(Account owner, string mailboxId, Func<Mailbox, IMailProvider, Task> work, CancellationToken ct)
+    {
+        return await TheirsAsync(owner, mailboxId, ct) is { } known && await InTurnAsync(known, CourseOf(known), work, ct);
     }
 
     // Until somebody asked about a mailbox nothing was known of, or the time is up.
@@ -86,6 +114,10 @@ public sealed class MailUpkeep(
         _listing.Dispose();
         _passing.Dispose();
     }
+
+    private async Task<Mailbox?> TheirsAsync(Account owner, string mailboxId, CancellationToken ct) =>
+        (await index.MailboxesAsync(ct))
+        .FirstOrDefault(mailbox => mailbox.LinkId == mailboxId && mailbox.TenantId == owner.TenantId && mailbox.UserId == owner.UserId);
 
     private async Task ListAsync(TimeSpan age, CancellationToken ct)
     {
@@ -210,7 +242,11 @@ public sealed class MailUpkeep(
 
         if (isCopied)
         {
-            await index.RefreshedAsync(known, began, ct);
+            await InTurnAsync(known, course, async (mailbox, _) =>
+            {
+                await index.RefreshedAsync(mailbox, began, ct);
+                await operations.SettleAsync(mailbox, began, ct);
+            }, ct);
         }
     }
 
@@ -263,8 +299,9 @@ public sealed class MailUpkeep(
         }
     }
 
-    // The mailbox as it is kept now, written by nobody else meanwhile. Unlinked since, there is nothing to keep an answer in.
-    private async Task InTurnAsync(Mailbox known, Course course, Func<Mailbox, IMailProvider, Task> work, CancellationToken ct)
+    // The mailbox as it is kept now, written by nobody else meanwhile. Unlinked since (false), there is nothing to keep an
+    // answer in.
+    private async Task<bool> InTurnAsync(Mailbox known, Course course, Func<Mailbox, IMailProvider, Task> work, CancellationToken ct)
     {
         await course.Turn.WaitAsync(ct);
         try
@@ -272,7 +309,10 @@ public sealed class MailUpkeep(
             if ((await index.MailboxesAsync(ct)).FirstOrDefault(mailbox => mailbox.Id == known.Id) is { } mailbox)
             {
                 await work(mailbox, providers.Open(LinkOf(mailbox)));
+                return true;
             }
+
+            return false;
         }
         finally
         {

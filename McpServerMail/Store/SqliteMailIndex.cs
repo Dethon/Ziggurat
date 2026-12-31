@@ -44,6 +44,13 @@ public sealed class SqliteMailIndex(MailStore store) : IMailIndex
         return await Indexed(db.Messages.Where(m => m.Mailbox.LinkId == mailboxId && m.Number == number)).SingleOrDefaultAsync(ct);
     }
 
+    public async Task<IReadOnlyList<IndexedMessage>> NumberedAsync(
+        Account owner, string mailboxId, IReadOnlyCollection<int> numbers, CancellationToken ct)
+    {
+        await using var db = store.For(owner);
+        return await Indexed(db.Messages.Where(m => m.Mailbox.LinkId == mailboxId && numbers.Contains(m.Number))).ToListAsync(ct);
+    }
+
     public async Task<IReadOnlyList<IndexedMessage>> FindAsync(
         Account owner, string mailboxId, IReadOnlyCollection<string> providerIds, CancellationToken ct)
     {

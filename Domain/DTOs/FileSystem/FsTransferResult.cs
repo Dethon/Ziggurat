@@ -24,7 +24,7 @@ public sealed record FsTransferResult
 
     public IReadOnlyList<FsTransferEntry>? Entries { get; init; }
 
-    // Why a move left its source where it was.
+    // Why a move left its source where it was, or what the mount that made it says of it.
     public string? Note { get; init; }
 
     public const string Ok = "ok";

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Nodes;
 using Domain.Contracts;
 using Domain.DTOs.Mail;
 using McpServerMail.Settings;
@@ -10,6 +11,8 @@ public sealed class OutlookMailbox(GraphCalls graph, OutlookSettings settings) :
 {
     // The most messages a page holds where several folders are asked in one batch, which answers once all of them have.
     private const int PageInABatch = 100;
+
+    private const string ToFolderNotFound = "ErrorToFolderNotFound";
 
     // A search of a personal mailbox answers this many, the newest, and says nothing of there being more (2026-12-31: of
     // 4,000 that held the word, in one folder and in all of them).
@@ -101,6 +104,37 @@ public sealed class OutlookMailbox(GraphCalls graph, OutlookSettings settings) :
         return new MailFound(
             [.. found.SelectMany(page => page.Select(message => message.Id)).Distinct()], IsCut: found.Any(page => page.Count >= MostFound));
     }
+
+    public async Task<IReadOnlyList<MailChanged>> ChangeAsync(IReadOnlyList<MailChange> changes, CancellationToken ct) =>
+        [.. (await graph.AskAsync([.. changes.Select(AsCall)], ct)).Select(WhatCameOf)];
+
+    private static GraphCall AsCall(MailChange change) => change switch
+    {
+        MailChange.Move move => new GraphCall($"{MessageAt(move.Id)}/move")
+        {
+            Method = HttpMethod.Post, Body = new JsonObject { ["destinationId"] = move.FolderId }
+        },
+        MailChange.Mark mark => new GraphCall(MessageAt(mark.Id))
+        {
+            Method = HttpMethod.Patch,
+            Body = new JsonObject(new KeyValuePair<string, JsonNode?>?[]
+            {
+                mark.IsRead is { } read ? new("isRead", read) : null,
+                mark.IsFlagged is { } flagged ? new("flag", new JsonObject { ["flagStatus"] = flagged ? "flagged" : "notFlagged" }) : null
+            }.OfType<KeyValuePair<string, JsonNode?>>())
+        },
+        _ => throw new ArgumentOutOfRangeException(nameof(change), change.GetType().Name, "Unknown change")
+    };
+
+    private static MailChanged WhatCameOf(GraphAnswer answer) => answer switch
+    {
+        { IsSuccess: true } => MailChanged.Done,
+        { IsPutOff: true } or { WasNotRun: true } => MailChanged.NotYet,
+        { Status: (int)HttpStatusCode.NotFound, Code: ToFolderNotFound } => MailChanged.FolderGone,
+        { Status: (int)HttpStatusCode.NotFound } => MailChanged.MessageGone,
+        { Status: >= 500 } => MailChanged.Unsure,
+        _ => MailChanged.Refused
+    };
 
     // A word finds the ones it begins, and is only that: quoted, or in small letters, nothing in it is an operator or names
     // a property.

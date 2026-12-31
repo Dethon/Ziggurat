@@ -22,6 +22,7 @@ using Mcp.Tables;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using Moq;
 using Shouldly;
 using Tests.E2E.Fixtures;
 using Tests.Integration.Fixtures;
@@ -170,7 +171,8 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
         var newest = DateTimeOffset.Parse("2026-12-31T12:00:00Z");
         var index = new InMemoryMailIndex(messages, newest);
         var mail = new MailFileSystem(
-                index, new NoMailUpkeep(), new MailReader(index, new InMemoryMailbox(), new MailHtml(), TimeProvider.System), TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid"),
+                index, new NoMailUpkeep(), new MailReader(index, new InMemoryMailbox(), new MailHtml(), TimeProvider.System), Mock.Of<IMailFiling>(),
+                TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid"),
                 new DuckDbTableEngine(), new ReadSnapshots(TimeProvider.System))
             .For(new FileSystemCaller(MailServer.TurnOf(MailServer.Ana), Bridge: null));
         var call = Mint((mail, "/mail", null));
@@ -183,7 +185,7 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
             call, cts.Token);
 
         Stdout(result).ShouldBe(
-            "/mail:\nREADME.md\noutlook\n\n/mail/outlook:\nfolders\nmessages.parquet\n200\n50000\ndirectory\n"
+            "/mail:\nREADME.md\noutlook\n\n/mail/outlook:\nfolders\nmark\nmessages.parquet\nmove\noperations\nundo\n200\n50000\ndirectory\n"
             + "links.md\nmessage.md\nthread.md\n1\n", result.ToString());
     }
 
@@ -204,7 +206,7 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
             _ => null
         });
         var mail = new MailFileSystem(
-                index, new NoMailUpkeep(), new MailReader(index, mailbox, new MailHtml(), TimeProvider.System), TimeZoneInfo.Utc,
+                index, new NoMailUpkeep(), new MailReader(index, mailbox, new MailHtml(), TimeProvider.System), Mock.Of<IMailFiling>(), TimeZoneInfo.Utc,
                 new DuckDbTableEngine(), new ReadSnapshots(TimeProvider.System))
             .For(new FileSystemCaller(MailServer.TurnOf(MailServer.Ana), Bridge: null));
 
@@ -221,6 +223,49 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
             """, Mint((mail, "/mail", null)), cts.Token);
 
         Stdout(result).ShouldBe($"{invoices * (invoices + 1) / 2}\n3000\n", result.ToString());
+    }
+
+    // Filed from a script as by the file tools, and each change it made undone by what the result says of it.
+    [SkippableFact]
+    public async Task MailFiledByACommand_IsInItsRecord_AndPutBack()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+        await using var server = await MailServer.StartAsync();
+        var mailbox = server.Links.Link(MailServer.Ana).Mailbox;
+        var noon = DateTimeOffset.Parse("2026-12-31T12:00:00Z");
+        var (moved, removed, kept) = (mailbox.Receive("una factura", noon), mailbox.Receive("una oferta", noon.AddHours(-1), files: [new GraphFile("a.pdf", [1])]),
+            mailbox.Receive("un saludo", noon.AddHours(-2)));
+        var many = Enumerable.Range(3, 5).Select(i => mailbox.Receive($"recibo {i}", noon.AddHours(-i))).ToList();
+        await server.CopyAsync();
+        var mail = server.Service<MailFileSystem>().For(new FileSystemCaller(MailServer.TurnOf(MailServer.Ana), Bridge: null));
+        var call = Mint((mail, "/mail", null));
+
+        var result = await ExecAsync(client,
+            """
+            cd "/mail/outlook/folders/Bandeja de entrada"
+            mv *factura* ../Archivo/ && ls ../Archivo | grep -c factura
+            rm -r *oferta*
+            cd /mail/outlook
+            ./move --to Archivo --where "subject like 'recibo%'" | jq .done
+            rm "$(ls -d folders/*/*saludo*)/message.md" 2>/dev/null
+            true
+            """, call, cts.Token);
+
+        Stdout(result).ShouldBe("1\n5\n", result.ToString());
+        (mailbox.FolderOf(moved), mailbox.FolderOf(removed), mailbox.FolderOf(kept)).ShouldBe(("f-archive", "f-deleted", "f-inbox"));
+        many.ShouldAllBe(id => mailbox.FolderOf(id) == "f-archive");
+        var changes = call.Changes;
+        changes.Select(change => (change.Operation, change.Status)).ShouldBe(
+            [("move", "applied"), ("delete", "applied"), ("action", "applied"), ("delete", "refused")], ignoreOrder: true, result.ToString());
+        var undo = changes.Select(change => change.Note).OfType<string>()
+            .Select(note => note[(note.IndexOf("./undo ", StringComparison.Ordinal) + 7)..].Split(' ')[0]).ToList();
+        undo.Count.ShouldBe(2);
+
+        await ExecAsync(client, $"cd /mail/outlook; ./undo $(ls operations | tail -1); ./undo {string.Join(' ', undo)}", Mint((mail, "/mail", null)), cts.Token);
+
+        many.Append(moved).Append(removed).ShouldAllBe(id => mailbox.FolderOf(id) == "f-inbox");
     }
 
     private static byte[] Invoice(int total)

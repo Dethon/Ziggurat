@@ -17,7 +17,7 @@ namespace Tests.Integration.Fixtures;
 
 // Microsoft Graph's mail answered in process, as a personal account was seen to answer on 2026-12-31: changes newest first,
 // 512 to a page at most, a changed message as what changed alone, one that left as @removed, and an id that survives a move
-// only when the immutable one is asked for. A search answers the newest 275 and says nothing of there being more, and the size
+// only when the immutable one is asked for. A change asked for nothing back is answered with nothing (204). A search answers the newest 275 and says nothing of there being more, and the size
 // of an attachment counts more than its bytes. Each mailbox is opened by the tokens it was given (Admit).
 public sealed class FakeGraph : IAsyncDisposable
 {
@@ -49,7 +49,16 @@ public sealed class FakeGraph : IAsyncDisposable
     // The next batches are put off whole, none of their calls run.
     public (int Times, int RetryAfter) RefusingBatches { get; set; }
 
-    // Answers wait for this.
+    // Whatever is asked to be changed is not, and answered so.
+    public HttpStatusCode? FailingChanges { get; set; }
+
+    // The next requests that change something do change it, and their answers are lost on the way.
+    public int LosingAnswers { get; set; }
+
+    // What was asked is done and its answer waits for this.
+    public Task HoldingAnswers { get; set; } = Task.CompletedTask;
+
+    // Requests wait for this before anything is done.
     public Task Holding { get; set; } = Task.CompletedTask;
 
     public static async Task<FakeGraph> StartAsync()
@@ -73,7 +82,8 @@ public sealed class FakeGraph : IAsyncDisposable
                     Interlocked.Decrement(ref fake._under);
                 }
             });
-            app.MapGet("/v1.0/{**rest}", (HttpContext http, CancellationToken ct) => fake.AnswerAsync(http, ct));
+            app.MapMethods("/v1.0/{**rest}", ["GET", "POST", "PATCH"],
+                (HttpContext http, CancellationToken ct) => fake.AnswerAsync(http, ct));
             app.MapPost("/v1.0/$batch", (HttpContext http, CancellationToken ct) => fake.AnswerBatchAsync(http, ct));
             return app;
         });
@@ -93,8 +103,12 @@ public sealed class FakeGraph : IAsyncDisposable
     private async Task<IResult> AnswerAsync(HttpContext http, CancellationToken ct)
     {
         await Holding.WaitAsync(ct);
-        var answer = Serve(MailboxOf(http), http.Request.Path + http.Request.QueryString, http.Request.Headers["Prefer"].ToString());
-        return Written(http, answer);
+        var method = http.Request.Method;
+        var asked = method == "GET" ? null : await http.Request.ReadFromJsonAsync<JsonObject>(ct);
+        var answer = Serve(
+            MailboxOf(http), method, http.Request.Path + http.Request.QueryString, http.Request.Headers["Prefer"].ToString(), asked);
+        await HoldingAnswers.WaitAsync(ct);
+        return Written(http, answer, isChange: method != "GET");
     }
 
     // Its calls in turn where each waits for the one before, one that failed leaving the next not run. Those that wait for
@@ -129,7 +143,10 @@ public sealed class FakeGraph : IAsyncDisposable
             var waitsFor = call["dependsOn"]?.AsArray().Select(one => one!.GetValue<string>()).ToList() ?? [];
             var answer = waitsFor.Any(one => statuses[one] >= 400) ? Error(StatusCodes.Status424FailedDependency, "FailedDependency")
                 : waitsFor.Count == 0 && ++sideBySide > 4 ? Error(StatusCodes.Status429TooManyRequests, "ApplicationThrottled", 5)
-                : Serve(mailbox, "/v1.0" + call["url"]!.GetValue<string>(), call["headers"]?["Prefer"]?.GetValue<string>() ?? "");
+                : Serve(mailbox, call["method"]!.GetValue<string>(), "/v1.0" + call["url"]!.GetValue<string>(),
+                    call["headers"]?["Prefer"]?.GetValue<string>() ?? "",
+                    // Outlook reads a body only where it is told what it is.
+                    call["headers"]?["Content-Type"]?.GetValue<string>() == "application/json" ? call["body"]?.AsObject() : null);
             statuses[id] = answer.Status;
             answers.Add(new
             {
@@ -143,11 +160,13 @@ public sealed class FakeGraph : IAsyncDisposable
             });
         }
 
+        await HoldingAnswers.WaitAsync(ct);
         answers.Reverse();
-        return Results.Json(new { responses = answers });
+        return Written(http, new Answer(StatusCodes.Status200OK, new { responses = answers }),
+            isChange: calls.Any(call => call["method"]!.GetValue<string>() != "GET"));
     }
 
-    private Answer Serve(GraphMailbox? mailbox, string address, string prefer)
+    private Answer Serve(GraphMailbox? mailbox, string method, string address, string prefer, JsonObject? body)
     {
         _asked.Enqueue(address);
         if (Failing is { Times: > 0 } failing)
@@ -168,6 +187,9 @@ public sealed class FakeGraph : IAsyncDisposable
         {
             null => Error(StatusCodes.Status401Unauthorized, "InvalidAuthenticationToken"),
             { HasNoMailbox: true } => Error(StatusCodes.Status404NotFound, "MailboxNotEnabledForRESTAPI"),
+            _ when method != "GET" && FailingChanges is { } failure => Error((int)failure, "Failing"),
+            _ when method != "GET" => Change(
+                mailbox, method, [.. path.Split('/', StringSplitOptions.RemoveEmptyEntries)[1..].Select(Uri.UnescapeDataString)], prefer, body),
             _ => path.Split('/', StringSplitOptions.RemoveEmptyEntries)[1..] switch
             {
                 ["me", "mailFolders", "delta"] => Folders(mailbox),
@@ -183,6 +205,42 @@ public sealed class FakeGraph : IAsyncDisposable
                 _ => Error(StatusCodes.Status400BadRequest, "BadRequest")
             }
         };
+    }
+
+    private static Answer Change(GraphMailbox mailbox, string method, string[] path, string prefer, JsonObject? body)
+    {
+        if (path is not ["me", "messages", var id, ..] || body is null)
+        {
+            return Error(StatusCodes.Status400BadRequest, "BadRequest");
+        }
+
+        var refused = (method, path[3..]) switch
+        {
+            _ when mailbox.TextOf(id) is null => "ErrorItemNotFound",
+            ("POST", ["move"]) when mailbox.Folders.All(folder => folder.Id != body["destinationId"]?.GetValue<string>()) =>
+                "ErrorToFolderNotFound",
+            ("POST", ["move"]) or ("PATCH", []) => null,
+            _ => "BadRequest"
+        };
+        if (refused is not null)
+        {
+            return Error(refused == "BadRequest" ? StatusCodes.Status400BadRequest : StatusCodes.Status404NotFound, refused);
+        }
+
+        if (method == "POST")
+        {
+            mailbox.Move(id, body["destinationId"]!.GetValue<string>());
+            mailbox.Moved++;
+            mailbox.OnMoved?.Invoke(mailbox.Moved);
+        }
+        else
+        {
+            mailbox.Mark(id, body["isRead"]?.GetValue<bool>(), body["flag"]?["flagStatus"]?.GetValue<string>());
+        }
+
+        return prefer.Contains("return=minimal", StringComparison.Ordinal)
+            ? new Answer(StatusCodes.Status204NoContent, null)
+            : new Answer(StatusCodes.Status200OK, new { id });
     }
 
     private GraphMailbox? MailboxOf(HttpContext http) =>
@@ -311,22 +369,31 @@ public sealed class FakeGraph : IAsyncDisposable
             });
     }
 
-    private static IResult Written(HttpContext http, Answer answer)
+    private IResult Written(HttpContext http, Answer answer, bool isChange = false)
     {
+        if (isChange && LosingAnswers > 0)
+        {
+            LosingAnswers--;
+            http.Abort();
+        }
+
         if (answer.RetryAfter is { } wait)
         {
             http.Response.Headers.RetryAfter = wait.ToString(CultureInfo.InvariantCulture);
         }
 
-        return answer.Body is byte[] bytes
-            ? Results.Bytes(bytes, "application/octet-stream")
-            : Results.Json(answer.Body, statusCode: answer.Status);
+        return answer.Body switch
+        {
+            null => Results.StatusCode(answer.Status),
+            byte[] bytes => Results.Bytes(bytes, "application/octet-stream"),
+            _ => Results.Json(answer.Body, statusCode: answer.Status)
+        };
     }
 
     private static Answer Error(int status, string code, int? retryAfter = null) =>
         new(status, new { error = new { code, message = "" } }, retryAfter);
 
-    private sealed record Answer(int Status, object Body, int? RetryAfter = null);
+    private sealed record Answer(int Status, object? Body, int? RetryAfter = null);
 }
 
 public sealed record GraphFolder(string Id, string Name, string? ParentId, string? WellKnownName);
@@ -371,6 +438,11 @@ public sealed partial class GraphMailbox
             return folder.Id;
         }
     }
+
+    // How many moves were asked of Outlook, and what a test does at one of them.
+    public int Moved { get; internal set; }
+
+    public Action<int>? OnMoved { get; set; }
 
     // The account has no mailbox, as one made with another provider's address has none.
     public bool HasNoMailbox { get; init; }
@@ -500,12 +572,35 @@ public sealed partial class GraphMailbox
         }
     }
 
-    public void Mark(string id, bool read)
+    public bool IsFlagged(string id)
     {
         lock (_gate)
         {
-            _messages[id].Fields["isRead"] = read;
-            _log.Add((_messages[id].Folder, id, "isRead"));
+            return _messages[id].Fields["flag"] is { } flag && flag.Equals(new { flagStatus = "flagged" });
+        }
+    }
+
+    // The folder it is in, by its id.
+    public string FolderOf(string id)
+    {
+        lock (_gate)
+        {
+            return _messages[id].Folder;
+        }
+    }
+
+    public void Mark(string id, bool read) => Mark(id, read, flag: null);
+
+    internal void Mark(string id, bool? read, string? flag)
+    {
+        lock (_gate)
+        {
+            foreach (var (field, value) in new (string, object?)[] { ("isRead", read), ("flag", flag is null ? null : new { flagStatus = flag }) }
+                         .Where(change => change.Item2 is not null))
+            {
+                _messages[id].Fields[field] = value;
+                _log.Add((_messages[id].Folder, id, field));
+            }
         }
     }
 
