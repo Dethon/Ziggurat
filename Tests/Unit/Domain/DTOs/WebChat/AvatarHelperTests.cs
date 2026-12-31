@@ -1,7 +1,7 @@
 using Shouldly;
-using WebChat.Client.Helpers;
+using Domain.DTOs.WebChat;
 
-namespace Tests.Unit.WebChat.Client.Helpers;
+namespace Tests.Unit.Domain.DTOs.WebChat;
 
 public sealed class AvatarHelperTests
 {

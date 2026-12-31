@@ -237,6 +237,22 @@ public partial class TelegramLinkingTests
             .StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
+    // The page used to offer a code in the same words to somebody linked already, who could not tell.
+    [Fact]
+    public async Task TheAccountPage_SaysWhetherThePersonsTelegramIsLinked()
+    {
+        await using var server = await StartAsync();
+        var laura = await server.SeedMemberAsync("Laura");
+        var marta = await server.SeedMemberAsync("Marta");
+        await StartWithAsync(server, LauraTelegram, await TelegramCodeAsync(server, laura));
+
+        var lauras = await server.SignedIn(await server.MintSessionAsync(laura)).PageAsync(Account);
+        var martas = await server.SignedIn(await server.MintSessionAsync(marta)).PageAsync(Account);
+
+        lauras.ShouldContain(">Linked</span>");
+        martas.ShouldContain(">Not linked</span>");
+    }
+
     // Telegram is a chat, so it closes with WebChat (user's decision, 2026-12-04): a member whose WebChat
     // is off links their Telegram, and asks it for a passkey link into the web apps (Sugary), but is no
     // person the bot may start a turn for, nor offer a question to.

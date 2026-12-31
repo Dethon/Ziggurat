@@ -1,7 +1,7 @@
 @inject TimeProvider Time
 
 @* When something happened, as a row says it: how long ago, with the moment itself for whoever holds the pointer there. *@
-<time datetime="@At.ToString("O")" title="@AdminTime.Of(At)">@AdminTime.Ago(At, Time.GetUtcNow(), TimeZoneInfo.Local)</time>
+<time datetime="@At.ToString("O")" title="@AdminTime.Of(At)">@AdminTime.Ago(At, Time.GetUtcNow())</time>
 
 @code {
     [Parameter, EditorRequired] public DateTimeOffset At { get; set; }

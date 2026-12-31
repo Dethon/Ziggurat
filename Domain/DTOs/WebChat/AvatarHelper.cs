@@ -1,5 +1,7 @@
-namespace WebChat.Client.Helpers;
+namespace Domain.DTOs.WebChat;
 
+// What stands for a person or an agent with no picture: their initials on a colour of their own. The chat and the
+// accounts service's account page draw it alike, so whoever presses their face in the chat finds the same one there.
 public static class AvatarHelper
 {
     private static readonly string[] _colors =

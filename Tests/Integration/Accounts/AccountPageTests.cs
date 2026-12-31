@@ -4,6 +4,7 @@ using Accounts.Sessions;
 using Accounts.Store;
 using Domain.DTOs.Admin;
 using Domain.DTOs.Household;
+using Domain.DTOs.WebChat;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using Tests.Integration.Fixtures;
@@ -60,10 +61,88 @@ public class AccountPageTests
 
         var page = await server.SignedIn(session).PageAsync(Account);
 
-        page.ShouldContain("Signed in 02/11/2026 19:08");
-        // The device's own line, not the whole page: the page carries a random antiforgery token, and
-        // "utc" read case-insensitively turns up in one now and then.
-        System.Text.RegularExpressions.Regex.Match(page, "Signed in [^<]*").Value.ShouldNotContain("UTC");
+        page.ShouldContain(">Signed in <time title=\"02/11/2026 19:08\">just now</time>");
+    }
+
+    // The device in the person's hand is the one they look for, whichever was seen last.
+    [Fact]
+    public async Task ThePage_ListsThisDeviceFirst_AndTheOthersByWhenTheyWereSeen()
+    {
+        await using var server = await AccountsServer.StartAsync();
+        var fran = await server.MintOperatorAsync("Fran");
+        var sessions = server.Service<SessionStore>();
+        var phone = (await sessions.IssueAsync(fran.UserId, null, "phone", CancellationToken.None))!;
+        server.Clock.Advance(TimeSpan.FromHours(1));
+        await sessions.IssueAsync(fran.UserId, null, "laptop", CancellationToken.None);
+        server.Clock.Advance(TimeSpan.FromSeconds(1));
+        await sessions.IssueAsync(fran.UserId, null, "tablet", CancellationToken.None);
+        await server.ChangeAsync(db => db.Sessions.Where(s => s.Id == phone.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastSeenAt, server.Clock.GetUtcNow())));
+        server.Clock.Advance(TimeSpan.FromSeconds(1));
+        await server.ChangeAsync(db => db.Sessions.Where(s => s.Device == "tablet")
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastSeenAt, server.Clock.GetUtcNow())));
+
+        var page = await server.SignedIn(phone.Token).PageAsync(Account);
+
+        System.Text.RegularExpressions.Regex.Matches(page, """class="row-name" title="(\w+)">""").Select(m => m.Groups[1].Value)
+            .ShouldBe(["phone", "tablet", "laptop"]);
+    }
+
+    // Passkeys told apart by their dates alone were revoked blind: each names the devices it signed in,
+    // which are what goes with it.
+    [Fact]
+    public async Task ThePage_SaysWhichDevicesEachPasskeySignedIn()
+    {
+        await using var server = await AccountsServer.StartAsync();
+        var fran = await server.MintOperatorAsync("Fran");
+        await SeedPasskeyAsync(server, fran.UserId, "old");
+        await SeedPasskeyAsync(server, fran.UserId, "new");
+        var sessions = server.Service<SessionStore>();
+        await sessions.IssueAsync(fran.UserId, "old", "Kitchen tablet", CancellationToken.None);
+        var laptop = (await sessions.IssueAsync(fran.UserId, "new", "Laptop", CancellationToken.None))!;
+
+        var page = await server.SignedIn(laptop.Token).PageAsync(Account);
+
+        Passkey(page, "old").ShouldContain("Kitchen tablet");
+        Passkey(page, "old").ShouldNotContain("Laptop");
+        Passkey(page, "new").ShouldContain("Laptop");
+        Passkey(page, "new").ShouldContain("this device");
+    }
+
+    private static string Passkey(string page, string id)
+    {
+        var start = page.IndexOf($"<li data-passkey-id=\"{id}\"", StringComparison.Ordinal);
+        start.ShouldBeGreaterThan(0);
+        return page[start..page.IndexOf("</li>", start, StringComparison.Ordinal)];
+    }
+
+    private static Task SeedPasskeyAsync(AccountsServer server, string userId, string id) =>
+        server.ChangeAsync(async db =>
+        {
+            var user = await db.Users.SingleAsync(u => u.Id == userId);
+            db.Credentials.Add(new Credential
+            {
+                Id = id, TenantId = user.TenantId, UserId = userId, CredentialId = id, PublicKey = [1],
+                CreatedAt = server.Clock.GetUtcNow()
+            });
+        });
+
+    // Whoever presses their face in the chat finds it on the page: their picture, over the initials that
+    // stand for them there when there is none or it will not load.
+    [Fact]
+    public async Task ThePage_ShowsThePersonsFace_AsTheChatDoes()
+    {
+        await using var server = await AccountsServer.StartAsync();
+        var laura = await server.SeedMemberAsync("Laura Gil");
+        var browser = server.SignedIn(await server.MintSessionAsync(laura));
+        var without = await browser.PageAsync(Account);
+        await browser.PostAsync(Account, $"{Account}/profile", ("displayName", "Laura Gil"), ("avatarUrl", "/avatars/l.png"));
+
+        var with = await browser.PageAsync(Account);
+
+        without.ShouldContain($"background:{AvatarHelper.GetColorForUser("Laura Gil")}\">LG</span>");
+        without.ShouldNotContain("<img");
+        with.ShouldContain("LG<img src=\"/avatars/l.png\"");
     }
 
     // An app opens this page by navigating away from itself, and an installed app has no Back button:
@@ -102,7 +181,9 @@ public class AccountPageTests
         var response = await browser.PostAsync(here, $"{Account}/profile?returnUrl=%2Fcocina", ("displayName", "Laura"), ("avatarUrl", ""));
 
         response.StatusCode.ShouldBe(HttpStatusCode.SeeOther);
-        response.Headers.Location!.ToString().ShouldBe(here);
+        // The part after "#" is the page's own "Saved", which shows while the address ends in it.
+        response.Headers.Location!.ToString().ShouldBe(here + "#saved");
+        page.ShouldContain("id=\"saved\"");
     }
 
     // Signing out is what a person comes to this page for most, so it is one plain button rather
@@ -521,6 +602,12 @@ public class AccountPageTests
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var me = await MeAsync(browser);
         (me["displayName"]!.GetValue<string>(), me["avatarUrl"]).ShouldBe(("Laura", null));
+        // Told on the page itself, with what was typed still there to correct.
+        var page = await response.Content.ReadAsStringAsync();
+        page.ShouldContain("role=\"alert\"");
+        page.ShouldContain($"value=\"{System.Net.WebUtility.HtmlEncode(displayName)}\"");
+        page.ShouldContain($"value=\"{System.Net.WebUtility.HtmlEncode(avatarUrl)}\"");
+        page.ShouldContain($"action=\"{Account}/profile\"");
     }
 
     private static async Task<System.Text.Json.Nodes.JsonObject> MeAsync(AccountsServer.PageClient browser)

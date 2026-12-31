@@ -50,7 +50,8 @@ internal static class E2EImages
     // app spaces collection opens.
     internal static E2EImageSpec McpApps { get; } = OnBaseSdk("mcp-apps", "McpServerApps");
 
-    internal static E2EImageSpec Accounts { get; } = OnBaseSdk("accounts", "Accounts");
+    // Its pages are set in the chat's own type (PageFonts).
+    internal static E2EImageSpec Accounts { get; } = OnBaseSdk("accounts", "Accounts", "WebChat.Client/wwwroot/fonts");
 
     // Built from its own directory alone, as compose builds it.
     internal static E2EImageSpec AppsRunner { get; } = new(

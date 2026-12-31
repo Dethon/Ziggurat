@@ -235,7 +235,7 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
         foreach (var left in new[] { 2, 1 })
         {
             await Assertions.Expect(otherDevices).ToHaveCountAsync(left, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
-            await otherDevices.First.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Sign out this device" }).ClickAsync();
+            await otherDevices.First.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Sign out" }).ClickAsync();
         }
 
         await Assertions.Expect(laptop.Locator("li[data-session-id]")).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });

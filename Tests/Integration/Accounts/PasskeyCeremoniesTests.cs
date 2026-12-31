@@ -284,10 +284,16 @@ public class PasskeyCeremoniesTests : IAsyncLifetime
         await SeedSecondPasskeyAsync(server, fran.UserId);
 
         await page.GotoAsync(new Uri(server.Address, "/accounts/account").ToString());
-        // The page asks before taking a passkey away.
-        page.Dialog += (_, dialog) => dialog.AcceptAsync();
-        await page.Locator("li[data-passkey-id]", new PageLocatorOptions { HasText = "this device" })
-            .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Revoke passkey" }).ClickAsync();
+        var passkey = page.Locator("li[data-passkey-id]", new PageLocatorOptions { HasText = "this device" });
+        var revoke = passkey.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Revoke passkey" });
+        await passkey.Locator("summary").ClickAsync();
+        // The page asks before taking a passkey away, and keeping it is an answer.
+        await revoke.ClickAsync();
+        await Assertions.Expect(passkey).ToContainTextAsync("signs you out here");
+        await passkey.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Keep it" }).ClickAsync();
+        (await server.VerifyAsync(signedIn)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await revoke.ClickAsync();
+        await revoke.ClickAsync();
         await Assertions.Expect(page).ToHaveURLAsync(new Regex("/accounts/sign-in"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
 
         (await server.VerifyAsync(enrolled, accept: "application/json")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
@@ -323,6 +329,25 @@ public class PasskeyCeremoniesTests : IAsyncLifetime
         refused.ShouldBe(409);
         (await server.Service<PasskeyStore>().ListAsync(fran.UserId, CancellationToken.None)).ShouldHaveSingleItem();
         (await server.VerifyAsync(enrolled)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    // A Telegram link is one long word, which on a phone pushed the page wider than its screen, and it came
+    // back at the top of a page the person had scrolled down.
+    [Fact]
+    public async Task ATelegramLinkOnAPhone_IsInViewAndWithinTheScreen()
+    {
+        await using var server = await AccountsServer.StartAsync(s => s with { Telegram = new() { BotUsername = "ziggurat_household_bot" } });
+        var laura = await server.SeedMemberAsync("Laura");
+        var (context, page) = await DeviceAsync();
+        await SignInWithoutPasskeyAsync(server, context, await server.MintSessionAsync(laura));
+        await page.SetViewportSizeAsync(360, 640);
+        await page.GotoAsync(new Uri(server.Address, "/accounts/account").ToString());
+
+        await page.Locator("#telegram summary").ClickAsync();
+        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Get a Telegram link" }).ClickAsync();
+
+        await Assertions.Expect(page.Locator("[data-telegram-link]")).ToBeInViewportAsync();
+        (await page.EvaluateAsync<int>("document.documentElement.scrollWidth")).ShouldBeLessThanOrEqualTo(360);
     }
 
     private static async Task SeedSecondPasskeyAsync(AccountsServer server, string userId)
