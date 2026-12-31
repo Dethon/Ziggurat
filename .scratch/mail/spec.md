@@ -29,7 +29,7 @@ fetches it.
     thread.md                                  the whole conversation it is in
     links.md                                   its long links, whole
     attachments/factura.pdf
-  drafts/<name>/draft.md                       and drafts/<name>/attachments/
+  drafts/<name>/draft.md                       and drafts/<name>/attachments/, and the action file send
   contacts/Ana García ~c41.json
   rules/facturas.json
   move  mark  new_folder  undo                 action files
@@ -96,10 +96,12 @@ fetches it.
 14. **A draft is a directory**, `draft.md` with `to`, `cc`, `bcc`, `subject` and `reply_to` above a Markdown body, and files
     copied into `attachments/`. It is a real Outlook draft, so the person can finish it there. Only drafts made here can be
     edited: rewriting one made in Outlook would lose its formatting.
-15. **`mail_send` is a tool, not an action file**, so no command reaches it. **The person is always asked**, whatever the
+15. **A draft is sent by its own action file, `./send`**, as a schedule is fired by `./run_now`. No sandbox command reaches it
+    (decision 5), and it adds no tool to every request. **The person is always asked**, whatever the
     whitelist, a remembered yes or a waiver says. The card shows the recipients, subject, text and attachments, which the
     agent reads from the draft itself and not from the model's arguments. The call carries a digest of what was shown, and
-    the server refuses a draft that has changed since.
+    the server refuses a draft that has changed since. It refuses a `./send` with no digest too, so a line the agent did not
+    recognise as one is never sent unasked.
 16. **A turn a schedule or a watch started may send too, and asks the same way** (user's decision, 2026-12-31), on the
     channel it delivers to. This is unlike `asMe`, whose question such a turn skips: here nothing skips it. Unanswered or
     refused, nothing is sent and the draft stays. Telegram waits two minutes for an answer, so a question asked at night
@@ -120,7 +122,8 @@ fetches it.
 ### Always asking
 
 20. Decisions 15 and 19 are one mechanism: a function says of a call's own arguments that the person is asked each time, as
-    `StartsLaterTurns` travels today. A mount publishes the paths whose writes are (`rules/**`), as an added extension field.
+    `StartsLaterTurns` travels today. A mount publishes the paths whose writes are (`rules/**`) and the action files whose runs are (`drafts/*/send`), as an
+    added extension field.
     `asMe` stays as it is, since its yes covers a site.
 
 ### The mailbox and who reads it
