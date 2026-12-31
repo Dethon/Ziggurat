@@ -665,6 +665,20 @@ public sealed partial class GraphMailbox
     private int _made;
     private int _attached;
 
+    // When a draft is begun.
+    public TimeProvider Clock { get; init; } = TimeProvider.System;
+
+    public IReadOnlyList<(string Id, string Folder)> Messages
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _messages.Select(message => (message.Key, message.Value.Folder))];
+            }
+        }
+    }
+
     public IReadOnlyList<GraphFolder> Folders
     {
         get
@@ -960,7 +974,7 @@ public sealed partial class GraphMailbox
         lock (_gate)
         {
             // Outlook dates a draft by when it was begun.
-            var id = Receive(subject, DateTimeOffset.UtcNow, from: "Ana <ana@outlook.example>", folder: "f-drafts", to: to, read: true, html: html);
+            var id = Receive(subject, Clock.GetUtcNow(), from: "Ana <ana@outlook.example>", folder: "f-drafts", to: to, read: true, html: html);
             _messages[id].Fields["ccRecipients"] = AddressesIn(cc);
             return id;
         }
@@ -983,7 +997,7 @@ public sealed partial class GraphMailbox
         {
             var (to, it) = (_messages[answered], _messages[answered].Fields);
             var subject = (string)it["subject"]!;
-            var id = Receive(subject.StartsWith("Re: ", StringComparison.Ordinal) ? subject : $"Re: {subject}", DateTimeOffset.UtcNow,
+            var id = Receive(subject.StartsWith("Re: ", StringComparison.Ordinal) ? subject : $"Re: {subject}", Clock.GetUtcNow(),
                 from: "Ana <ana@outlook.example>", folder: "f-drafts", to: "", thread: (string)it["conversationId"]!, read: true,
                 html: $"<html><head></head><body><hr><div id=\"divRplyFwdMsg\"><b>From:</b> {JsonSerializer.Serialize(it["from"], _asWritten)}</div>"
                       + $"<div>{to.Words.Content}</div></body></html>");

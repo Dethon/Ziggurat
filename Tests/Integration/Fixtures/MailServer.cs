@@ -63,31 +63,40 @@ public sealed class MailServer : IAsyncDisposable
         // What a deployment writes, and whatever this server itself would say with its level turned down.
         var logs = new CapturingLoggerProvider((category, level) =>
             level >= LogLevel.Information || category.StartsWith(nameof(McpServerMail), StringComparison.Ordinal));
-        var settings = new MailSettings
-        {
-            DatabasePath = Path.Combine(directory, "mail.db"),
-            Mcp = McpTestSecret.Gate,
-            Outlook = new OutlookSettings { GraphUrl = graph.Url },
-            // Whoever links one here is asked about in the same moment.
-            Upkeep = new UpkeepSettings { LinkedAge = TimeSpan.Zero }
-        };
+        var settings = SettingsIn(directory, graph);
         settings = configure?.Invoke(settings) ?? settings;
         await File.WriteAllBytesAsync(settings.DatabasePath, await _template.Value);
         Task<RunningServer> bootAsync() => InMemoryMcpServer.StartAsync(collection =>
         {
-            collection.ConfigureMail(settings);
-            collection.Replace(ServiceDescriptor.Singleton<ILinkedMailboxes>(links));
-            collection.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
-            collection.Replace(ServiceDescriptor.Singleton<IHouseholdConfiguration>(new EveryHouseholdIn(
-                TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid"),
-                zones: zones?.ToDictionary(z => z.Key, z => TimeZoneInfo.FindSystemTimeZoneById(z.Value)))));
-            collection.ConfigureDbContext<MailDbContext>(options =>
-                options.ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning)));
-            collection.Remove(collection.Single(d =>
-                d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(MailUpkeepLoop)));
+            Configure(collection, settings, links, clock, zones);
             collection.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(logs));
         });
         return new MailServer(await bootAsync(), bootAsync, graph, links, clock, logs, directory);
+    }
+
+    public static MailSettings SettingsIn(string directory, FakeGraph graph) => new()
+    {
+        DatabasePath = Path.Combine(directory, "mail.db"),
+        Mcp = McpTestSecret.Gate,
+        Outlook = new OutlookSettings { GraphUrl = graph.Url },
+        // Whoever links one here is asked about in the same moment.
+        Upkeep = new UpkeepSettings { LinkedAge = TimeSpan.Zero }
+    };
+
+    // Its own module, then what there is here instead of an accounts service.
+    public static void Configure(
+        IServiceCollection services, MailSettings settings, StandInLinks links, TimeProvider clock, IReadOnlyDictionary<string, string>? zones = null)
+    {
+        services.ConfigureMail(settings);
+        services.Replace(ServiceDescriptor.Singleton<ILinkedMailboxes>(links));
+        services.Replace(ServiceDescriptor.Singleton(clock));
+        services.Replace(ServiceDescriptor.Singleton<IHouseholdConfiguration>(new EveryHouseholdIn(
+            TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid"),
+            zones: zones?.ToDictionary(z => z.Key, z => TimeZoneInfo.FindSystemTimeZoneById(z.Value)))));
+        services.ConfigureDbContext<MailDbContext>(options =>
+            options.ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning)));
+        services.Remove(services.Single(d =>
+            d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(MailUpkeepLoop)));
     }
 
     // Ended and begun again, on the index it had.

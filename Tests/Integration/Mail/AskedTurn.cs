@@ -17,7 +17,11 @@ namespace Tests.Integration.Mail;
 internal static class AskedTurn
 {
     // Whitelisted and waived, as any other call would run unasked.
-    public static async Task<JsonNode> RunAsync(MailServer server, Person person, string tool, Dictionary<string, object?> arguments)
+    public static async Task<JsonNode> RunAsync(MailServer server, Person person, string tool, Dictionary<string, object?> arguments) =>
+        await RunAsync(await server.MountsAsync(), MailServer.TurnOf(MailServer.Ana), person, tool, arguments);
+
+    public static async Task<JsonNode> RunAsync(
+        IVirtualFileSystemRegistry mounts, ConversationContext turn, Person person, string tool, Dictionary<string, object?> arguments)
     {
         var model = new FakeChatClient();
         // As they come from a model: text and structure alike are JSON.
@@ -27,8 +31,8 @@ internal static class AskedTurn
             [new ChatMessage(ChatRole.User, "do it")],
             new ChatOptions
             {
-                Tools = [.. new FileSystemToolFeature(await server.MountsAsync()).GetTools(new FeatureConfig())],
-                AdditionalProperties = new() { ["ConversationContext"] = MailServer.TurnOf(MailServer.Ana) }
+                Tools = [.. new FileSystemToolFeature(mounts).GetTools(new FeatureConfig())],
+                AdditionalProperties = new() { ["ConversationContext"] = turn }
             });
         var result = answer.Messages.SelectMany(message => message.Contents).OfType<FunctionResultContent>().ShouldHaveSingleItem().Result!.ToString()!;
         return result.StartsWith('{') ? JsonNode.Parse(result)! : JsonValue.Create(result);

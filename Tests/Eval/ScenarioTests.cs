@@ -41,6 +41,30 @@ public class AppScenarioTests(EvalScorecard scorecard) : IClassFixture<EvalScore
 
 [Trait("Category", "Eval")]
 [Trait("Tier", "Full")]
+public class MailScenarioTests(EvalScorecard scorecard) : IClassFixture<EvalScorecard>
+{
+    public static TheoryData<string> Scenarios => EvalSuite.Named(MailScenarios.All, 0, of: 2);
+
+    [SkippableTheory]
+    [MemberData(nameof(Scenarios))]
+    public Task AScenario_AtItsDeclaredThreshold_Holds(string name) =>
+        EvalSuite.AssertAsync(name, EvalTier.Full, scenario => scenario.Policy, scorecard);
+}
+
+[Trait("Category", "Eval")]
+[Trait("Tier", "Full")]
+public class MailScenarioTests2(EvalScorecard scorecard) : IClassFixture<EvalScorecard>
+{
+    public static TheoryData<string> Scenarios => EvalSuite.Named(MailScenarios.All, 1, of: 2);
+
+    [SkippableTheory]
+    [MemberData(nameof(Scenarios))]
+    public Task AScenario_AtItsDeclaredThreshold_Holds(string name) =>
+        EvalSuite.AssertAsync(name, EvalTier.Full, scenario => scenario.Policy, scorecard);
+}
+
+[Trait("Category", "Eval")]
+[Trait("Tier", "Full")]
 public class ShellScenarioTests(EvalScorecard scorecard) : IClassFixture<EvalScorecard>
 {
     public static TheoryData<string> Scenarios => EvalSuite.Named(ShellScenarios.All, 0, of: 2);

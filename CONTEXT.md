@@ -938,6 +938,45 @@ typed. Refused over something else in the log, such as a session already running
 keeps what was typed, and the list behind it is read again.
 _Avoid_: form state, draft (that is a new meal not saved yet), stale save (for the edit itself)
 
+## Linked mailboxes
+
+**Mailbox**:
+A person's own email account at a provider, linked by them from their account page and read for
+them alone. One person may link several, and nobody else's agent, owner or operator opens one.
+_Avoid_: email account, inbox (one folder of it), linked account
+
+**Mail index**:
+What is kept here of a mailbox, to answer questions about thousands of messages at once: who
+wrote, when, about what, where each message lies, and how its text begins. The text itself is
+never in it, and is asked of the provider each time somebody reads.
+_Avoid_: mail cache, mail database, sync store
+
+**Message key**:
+The short name a message is found by for good (`~k3f9`), whatever folder it lies in and however
+often it moves. It is given here and means nothing to the provider. A contact has one too.
+_Avoid_: message id (the provider's), number
+
+**Mail operation**:
+One change made to a mailbox from here, with what was where before it, so that it can be put
+back. Moving a thousand messages is one operation, and undoing it is another.
+_Avoid_: batch, job, transaction
+
+**Mail draft**:
+A message written here that nobody has received. It lies among the person's drafts at the
+provider, where they may change it, finish it or send it themselves, and what they changed there
+is never written over. Not a meal's draft, nor a prompt being typed.
+_Avoid_: unsent message, outgoing message
+
+**Seal**:
+What a person's yes is good for: exactly the draft, or the rule, they were shown. Changed since,
+it is asked about again.
+_Avoid_: approval token, signature, hash
+
+**Withheld**:
+Kept from the agent on purpose where a message is read: a security code, or a link that resets
+a password or signs somebody in. The person sees it at the provider.
+_Avoid_: redacted, censored, hidden (that is text a message hides from its own reader)
+
 ## Home Assistant
 
 **Setup index**:

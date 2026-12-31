@@ -293,7 +293,7 @@ land.
 | `mcp-scheduling`    | `/schedules`              | deployment | Cron and one-shot agent prompts per household, in the household's time zone; `./run_now` fires one immediately |
 | `mcp-timers`        | `/timers`                 | deployment | Countdown timers per household; they ring on the satellites through voice's tunnel; `./dismiss` silences them |
 | `mcp-sugary`        | `/sugary`, `/watchers`    | deployment | A person's Sugary log as Parquet tables queried with DuckDB SQL (`query`); glucose watches share `/watchers` with the home's |
-| `mcp-mail`          | `/mail`                   | deployment | The mailboxes a person linked (Outlook.com): one directory per message, and `query` over who wrote, when and about what. Its index holds no message's text |
+| `mcp-mail`          | `/mail`                   | deployment | The mailboxes a person linked (Outlook.com): one directory per message, their folders, drafts, inbox rules and contacts, and `query` over all of it. Its index holds no message's text |
 | `mcp-idealista`     | —                         | deployment | Real-estate search on Idealista using the household's own key                                                |
 | `mcp-apps`          | `/apps`                   | deployment | A person's built apps, one git repository each: writing `app.json` creates one, `./check` tries it, `./publish`, `./history`, `./rollback`, `./diff`, `./restore` and `./update` version it; offered once the operator turns the household's `apps` feature on |
 | outpost             | `outpost:<name>`          | any machine | A real machine's own files. See below                                                                        |
@@ -528,7 +528,7 @@ Microsoft. It is registered once, at <https://entra.microsoft.com>, with an Azur
 | Kit Redis                               | Web search's remembered logins and links, the library's download routing                    |
 | `volumes/accounts` (SQLite)             | Households, people, passkeys, sessions, configuration, tunnel credentials, linked mailboxes' sign-ins |
 | `volumes/sugary` (SQLite)               | The Sugary log                                                                              |
-| `volumes/mail` (SQLite)                 | An index of the linked mailboxes, with no message's text; lost, it is filled from Outlook again, under new keys |
+| `volumes/mail` (SQLite)                 | An index of the linked mailboxes, with their contacts and no message's text; lost, it is filled from Outlook again, under new keys |
 | `volumes/apps`                          | The built apps: a git repository each, and what they keep                                   |
 | The `chat-uploads` volume               | Files sent in WebChat, kept as long as their conversation                                   |
 | `volumes/agent-keys`                    | The agent's signing key; losing it means schedules and watches need `Agent.dll redelegate`  |

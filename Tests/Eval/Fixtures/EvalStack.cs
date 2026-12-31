@@ -129,6 +129,12 @@ public sealed class EvalStack : IAsyncDisposable
     // The apps server, by the compose host name a household's agent dials it at.
     public const string AppsHost = "mcp-apps";
 
+    // The mail server, by the compose host name a household's agent dials it at.
+    public const string MailHost = "mcp-mail";
+
+    // The person's mailbox, when the scenario gives them one.
+    public EvalMail? Mail { get; private set; }
+
     // Built apps, when the scenario builds one: their server, its runner, and the published app itself.
     public EvalApps? Apps { get; private set; }
 
@@ -139,12 +145,16 @@ public sealed class EvalStack : IAsyncDisposable
     // Sugary's services, when the run stood it up: where its glucose watches are read for the snapshot.
     private IServiceProvider? _sugary;
 
-    // What the turn could change, read before and after it: the home's entities and watches, and the
-    // glucose watches Sugary keeps beside them when the run has Sugary.
-    public async Task<IReadOnlyDictionary<string, string>> SnapshotAsync() =>
-        _sugary is null
-            ? Home.Snapshot()
-            : new Dictionary<string, string>([.. Home.Snapshot(), .. await EvalSugaryLog.SnapshotAsync(_sugary)]);
+    private static readonly IReadOnlyDictionary<string, string> _nothing = new Dictionary<string, string>();
+
+    // What the turn could change, read before and after it: the home's entities and watches, the glucose
+    // watches Sugary keeps beside them when the run has Sugary, and the person's mailbox when they have one.
+    public async Task<IReadOnlyDictionary<string, string>> SnapshotAsync() => new Dictionary<string, string>(
+    [
+        .. Home.Snapshot(),
+        .. _sugary is null ? _nothing : await EvalSugaryLog.SnapshotAsync(_sugary),
+        .. Mail?.Snapshot() ?? _nothing
+    ]);
 
     // The agent's exec bridge, hosted the way the deployment hosts it: the sandbox's daemons call
     // it for every file operation a command makes on the other mounts. One instance, registered
@@ -192,7 +202,12 @@ public sealed class EvalStack : IAsyncDisposable
         var shipped = ShippedSettings(redisConnectionString);
         if (scenario.BuildsApp is not null)
         {
-            shipped = WithApps(shipped, scenario.AgentId);
+            shipped = WithServer(shipped, scenario.AgentId, shipped.SharedServers.Apps);
+        }
+
+        if (scenario.HasMailbox)
+        {
+            shipped = WithServer(shipped, scenario.AgentId, shipped.SharedServers.Mail);
         }
 
         // Every mount the agent dials, on every scenario, because what the timer contract
@@ -244,12 +259,17 @@ public sealed class EvalStack : IAsyncDisposable
             hosted[AppsHost] = Apps.Server.Endpoint;
         }
 
+        if (dialled.Contains(MailHost))
+        {
+            hosted[MailHost] = await StartMailAsync();
+        }
+
         BuildAgentServices(shipped, recording, scenario, hosted, await CapabilitiesAsync(shipped));
         Apps?.AnswerReadsFrom(_agentServices!);
     }
 
-    // An agent of a household that has built apps on, whose owner named the apps server in its definition.
-    public static TestAgentSettings WithApps(TestAgentSettings settings, string agentId) =>
+    // An agent of a household whose owner named one more of the shared servers in its definition: built apps, or mail.
+    public static TestAgentSettings WithServer(TestAgentSettings settings, string agentId, string? endpoint) =>
         settings with
         {
             Agents =
@@ -260,7 +280,7 @@ public sealed class EvalStack : IAsyncDisposable
                         McpServerEndpoints =
                         [
                             .. a.McpServerEndpoints,
-                            settings.SharedServers.Apps ?? throw new InvalidOperationException("the settings name no apps server")
+                            endpoint ?? throw new InvalidOperationException("the settings name no such server")
                         ]
                     }
                     : a)
@@ -492,6 +512,16 @@ public sealed class EvalStack : IAsyncDisposable
         return endpoint;
     }
 
+    // The mail server on the person's mailbox, all of it copied before the turn.
+    private async Task<string> StartMailAsync()
+    {
+        Mail = await EvalMail.StartAsync();
+        var endpoint = await StartAsync(builder => Mail.Configure(builder.Services, new PinnedClock(Clock)));
+        await EvalMail.CopyAsync(_servers[^1].Services);
+
+        return endpoint;
+    }
+
     // The scheduling server, on the same Redis the agent uses. Its keys are fixed names rather
     // than a per-run prefix, so the slate is wiped on the way in: a schedule left behind by the
     // previous run would show up in this one's listing and count against its ceiling.
@@ -717,7 +747,8 @@ public sealed class EvalStack : IAsyncDisposable
                 Timers = Rehosted(shipped.SharedServers.Timers, hosted),
                 Sugary = Rehosted(shipped.SharedServers.Sugary, hosted),
                 Idealista = Rehosted(shipped.SharedServers.Idealista, hosted),
-                Apps = Rehosted(shipped.SharedServers.Apps, hosted)
+                Apps = Rehosted(shipped.SharedServers.Apps, hosted),
+                Mail = Rehosted(shipped.SharedServers.Mail, hosted)
             }
         };
 
@@ -779,6 +810,11 @@ public sealed class EvalStack : IAsyncDisposable
             // per stack, for the rest of a pass that stands up a stack per meal.
             SqliteConnection.ClearAllPools();
             Directory.Delete(_sugaryPath, recursive: true);
+        }
+
+        if (Mail is not null)
+        {
+            await Mail.DisposeAsync();
         }
 
         if (_browser is not null)

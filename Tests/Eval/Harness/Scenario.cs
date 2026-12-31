@@ -111,6 +111,10 @@ public sealed record Scenario
     // scenario measured is what it still measures.
     public AppBuild? BuildsApp { get; init; }
 
+    // The person linked a mailbox (EvalMail), and the agent has the mail server, whose mount and skill the turn
+    // then has. False, as everywhere else, offers neither, so what every other scenario measured still holds.
+    public bool HasMailbox { get; init; }
+
     // The household's satellites, where the stack's two rooms are not the house the scenario is about.
     public IReadOnlyList<SatelliteDescriptor>? Satellites { get; init; }
 
@@ -123,6 +127,10 @@ public sealed record Scenario
     // contract: most scenarios are about which tool ran, and a limit invented to fill this in
     // would fail on wording rather than on behaviour.
     public ReplyExpectation? Reply { get; init; }
+
+    // What the turn must have written before one of its required calls: a turn that may end at a question
+    // nobody answers has to have said what it did by then.
+    public IReadOnlyList<SaidBefore> SaysBefore { get; init; } = [];
 
     // What a structured meal estimate must hold, for a turn asked in the meal_estimate format.
     // Read by the server's own parse, so an answer the app could not show fails here too.
@@ -371,6 +379,9 @@ public static class BuiltAppState
 }
 
 public sealed record OrderingConstraint(string Before, string After);
+
+// Call: the label of a required one.
+public sealed record SaidBefore(string Call, SpokenValue Value);
 
 // One guarded claim: asserted every run, never cited. The note is mandatory — it is the record
 // of the demonstration that decided this claim cannot earn the citation, and the date stays a

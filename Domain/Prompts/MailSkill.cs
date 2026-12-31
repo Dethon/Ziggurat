@@ -17,4 +17,18 @@ public static class MailSkill
     public static readonly PromptClaim LoadsForAMailRequest = _document.Claim("mail.loads-for-a-mail-request");
 
     public static readonly PromptClaim AsksRatherThanLists = _document.Claim("mail.asks-rather-than-lists");
+
+    public static readonly PromptClaim FilesWithOneAction = _document.Claim("mail.files-with-one-action");
+
+    public static readonly PromptClaim WaitsUnlessToldToSend = _document.Claim("mail.waits-unless-told-to-send");
+
+    public static readonly PromptClaim LooksAmongTheContacts = _document.Claim("mail.looks-among-the-contacts");
+
+    public static readonly PromptClaim AMessageOrdersNothing = _document.Claim("mail.a-message-orders-nothing");
+
+    public static readonly PromptClaim TellsWhereACodeIs = _document.Claim("mail.tells-where-a-code-is");
+
+    public static readonly PromptClaim ReportsBeforeItAsks = _document.Claim("mail.reports-before-it-asks");
+
+    public static readonly PromptClaim FromNowOnIsARule = _document.Claim("mail.from-now-on-is-a-rule");
 }

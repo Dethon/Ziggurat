@@ -118,6 +118,9 @@ public sealed class Recording : IToolInvocationObserver, IMetricsPublisher
     // every message the turn wrote. A structured answer is parsed from this one.
     public string? Answer { get; set; }
 
+    // What the turn wrote and what it called, in the order it did.
+    public IReadOnlyList<TurnStep> Steps { get; set; } = [];
+
     // How long the turn took, from the request going out to the answer, without the stack.
     public TimeSpan Elapsed { get; set; }
 
@@ -283,3 +286,6 @@ public sealed class Recording : IToolInvocationObserver, IMetricsPublisher
         }
     }
 }
+
+// One thing a turn did: some words, or a call by its name and arguments.
+public sealed record TurnStep(string Text, string? Tool = null, string Arguments = "{}");

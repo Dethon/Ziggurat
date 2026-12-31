@@ -25,6 +25,7 @@ paths:
 - **No path of `/mail` leads an app to mail**: `SharedServers.KeptFromApps` keeps the server out of `ViewerRegistries` and gives it no name an ask could declare.
 - **Nothing a person or a sender wrote reaches a log or a metric**: not a subject, an address, a folder's name or a statement. The mount says so of itself (`IsPersonal`), and the agent measures its failures by code alone.
 - **Outlook is called through `GraphCalls` alone**: it holds each mailbox to four requests at once, sends several calls as a batch whose calls run in turn, and asks again only what was put off.
+- **Security codes and links that reset a password or sign in are withheld** from every reader, the person's own agent included (user's decision, 2026-12-31): whoever writes to a mailbox may be talking to its agent.
 - **No text of a message leaves unjudged**: `MessageText` is the one way to a body, and a subject and a preview are judged before they reach the index (`MailSecrets`). A body is never written to disk or a log.
 - **What came attached is served as it is, and held in memory alone**; a message that came attached goes through `MessageText` as any other.
 - What a sender wrote is told between lines that hold the message's key, the one thing in the file no sender knows.
@@ -38,6 +39,7 @@ paths:
 - A contact made whose answer was lost is one of its name with a higher number than the operation: numbers only grow. A part added to `ContactParts` needs its provider's name (`GraphContact`).
 - A rule is written with `create` and `edit` alone, sealed as a send is: by the rule as it was and as it would be. The rules are the provider's to answer and in no index.
 - A term added to `RuleTerms` needs its provider's name (`GraphRule`), or it would be a condition nobody applies.
+- **Sending and every write of a rule are asked about each time** (user's decision, 2026-12-31), whatever is whitelisted, remembered or waived, on a schedule's turn too. Workers, scripts, apps' asks and turns spoken to a satellite do neither. A contact asks as any other write.
 - **Nothing is sent without the seal of what its person was shown** (`DraftToSend.Seal`): judged in the mailbox's turn against the draft as Outlook has it then. A send with none is refused, whoever asks.
 - **A send is asked for once** (`GraphCall.Once`): again only after a 429. One whose answer was lost is asked about, never repeated, and `TriedAt` has the next question say so.
 - The draft's own text is the first element of its HTML, found by its id (`IDraftHtml`), and is read back into Markdown from there. **What is written must read back the same**: `DraftHtmlTests` holds the two to each other.
