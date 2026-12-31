@@ -194,11 +194,40 @@ public static class PasskeyScript
           }
         })();
         (() => {
-          // A form that takes something away says what before it does.
-          document.addEventListener('submit', event => {
-            const question = event.target.dataset && event.target.dataset.confirm;
-            if (question && !confirm(question)) event.preventDefault();
+          // What cannot be taken back asks first, in its own place: its button gives way to the question, and
+          // keeping it brings the button back.
+          document.addEventListener('click', event => {
+            const pressed = event.target.closest('[data-ask], [data-keep]');
+            if (!pressed) return;
+            const form = pressed.closest('form');
+            const ask = form.querySelector('[data-ask]');
+            const question = form.querySelector('[data-question]');
+            const asking = pressed === ask;
+            ask.hidden = asking;
+            question.hidden = !asking;
+            (asking ? question : ask).focus();
           });
+        })();
+        (() => {
+          document.addEventListener('click', async event => {
+            const button = event.target.closest('[data-copy]');
+            if (!button) return;
+            const value = button.parentElement.querySelector('.copy-value');
+            try {
+              await navigator.clipboard.writeText(value.textContent.trim());
+              button.lastChild.textContent = 'Copied';
+            } catch {
+              // Refused the clipboard: selected instead, for the person to copy.
+              getSelection().selectAllChildren(value);
+            }
+          });
+        })();
+        (() => {
+          // A picture that will not load leaves the initials under it. It may have failed before this ran.
+          const picture = document.querySelector('.face img');
+          if (!picture) return;
+          if (picture.complete && !picture.naturalWidth) picture.remove();
+          else picture.addEventListener('error', () => picture.remove());
         })();
         """;
 }

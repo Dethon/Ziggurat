@@ -135,6 +135,12 @@ public sealed class TelegramLinks(IDbContextFactory<AccountsDbContext> contexts,
             .FirstOrDefaultAsync(ct);
     }
 
+    public async Task<bool> IsLinkedAsync(string userId, CancellationToken ct)
+    {
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        return await db.LinkedIdentities.AnyAsync(i => i.Channel == Channel && i.UserId == userId, ct);
+    }
+
     // A recovery link the person asked for themselves, from their own Telegram.
     public async Task<WebLink> MintWebLinkAsync(long telegramId, CancellationToken ct)
     {

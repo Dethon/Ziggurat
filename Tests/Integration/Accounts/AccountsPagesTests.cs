@@ -39,6 +39,47 @@ public sealed class AccountsPagesTests
         page.ShouldContain("viewport-fit=cover");
     }
 
+    // Drawn in the chat's own type, on every host the pages are served on: the apps' hosts have none of the
+    // chat's files, and the session check stands before them for whoever is signed out.
+    [Fact]
+    public async Task ThePages_BringTheirOwnType()
+    {
+        await using var server = await AccountsServer.StartAsync();
+
+        var page = await server.Client().GetAsync("/accounts/sign-in");
+        var html = await page.Content.ReadAsStringAsync();
+        var fonts = System.Text.RegularExpressions.Regex.Matches(html, @"url\((/accounts/fonts/[^)]+)\)").Select(m => m.Groups[1].Value).ToList();
+
+        fonts.Count.ShouldBe(3);
+        page.Headers.GetValues("Content-Security-Policy").Single().ShouldContain("font-src 'self'");
+        foreach (var font in fonts)
+        {
+            var served = await server.Client().GetAsync(font);
+            served.StatusCode.ShouldBe(HttpStatusCode.OK, font);
+            served.Content.Headers.ContentType!.MediaType.ShouldBe("font/woff2");
+            (await served.Content.ReadAsByteArrayAsync())[..4].ShouldBe("wOF2"u8.ToArray());
+        }
+
+        (await server.Client().GetAsync("/accounts/fonts/other.woff2")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    // Only a signed-in person's own page draws a picture, theirs. An enrollment page's address carries its
+    // link's token, and it asks nothing of anybody else's host.
+    [Fact]
+    public async Task OnlyTheAccountPage_MayLoadAPicture()
+    {
+        await using var server = await AccountsServer.StartAsync();
+        var link = await server.MintOperatorAsync("Fran");
+        var session = await server.MintSessionAsync(link.UserId);
+
+        var enrollment = await server.Client().GetAsync(link.Url);
+        var account = await server.SignedIn(session).GetAsync("/accounts/account");
+
+        enrollment.StatusCode.ShouldBe(HttpStatusCode.OK);
+        enrollment.Headers.GetValues("Content-Security-Policy").Single().ShouldNotContain("img-src");
+        account.Headers.GetValues("Content-Security-Policy").Single().ShouldContain("img-src 'self' https:");
+    }
+
     // The chat keeps a person's last conversations on the device. Sign-in is where a device changes
     // hands, so that page empties it; the name is the one the chat's own script opens.
     [Fact]

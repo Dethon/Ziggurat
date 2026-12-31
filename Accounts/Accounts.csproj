@@ -42,6 +42,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The chat's type, for the service's own pages (PageFonts): the chat client's files, never a copy.
+         The Dockerfile brings them into the build. -->
+    <EmbeddedResource Include="..\WebChat.Client\wwwroot\fonts\fraunces.woff2" LogicalName="fraunces.woff2" />
+    <EmbeddedResource Include="..\WebChat.Client\wwwroot\fonts\hanken-grotesk-400.woff2" LogicalName="hanken-grotesk-400.woff2" />
+    <EmbeddedResource Include="..\WebChat.Client\wwwroot\fonts\hanken-grotesk-600.woff2" LogicalName="hanken-grotesk-600.woff2" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Tests" />
   </ItemGroup>
 

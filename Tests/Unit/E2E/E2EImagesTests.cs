@@ -23,12 +23,13 @@ public class E2EImagesTests
         var spec = E2EImages.All.Single(i => i.Name == imageName);
         var solutionRoot = TestHelpers.FindSolutionRoot();
 
-        var copiedDirs = CopiedSourceDirectories(Path.Combine(solutionRoot, spec.Dockerfile));
+        var copied = CopiedSources(Path.Combine(solutionRoot, spec.Dockerfile));
 
-        copiedDirs.ShouldNotBeEmpty($"{spec.Dockerfile} has no host COPY instructions — the regex likely stopped matching.");
-        copiedDirs.Except(spec.WatchedDirs).ShouldBeEmpty(
-            $"{spec.Dockerfile} copies these directories, but {imageName} does not watch them, "
-            + "so edits to them will not trigger a rebuild and E2E tests will run against a stale image.");
+        copied.ShouldNotBeEmpty($"{spec.Dockerfile} has no host COPY instructions — the regex likely stopped matching.");
+        copied.Where(source => !spec.WatchedDirs.Any(watched => source == watched || source.StartsWith(watched + "/", StringComparison.Ordinal)))
+            .ShouldBeEmpty(
+                $"{spec.Dockerfile} copies these, but {imageName} does not watch them, "
+                + "so edits to them will not trigger a rebuild and E2E tests will run against a stale image.");
     }
 
     // `<name>:latest` is the deployment's and every checkout's: whichever was built last. A test starts what
@@ -46,9 +47,9 @@ public class E2EImagesTests
             .ShouldBeEmpty();
     }
 
-    private static IReadOnlyList<string> CopiedSourceDirectories(string dockerfilePath) =>
+    private static IReadOnlyList<string> CopiedSources(string dockerfilePath) =>
         [.. _copySource.Matches(File.ReadAllText(dockerfilePath))
-            .Select(m => m.Groups["src"].Value.Split('/')[0])
-            .Where(d => d.Length > 0)
+            .Select(m => m.Groups["src"].Value.TrimEnd('/'))
+            .Where(source => source.Length > 0)
             .Distinct()];
 }
