@@ -368,11 +368,12 @@ public sealed class ApprovalCallbackRouter
 
     // askedHere: whether the chat it is shown in is the conversation that asked, or its asker's private chat shown a
     // copy or an offer. The last button answers for more than the question, so it has a row of its own; it is there
-    // for a waiver's question alone, since one is somebody's and never covers a call as them on a site.
+    // for a waiver's question alone, since one is somebody's and never covers a call as them on a site, nor one asked
+    // about each time, which is not remembered either.
     public static InlineKeyboardMarkup CreateApprovalKeyboard(
         string approvalId, Account? asker, IReadOnlyList<ToolApprovalRequest> requests, bool askedHere)
     {
-        IReadOnlyList<InlineKeyboardButton[]> waives = asker is null || requests.Any(r => r.ActsAsPerson)
+        IReadOnlyList<InlineKeyboardButton[]> waives = asker is null || !requests.All(r => r.IsWaivable)
             ? []
             :
             [
@@ -381,11 +382,14 @@ public sealed class ApprovalCallbackRouter
                         $"\u23e9 Everything in {(askedHere ? "this" : "that")} conversation", $"{WaiveCallbackPrefix}{approvalId}")
                 ]
             ];
+        IReadOnlyList<InlineKeyboardButton> always = requests.All(r => r.IsRememberable)
+            ? [InlineKeyboardButton.WithCallbackData("\ud83d\udd01 Always", $"{AlwaysCallbackPrefix}{approvalId}")]
+            : [];
         return new InlineKeyboardMarkup(
         [
             [
                 InlineKeyboardButton.WithCallbackData("\u2705 Approve", $"{ApproveCallbackPrefix}{approvalId}"),
-                InlineKeyboardButton.WithCallbackData("\ud83d\udd01 Always", $"{AlwaysCallbackPrefix}{approvalId}"),
+                .. always,
                 InlineKeyboardButton.WithCallbackData("\u274c Reject", $"{RejectCallbackPrefix}{approvalId}")
             ],
             .. waives

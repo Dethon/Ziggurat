@@ -35,10 +35,13 @@ public enum ApprovalCardStatus
 // TopicId is where it was asked: none for a question another channel asked.
 public sealed record ApprovalCard(ToolApprovalRequestMessage Request, ApprovalCardStatus Status, string? TopicId)
 {
-    // Whether answering may also waive the conversation's other approvals: they are waived for somebody, and a
-    // call as them on a site is asked about whatever they waived.
+    // Whether answering may also waive the conversation's other approvals: they are waived for somebody, and
+    // some calls are asked about whatever they waived.
     public bool MayWaive =>
-        Status == ApprovalCardStatus.Answerable && Request.AskedBy is not null && !Request.Requests.Any(r => r.ActsAsPerson);
+        Status == ApprovalCardStatus.Answerable && Request.AskedBy is not null && Request.Requests.All(r => r.IsWaivable);
+
+    // Whether a yes may stand for the tool's next call too.
+    public bool MayRemember => Request.Requests.All(r => r.IsRememberable);
 
     // A question acting for nobody is answered by its topic's own rule, which the hub keeps.
     public static ApprovalCard? Of(ApprovalState state, string? viewerId) =>

@@ -227,6 +227,24 @@ public class VirtualFileSystemRegistryTests
         Resolve("/watchers/door/watch.json").Backend.ShouldBe(home);
     }
 
+    // One member's claim holds at the mount point whichever joined first, and says nothing of what the other keeps.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TryMount_AUnion_AsksEachTimeAboutWhatAnyMemberDoes(bool askingFirst)
+    {
+        var asking = Watches("ha-watches", _homeUnion) with { AskedEachTime = new AskedEachTimePaths(["locks/**"], ["*/open"]) };
+        var other = Watches("sugary-watches", _sugaryUnion);
+
+        foreach (var mount in askingFirst ? new[] { asking, other } : [other, asking])
+        {
+            _registry.TryMount(mount, CreateMockBackend(mount.Name)).ShouldBeTrue();
+        }
+
+        var asked = _registry.GetMounts().ShouldHaveSingleItem().AskedEachTime.ShouldNotBeNull();
+        (string.Join(",", asked.Writes), string.Join(",", asked.Runs)).ShouldBe(("locks/**", "*/open"));
+    }
+
     [Fact]
     public void TryMount_AThirdMember_JoinsTheUnion()
     {

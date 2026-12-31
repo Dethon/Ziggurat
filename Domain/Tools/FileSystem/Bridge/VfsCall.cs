@@ -400,6 +400,15 @@ public sealed class VfsCall
             return Logged(refused, path, VfsChange.Operations.Action);
         }
 
+        if (AskedEachTimeCalls.OnRun(_registry, path))
+        {
+            return Logged(
+                BridgeAnswer<BridgeActionResult>.From(AskedEachTimeError(
+                    path, "run", $"The agent's own {FileSystemToolFeature.Callable(VfsExecTool.Name)} runs it once they say yes: `path` "
+                                 + $"{ParentOf(path)} and `./{NameOf(path)}` as the whole command.")),
+                path, VfsChange.Operations.Action);
+        }
+
         var command = BareAction.Render(NameOf(path), argv);
         var answer = (await resolution.Backend.ExecAsync(resolution.RelativePath, command, null, ct)).TryGetValue(out var exec, out var error)
             ? new BridgeAnswer<BridgeActionResult>.Ok(new BridgeActionResult(exec.Stdout, exec.Stderr, exec.ExitCode))
@@ -592,11 +601,20 @@ public sealed class VfsCall
         return _mock?.Over(bound) ?? bound;
     }
 
-    // Every path names a mount this call serves, and the tool the operation stands for would run unasked.
+    // Every path names a mount this call serves, the tool the operation stands for would run unasked, and no mount has
+    // the person asked about the change each time, which no whitelist or waiver answers for. A path handed here with a
+    // changing tool is one it changes: a copy is only ever asked about by where it writes.
     private ToolErrorResult? Gate(IReadOnlyList<string> paths, string toolName) =>
         paths.FirstOrDefault(path => !Served(path)) is { } unserved
             ? NotFoundError(unserved)
-            : _permission.Refusal(toolName, _offered);
+            : _permission.Refusal(toolName, _offered)
+              ?? (AskedEachTimeCalls.Changing.Contains(toolName) && paths.FirstOrDefault(path => AskedEachTimeCalls.OnChange(_registry, path)) is { } asked
+                  ? AskedEachTimeError(
+                      asked, "changed", $"The agent's own {FileSystemToolFeature.Callable(toolName)} does it once they say yes.")
+                  : null);
+
+    private static ToolErrorResult AskedEachTimeError(string path, string done, string instead) =>
+        ToolError.PermissionDenied($"The person is asked each time {path} is {done}, and nobody can be asked here.", instead);
 
     private bool Served(string path) => IsRoot(path) || _served.ContainsKey(MountName(path));
 

@@ -109,7 +109,9 @@ public sealed class ApprovalRelay(
                 if (answer is { } given)
                 {
                     var result = await StillTheAskersAsync(ask, given, ct);
-                    if (result is ToolApprovalResult.ApprovedForConversation)
+                    // A question no waiver answers gives none either: only a page or a message drawn before its
+                    // channel knew the code still offers one from it.
+                    if (result is ToolApprovalResult.ApprovedForConversation && ask.Waivable)
                     {
                         await WaiveAsync(ask, asker, ct);
                     }

@@ -79,6 +79,11 @@ public abstract class FileSystemBackendBase
     // workspace, a shell or a landing target is refused as one.
     public virtual FileSystemUnion? Union => null;
 
+    // The paths whose every change, and the action files whose every run, is put to the person each time
+    // (AskedEachTimePaths). The agent asks, and refuses both inside a sandbox command; an agent from before the claim
+    // does neither, so what must never happen unasked this mount refuses for itself too. Null, the default, for none.
+    public virtual AskedEachTimePaths? AskedEachTime => null;
+
     // How this mount's edit lays edits over a file: the disk's matching unless it says otherwise, which a mount
     // rendering a record as its file does (TextEditMatching.First). Published so a judge that is not the mount (a
     // mocked edit) refuses only what this mount's edit would.

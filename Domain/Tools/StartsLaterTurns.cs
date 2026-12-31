@@ -28,15 +28,6 @@ public sealed class StartsLaterTurns(Func<IReadOnlyDictionary<string, object?>, 
     public static bool Of(AIFunction tool, IReadOnlyDictionary<string, object?> arguments) =>
         tool.GetService<StartsLaterTurns>() is { } declaration && declaration.By(arguments);
 
-    // The tool as the session offers it, answering GetService<StartsLaterTurns>() with this declaration.
-    // Everything the model sees is the inner function's.
-    public static AIFunction Carried(AIFunction tool, StartsLaterTurns declaration) => new CarryingFunction(tool, declaration);
-
-    private sealed class CarryingFunction(AIFunction inner, StartsLaterTurns declaration) : DelegatingAIFunction(inner)
-    {
-        public override object? GetService(Type serviceType, object? serviceKey = null) =>
-            serviceKey is null && serviceType == typeof(StartsLaterTurns)
-                ? declaration
-                : base.GetService(serviceType, serviceKey);
-    }
+    public static AIFunction Carried(AIFunction tool, StartsLaterTurns declaration) =>
+        new DeclaringFunction<StartsLaterTurns>(tool, declaration);
 }

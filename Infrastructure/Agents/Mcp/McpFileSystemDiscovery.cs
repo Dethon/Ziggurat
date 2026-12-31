@@ -232,6 +232,9 @@ internal static class McpFileSystemDiscovery
             Union = metadata.Union is { RouteBy: { Length: > 0 } routeBy } union
                 ? new FileSystemUnion(routeBy, union.Claims ?? [], union.Fallback)
                 : null,
+            AskedEachTime = metadata.AskedEachTime is { } asked
+                ? new AskedEachTimePaths(asked.Writes ?? [], asked.Runs ?? [])
+                : null,
             EditMatching = Enum.TryParse<TextEditMatching>(metadata.EditMatching, ignoreCase: true, out var matching) && Enum.IsDefined(matching)
                 ? matching
                 : TextEditMatching.Unique,
@@ -261,7 +264,9 @@ internal static class McpFileSystemDiscovery
     private record FileSystemResourceMetadata(
         string Name, string MountPoint, string? Description, string? Workspace, bool LandingTarget,
         string? ShellReach, IReadOnlyList<string>? OccupiedNames, IReadOnlyList<string>? Operations,
-        UnionMetadata? Union, string? EditMatching, bool ArrivesWhole);
+        UnionMetadata? Union, AskedEachTimeMetadata? AskedEachTime, string? EditMatching, bool ArrivesWhole);
+
+    private record AskedEachTimeMetadata(IReadOnlyList<string>? Writes, IReadOnlyList<string>? Runs);
 
     private record UnionMetadata(string? RouteBy, IReadOnlyList<string>? Claims, bool Fallback);
 }

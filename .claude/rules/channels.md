@@ -43,6 +43,7 @@ A new transport is a new channel server and no agent change; `ChannelProtocol` i
 - **An approval or alert is offered on the deployment's channels and its household's own only**; whoever sees all is never offered another person's question.
 - **The anchor, the channel the turn in flight delivers to, is authoritative**: its answer, refusal and time-out settle every offer.
 - **A person can skip their approvals in a conversation** (`IApprovalWaivers`; user's decisions, 2026-12-28): the whitelist and the exec screen are both skipped until they turn it off, for their own turns alone in a shared one. A call as them on a site is still asked about. The channels write the same store the agent reads, so a waiver given while a question waits lets it through as `AutoApproved`, which is nobody's answer.
+- **A call asked about each time** (`AskedEachTime`; user's decision, 2026-12-31) is let through by no whitelist, remembered yes or waiver, and a fire's asks too, on the channel it delivers to. A channel offers a yes and a no alone (`IsRememberable`, `IsWaivable`). `asMe` is not one: its yes covers a site, and a fire skips its question.
 - `ask_question` is asked of the anchor alone. A turn spoken to a satellite asks nobody, wherever it anchors (user's decision, 2026-12-14); its group is built without `ask` for life. An answer counts only while its asker's standing reads Active.
 
 ## Turns

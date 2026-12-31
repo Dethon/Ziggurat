@@ -100,13 +100,20 @@ public class FileSystemToolFeature(
             CallArguments.Text(call, pathArgument) is { } path
             && registry.Resolve(path).TryGetValue(out var at, out _)
             && DelegatedWrites.Delegates(at));
+        // Each call that changes a mount beside whether its mount has the person asked about it each time, read off
+        // every path it changes: a move's source as much as its destination.
+        AskedEachTime changing(params string[] pathArguments) => new(call =>
+            pathArguments.Any(name => CallArguments.Text(call, name) is { } path && AskedEachTimeCalls.OnChange(registry, path)));
+        var running = new AskedEachTime(call =>
+            reach.WorkingDirectory(CallArguments.Text(call, "path")) is { } path
+            && AskedEachTimeCalls.OnCommand(registry, path, CallArguments.Text(call, "command") ?? "", RunsInSandbox));
         var tools = new (string Key, Func<AIFunction> Factory, Func<IReadOnlyDictionary<string, object?>, CallFootprint> Footprint)[]
         {
             (VfsFileReadTool.Key, () => AIFunctionFactory.Create(new VfsFileReadTool(registry, readImages).RunAsync, name: $"domain__{Feature}__{VfsFileReadTool.Name}"),
                 call => touched.Reading(call, "filePath")),
             (VfsFileShowTool.Key, () => AIFunctionFactory.Create(new VfsFileShowTool(registry, readImages).RunAsync, name: $"domain__{Feature}__{VfsFileShowTool.Name}"),
                 call => touched.Reading(call, "filePath")),
-            (VfsTextCreateTool.Key, () => StartsLaterTurns.Carried(AIFunctionFactory.Create(
+            (VfsTextCreateTool.Key, () => AskedEachTime.Carried(StartsLaterTurns.Carried(AIFunctionFactory.Create(
                 new VfsTextCreateTool(registry).RunAsync,
                 new AIFunctionFactoryOptions
                 {
@@ -118,9 +125,9 @@ public class FileSystemToolFeature(
                                 TextArg.Coerce(args.TryGetValue("content", out var raw) ? raw : null)
                         }
                         : default
-                }), writing("filePath")),
+                }), writing("filePath")), changing("filePath")),
                 call => touched.Changing(call, "filePath")),
-            (VfsTextEditTool.Key, () => StartsLaterTurns.Carried(AIFunctionFactory.Create(
+            (VfsTextEditTool.Key, () => AskedEachTime.Carried(StartsLaterTurns.Carried(AIFunctionFactory.Create(
                 new VfsTextEditTool(registry).RunAsync,
                 new AIFunctionFactoryOptions
                 {
@@ -132,7 +139,7 @@ public class FileSystemToolFeature(
                                 TextArg.CoerceEdits(args.TryGetValue("edits", out var raw) ? raw : null)
                         }
                         : default
-                }), writing("filePath")),
+                }), writing("filePath")), changing("filePath")),
                 call => touched.Changing(call, "filePath")),
             // These two descriptions interpolate the walk budgets, so they cannot live in a
             // [Description] attribute and are handed to the factory here instead.
@@ -152,18 +159,20 @@ public class FileSystemToolFeature(
                     Description = VfsTextSearchTool.ToolDescription
                 }),
                 call => touched.Reading(call, "path")),
-            (VfsMoveTool.Key, () => StartsLaterTurns.Carried(
+            (VfsMoveTool.Key, () => AskedEachTime.Carried(StartsLaterTurns.Carried(
                     AIFunctionFactory.Create(new VfsMoveTool(registry).RunAsync, name: $"domain__{Feature}__{VfsMoveTool.Name}"),
-                    writing("destinationPath")),
+                    writing("destinationPath")), changing("sourcePath", "destinationPath")),
                 call => touched.Changing(call, "sourcePath", "destinationPath")),
-            (VfsCopyTool.Key, () => StartsLaterTurns.Carried(
+            (VfsCopyTool.Key, () => AskedEachTime.Carried(StartsLaterTurns.Carried(
                     AIFunctionFactory.Create(new VfsCopyTool(registry).RunAsync, name: $"domain__{Feature}__{VfsCopyTool.Name}"),
-                    writing("destinationPath")),
+                    writing("destinationPath")), changing("destinationPath")),
                 call => touched.Reading(call, "sourcePath").And(touched.Changing(call, "destinationPath"))),
-            (VfsRemoveTool.Key, () => AIFunctionFactory.Create(new VfsRemoveTool(registry).RunAsync, name: $"domain__{Feature}__{VfsRemoveTool.Name}"),
+            (VfsRemoveTool.Key, () => AskedEachTime.Carried(
+                    AIFunctionFactory.Create(new VfsRemoveTool(registry).RunAsync, name: $"domain__{Feature}__{VfsRemoveTool.Name}"),
+                    changing("path")),
                 call => touched.Changing(call, "path")),
             // Carries where each call would run, read off this session's mounts, for the exec screen.
-            (VfsExecTool.Key, () => ExecReach.Carried(
+            (VfsExecTool.Key, () => AskedEachTime.Carried(ExecReach.Carried(
                 AIFunctionFactory.Create(
                     new VfsExecTool(registry, bridge, offered).CallAsync,
                     new AIFunctionFactoryOptions
@@ -173,7 +182,7 @@ public class FileSystemToolFeature(
                             ? $"{VfsExecTool.ToolDescription}\n{VfsExecTool.BridgedDescription}"
                             : VfsExecTool.ToolDescription
                     }),
-                reach),
+                reach), running),
                 call => touched.Executing(reach, call)),
             (VfsFileInfoTool.Key, () => AIFunctionFactory.Create(new VfsFileInfoTool(registry, readImages).RunAsync, name: $"domain__{Feature}__{VfsFileInfoTool.Name}"),
                 call => touched.Reading(call, "path")),
@@ -189,6 +198,12 @@ public class FileSystemToolFeature(
             .Select(t => FootprintDeclaration.Declared(
                 MockedWrites.Carried(NearbyNames.Carried(t.Factory(), t.Key, registry, offered), registry), t.Footprint));
     }
+
+    // Whether a command on the mount a path is on runs in the session's sandbox rather than on the mount (VfsExecTool).
+    private bool RunsInSandbox(string path) =>
+        bridge is not null
+        && registry.Resolve(path).TryGetValue(out var at, out _)
+        && ExecReach.SandboxFor(registry.GetMounts(), at.MountPoint) is not null;
 
     // Whether this session's sandbox commands see its other mounts: a sandbox, and a bridge to serve
     // them through.

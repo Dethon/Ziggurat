@@ -184,6 +184,7 @@ public class ApprovalCallbackRouterTests
     [InlineData(true, null, true)]
     [InlineData(true, ExecScreenCodes.Destructive, true)]
     [InlineData(true, ExecScreenCodes.AsPerson, false)]
+    [InlineData(true, ExecScreenCodes.EachTime, false)]
     [InlineData(false, null, false)]
     public void CreateApprovalKeyboard_OffersToWaive_OnlyWhatAWaiverAnswers(bool hasAsker, string? screen, bool offers)
     {
@@ -196,6 +197,20 @@ public class ApprovalCallbackRouterTests
             .CreateApprovalKeyboard(Guid.NewGuid().ToString("N"), hasAsker ? new Account("home", "fran") : null, [request], askedHere: true)
             .InlineKeyboard.SelectMany(row => row).Any(b => b.CallbackData!.StartsWith("tool_waive:"))
             .ShouldBe(offers);
+    }
+
+    // Asked about each time, it is answered for this once: a yes or a no.
+    [Fact]
+    public void CreateApprovalKeyboard_ForACallAskedAboutEachTime_OffersYesAndNoAlone()
+    {
+        var request = new ToolApprovalRequest(null, "mcp__post__send", new Dictionary<string, object?>())
+        {
+            Screen = [ExecScreenCodes.EachTime]
+        };
+
+        ApprovalCallbackRouter.CreateApprovalKeyboard("abc", new Account("home", "fran"), [request], askedHere: true)
+            .InlineKeyboard.SelectMany(row => row).Select(b => b.CallbackData)
+            .ShouldBe(["tool_approve:abc", "tool_reject:abc"]);
     }
 
     [Fact]

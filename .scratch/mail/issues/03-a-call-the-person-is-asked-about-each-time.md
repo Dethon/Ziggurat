@@ -1,6 +1,6 @@
 # A call the person is asked about each time
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 
 ## What
@@ -19,11 +19,11 @@ Shown with a stand-in tool and mount; sending a draft and the rules use it later
 
 ## Done when
 
-- [ ] Whitelisted, remembered and waived: each still asks.
-- [ ] An action file is recognised run from its directory or by its own path. Any other line runs in the
+- [x] Whitelisted, remembered and waived: each still asks.
+- [x] An action file is recognised run from its directory or by its own path. Any other line runs in the
       sandbox, where the action is refused.
-- [ ] A waiver given while the question waits does not answer it.
-- [ ] On a schedule's turn the question reaches the delivery channel; refused or unanswered, the call does not run.
-- [ ] A sandbox command that writes such a path or runs such an action is refused, and told what to call instead.
-- [ ] A built app's ask, which asks nobody, is refused.
-- [ ] Calls that declare nothing are decided exactly as before.
+- [x] A waiver given while the question waits does not answer it.
+- [x] On a schedule's turn the question reaches the delivery channel; refused or unanswered, the call does not run.
+- [x] A sandbox command that writes such a path or runs such an action is refused, and told what to call instead.
+- [x] A built app's ask, which asks nobody, is refused.
+- [x] Calls that declare nothing are decided exactly as before.

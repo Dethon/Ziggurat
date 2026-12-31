@@ -169,9 +169,16 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
 
         var arguments = ToReadOnlyDictionary(context.CallContent.Arguments);
         var asPerson = AsPersonSubject.Of(toolName, arguments);
+        var eachTime = AskedEachTime.Of(context.Function, arguments);
         var request = new ToolApprovalRequest(context.Messages.LastOrDefault()?.MessageId, toolName, arguments)
         {
-            Screen = asPerson is null ? null : [ExecScreenCodes.AsPerson]
+            Screen = (eachTime, asPerson) switch
+            {
+                (true, null) => [ExecScreenCodes.EachTime],
+                (true, _) => [ExecScreenCodes.EachTime, ExecScreenCodes.AsPerson],
+                (false, null) => null,
+                _ => [ExecScreenCodes.AsPerson]
+            }
         };
 
         // A turn that asks nobody leaves nothing a later turn acts on, whatever the whitelist says: what it
@@ -180,6 +187,13 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         if (AsksNobody(context.Options) && StartsLaterTurns.Of(context.Function, request.Arguments))
         {
             return Rejected(context, toolName);
+        }
+
+        // Before everything a standing yes could answer by, and on a fire too, whose question goes to the channel it
+        // delivers to (user's decision, 2026-12-31): the yes is to this call and remembers nothing.
+        if (eachTime)
+        {
+            return await AskAsync(context, request, place, cancellationToken, remember: () => { });
         }
 
         // A call acting as the person is asked about by its site, whatever the whitelist or a

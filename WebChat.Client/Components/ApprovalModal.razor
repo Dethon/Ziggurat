@@ -55,9 +55,12 @@
                     <button class="btn btn-reject" @onclick="HandleReject" disabled="@_isResponding">
                         Reject
                     </button>
-                    <button class="btn btn-always" @onclick="HandleAlways" disabled="@_isResponding">
-                        Always Approve
-                    </button>
+                    @if (_card.MayRemember)
+                    {
+                        <button class="btn btn-always" @onclick="HandleAlways" disabled="@_isResponding">
+                            Always Approve
+                        </button>
+                    }
                     <button class="btn btn-approve" @onclick="HandleApprove" disabled="@_isResponding">
                         Approve
                     </button>

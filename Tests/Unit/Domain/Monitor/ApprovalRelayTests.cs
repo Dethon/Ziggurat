@@ -511,18 +511,19 @@ public class ApprovalRelayTests
         telegram.Settled.ShouldHaveSingleItem().ShouldBe((ask.ApprovalId, ToolApprovalResult.AutoApproved));
     }
 
-    // Acting as the person on a site is asked about whatever they waived (user's decision, 2026-12-28), and a
-    // turn acting for nobody has nobody whose waiver it could be.
-    [Fact]
-    public async Task AWaiver_NeverAnswersACallAsThePerson()
+    // Acting as the person on a site is asked about whatever they waived (user's decision, 2026-12-28), and so is a
+    // call they are asked about each time; a turn acting for nobody has nobody whose waiver it could be.
+    [Theory]
+    [InlineData(ExecScreenCodes.AsPerson)]
+    [InlineData(ExecScreenCodes.EachTime)]
+    public async Task AWaiver_NeverAnswersACallAskedAboutAllTheSame(string screen)
     {
         var webchat = new ApprovalChannel("signalr");
         var waivers = new InMemoryApprovalWaivers();
         await waivers.SetAsync("1:2", _fran, waived: true, CancellationToken.None);
-        var asPerson = ApprovalAsk.For(
-            "1:2", [_buy[0] with { Screen = [ExecScreenCodes.AsPerson] }], PersonsTurn("signalr", _fran));
+        var asked = ApprovalAsk.For("1:2", [_buy[0] with { Screen = [screen] }], PersonsTurn("signalr", _fran));
 
-        var answered = Waiving(waivers, webchat).RequestApprovalAsync(asPerson, CancellationToken.None);
+        var answered = Waiving(waivers, webchat).RequestApprovalAsync(asked, CancellationToken.None);
         await Eventually.Until(() => webchat.Asked.Count == 1, "the anchor to be asked");
         await Eventually.Settle();
 
@@ -530,6 +531,26 @@ public class ApprovalRelayTests
         answered.IsCompleted.ShouldBeFalse();
         webchat.Answer(ToolApprovalResult.Approved);
         (await answered).ShouldBe(ToolApprovalResult.Approved);
+    }
+
+    // No channel offers to waive from such a question, but a page or a message from before it knew the code does: a
+    // yes to the call, and to nothing after it.
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(ExecScreenCodes.EachTime, false)]
+    [InlineData(ExecScreenCodes.AsPerson, false)]
+    public async Task AYesForTheConversation_WaivesNothing_FromAQuestionNoWaiverAnswers(string? screen, bool waives)
+    {
+        var webchat = new ApprovalChannel("signalr");
+        var waivers = new InMemoryApprovalWaivers();
+        var asked = ApprovalAsk.For(
+            "1:2", [_buy[0] with { Screen = screen is null ? null : [screen] }], PersonsTurn("signalr", _fran));
+        webchat.Answer(ToolApprovalResult.ApprovedForConversation);
+
+        var result = await Waiving(waivers, webchat).RequestApprovalAsync(asked, CancellationToken.None);
+
+        result.LetsThrough().ShouldBeTrue();
+        (await waivers.IsWaivedAsync("1:2", _fran, CancellationToken.None)).ShouldBe(waives);
     }
 
     private ApprovalRelay Waiving(InMemoryApprovalWaivers waivers, ApprovalChannel anchor, params ApprovalChannel[] others) =>

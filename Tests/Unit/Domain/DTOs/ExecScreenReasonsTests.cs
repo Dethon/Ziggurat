@@ -21,6 +21,10 @@ public class ExecScreenReasonsTests
         ExecScreenReasons.English([]).ShouldBeNull();
     }
 
+    [Fact]
+    public void ACallAskedAboutEachTime_SaysAnEarlierYesDoesNotCount() =>
+        ExecScreenReasons.English([ExecScreenCodes.EachTime]).ShouldBe("You're asked about this every time, whatever you approved before.");
+
     // A code from a newer agent than this channel is skipped rather than shown raw.
     [Fact]
     public void AnUnknownCode_IsSkipped()
@@ -36,6 +40,7 @@ public class ExecScreenReasonsTests
     [InlineData(ExecScreenCodes.ReachesLan, "It would reach devices on the household's network.")]
     [InlineData(ExecScreenCodes.Unjudged, "It runs on the asker's computer and couldn't be checked first.")]
     [InlineData(ExecScreenCodes.AsPerson, "It would browse this site logged in as the person who asked.")]
+    [InlineData(ExecScreenCodes.EachTime, "This is asked about every time, whatever was approved before.")]
     public void EachCode_ToSomeoneOtherThanTheAsker_SpeaksOfTheAsker(string code, string line)
     {
         ExecScreenReasons.EnglishForOthers([code]).ShouldBe(line);

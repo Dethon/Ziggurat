@@ -13,7 +13,8 @@ public static class ExecScreenReasons
         [ExecScreenCodes.RunsDownloaded] = "It would download a program and run it.",
         [ExecScreenCodes.ReachesLan] = "It would reach devices on your home network.",
         [ExecScreenCodes.Unjudged] = "It runs on your computer and couldn't be checked first.",
-        [ExecScreenCodes.AsPerson] = "It would browse this site logged in as you."
+        [ExecScreenCodes.AsPerson] = "It would browse this site logged in as you.",
+        [ExecScreenCodes.EachTime] = "You're asked about this every time, whatever you approved before."
     };
 
     // The same reasons told to someone who sees the card but did not ask: a member reading a shared
@@ -26,7 +27,8 @@ public static class ExecScreenReasons
         [ExecScreenCodes.RunsDownloaded] = "It would download a program and run it.",
         [ExecScreenCodes.ReachesLan] = "It would reach devices on the household's network.",
         [ExecScreenCodes.Unjudged] = "It runs on the asker's computer and couldn't be checked first.",
-        [ExecScreenCodes.AsPerson] = "It would browse this site logged in as the person who asked."
+        [ExecScreenCodes.AsPerson] = "It would browse this site logged in as the person who asked.",
+        [ExecScreenCodes.EachTime] = "This is asked about every time, whatever was approved before."
     };
 
     public static string? EnglishForOthers(IReadOnlyList<string>? codes) => Line(codes, _englishForOthers);
