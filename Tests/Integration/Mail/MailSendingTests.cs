@@ -76,7 +76,7 @@ public class MailSendingTests
         // Found by the key it had, where Outlook keeps what was sent.
         server.Clock.Advance(TimeSpan.FromMinutes(2));
         var key = JsonNode.Parse(ran["stdout"]!.GetValue<string>())!["message"]!.GetValue<string>();
-        (await server.RowsAsync($"select role, subject from messages join folders using (mailbox, folder) where key = '{key}'")).ShouldBe(["sent | El jueves"]);
+        (await server.RowsAsync($"select folder_role, subject from messages where key = '{key}'")).ShouldBe(["sent | El jueves"]);
         server.Logs.Messages.ShouldAllBe(line => !line.Contains("jueves") && !line.Contains("example.com"));
     }
 

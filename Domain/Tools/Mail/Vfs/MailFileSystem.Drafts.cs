@@ -356,7 +356,10 @@ public sealed partial class MailFileSystem
                 (file.To, file.Cc, file.Bcc) is ({ Count: 0 }, { Count: 0 }, { Count: 0 })
                     ? $"It goes to nobody yet. It is among the drafts in Outlook too. Nothing was sent."
                     : $"It is to {AddressText.Written([.. file.To ?? [], .. file.Cc ?? [], .. file.Bcc ?? []])}, about '{file.Subject}'. It is among the "
-                      + "drafts in Outlook too. Nothing was sent.")
+                      + $"drafts in Outlook too. Nothing was sent{(_isUnattended
+                          ? ". If it is to be sent, run its ./send last, with what this turn did written beside that call: there may be nobody to answer what it asks, "
+                            + "and the turn ends there."
+                          : ": run its ./send only if they told you to send it, and else say that it waits there.")}")
             : new FsResult<string>.Err(WhyNotWritten(spot, written.End));
     }
 

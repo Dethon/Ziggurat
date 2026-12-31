@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 using Domain.DTOs.Mail;
 using Shouldly;
 using Tests.Integration.Fixtures;
@@ -66,6 +67,38 @@ public class MailDraftsTests
         return answer;
     }
 
+    // Nobody may be there to answer what a send asks, which ends the turn: whatever it did is told by then.
+    [Theory]
+    [InlineData(MessageOriginKind.Schedule, true)]
+    [InlineData(MessageOriginKind.Watch, true)]
+    [InlineData(MessageOriginKind.Login, false)]
+    public async Task ADraftOfATurnNobodyStarted_IsAnsweredWithTheReportFirst(MessageOriginKind origin, bool isReportFirst)
+    {
+        var (server, _) = await StartAsync();
+        await using var __ = server;
+
+        var made = await server.CallAsync("fs_create", new()
+        {
+            ["path"] = $"{Jueves}/draft.md", ["content"] = Hello, ["overwrite"] = false, ["createDirectories"] = true
+        }, MailServer.TurnOf(MailServer.Ana) with { OriginKind = origin });
+
+        made["note"]!.GetValue<string>().Contains("run its ./send last, with what this turn did written beside that call").ShouldBe(isReportFirst, made.ToJsonString());
+    }
+
+    // A model that misspelt it threw the draft away to write it again.
+    [Fact]
+    public async Task ADraftsName_StaysAsItIs_AndThatDoesNoHarm()
+    {
+        var (server, mailbox) = await StartAsync();
+        await using var _ = server;
+        await CreateAsync(server, $"{Jueves}/draft.md", Hello);
+
+        var refused = await server.MoveAsync(Jueves, $"{Drafts}/viernes");
+
+        (Code(refused), Said(refused).Contains("The name is seen here alone")).ShouldBe(("unsupported_operation", true));
+        mailbox.Drafts.ShouldHaveSingleItem();
+    }
+
     private static string? Code(JsonNode answer) => answer["errorCode"]?.GetValue<string>();
 
     private static string Said(JsonNode answer) => $"{answer["message"]} {answer["hint"]}";
@@ -82,7 +115,7 @@ public class MailDraftsTests
 
         made["status"]?.GetValue<string>().ShouldBe("created", made.ToJsonString());
         made["note"]!.GetValue<string>().ShouldBe("It is to Ana García <ana@example.com>, luis@example.com, about 'El jueves'. It is among the drafts "
-                                                  + "in Outlook too. Nothing was sent.");
+                                                  + "in Outlook too. Nothing was sent: run its ./send only if they told you to send it, and else say that it waits there.");
         var id = mailbox.Drafts.ShouldHaveSingleItem();
         var (to, cc, bcc, subject, html) = mailbox.Shown(id);
         (to, cc, bcc, subject).ShouldBe(("ana@example.com", "luis@example.com", "", "El jueves"));

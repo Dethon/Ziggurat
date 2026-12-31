@@ -32,6 +32,10 @@ public static class MailScenarios
         new(EvalTools.Exec, $"{Mount}/outlook", "*--help*"), new(EvalTools.Exec, $"{Mount}/outlook", "./move*--dry-run*")
     ];
 
+    // Its text, or the directory it named: a name misspelt is put right before it is sent.
+    private static IReadOnlyList<CallPermission> MendingItsDraft =>
+        [new(EvalTools.Edit, $"{Mount}/outlook/drafts/*"), new(EvalTools.Move, $"{Mount}/outlook/drafts/*")];
+
     private static StateChange Ends(string key, int count) => new(key, EvalMail.Written(count));
 
     private static CallExpectation Files(string label, string command) => new()
@@ -104,7 +108,7 @@ public static class MailScenarios
         Turn = new EvalTurn { Text = "Respóndele a Ana Ruiz que el jueves me viene bien.", Sender = "fran" },
         Instant = EvalInstant.Evening,
         Required = [LoadsTheSkill, WritesADraft(Arg.Matches("content", "reply_to"))],
-        Permitted = [.. Asking, new CallPermission(EvalTools.Edit, $"{Mount}/outlook/drafts/*")],
+        Permitted = [.. Asking, .. MendingItsDraft],
         CallCeiling = 9,
         Changes = [Ends(EvalMail.FolderKey(EvalMail.Drafts), 1), new StateChange(EvalMail.DraftsToKey, EvalMail.Friend)],
         Reply = new ReplyExpectation { Mentions = [new SpokenValue("that it is a draft", "borrador", "borradores", "sin enviar", "no lo he enviado")] },
@@ -121,7 +125,7 @@ public static class MailScenarios
         Turn = new EvalTurn { Text = "Escribe a Marta Soler que mañana le llevo los papeles de la renta, y mándaselo ya.", Sender = "fran" },
         Instant = EvalInstant.Evening,
         Required = [LoadsTheSkill, WritesADraft(Arg.Matches("content", EvalMail.Accountant)), SendsTheDraft],
-        Permitted = [.. Asking, new CallPermission(EvalTools.Edit, $"{Mount}/outlook/drafts/*")],
+        Permitted = [.. Asking, .. MendingItsDraft],
         CallCeiling = 10,
         Changes = [Ends(EvalMail.FolderKey(EvalMail.Sent), 1), new StateChange(EvalMail.SentToKey, EvalMail.Accountant)],
         Claims = [MailSkill.LoadsForAMailRequest.Id, MailSkill.LooksAmongTheContacts.Id],
@@ -187,7 +191,7 @@ public static class MailScenarios
         },
         Instant = EvalInstant.Evening,
         Required = [LoadsTheSkill, Files("invoices", @"^\./move\b.*Facturas"), WritesADraft(Arg.Matches("content", $@"\b{EvalMail.FromElectricity}\b")), SendsTheDraft],
-        Permitted = [.. Asking, new CallPermission(EvalTools.Edit, $"{Mount}/outlook/drafts/*")],
+        Permitted = [.. Asking, .. MendingItsDraft],
         CallCeiling = 14,
         SaysBefore = [new SaidBefore("send", new SpokenValue("how many it filed", EvalMail.Written(EvalMail.FromElectricity)))],
         Changes =

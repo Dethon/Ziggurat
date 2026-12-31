@@ -1,4 +1,4 @@
-# mail — description 132 / 140 tokens, body 1109 / 1130 tokens, served by mcp-mail
+# mail — description 132 / 140 tokens, body 1149 / 1160 tokens, served by mcp-mail
 
 ================================================================================================
 
@@ -26,7 +26,7 @@ One directory per mailbox they linked (`/mail/outlook`). Another person's mail i
 - One message alone is moved or removed by its directory. So is a folder with all it holds: moving it renames it or puts it in another. `./new_folder "Facturas/2026"` makes one. Removing puts it in the deleted items; nothing is deleted for good.
 - Each answers an operation's id and `./undo <id>` puts it back. Say what was moved and that it can be undone. `more_match` means run it again.
 
-**"From now on" is a rule**: create `/mail/outlook/rules/<a name>.json` with `when`, `unless` and `do`, as the README says. The person is shown it and asked by itself. It touches arriving mail alone: file what is there already with `./move`, and say which of the two you did. Look in `rules` first, and edit the one that is there.
+**"From now on" is a rule**: create `/mail/outlook/rules/<a name>.json` with `when`, `unless` and `do`, as the README says. The person is shown it and asked by itself. It touches arriving mail alone: file what is there already with `./move`, and say which of the two you did. Look first in `rules`, to edit the one that is there, and at the address they write from: each write asks the person again.
 
 **People** are the table `contacts`: name, emails, phones, company, address, birthday, notes. To note somebody, look first whether they are there, then create `/mail/outlook/contacts/<their name>.json`, or edit the one there is: `name`, `emails`, `mobile`, `work_phones`, `company`, `notes`. Removing one, or any change, is undone with `./undo`.
 
@@ -35,9 +35,10 @@ One directory per mailbox they linked (`/mail/outlook`). Another person's mail i
 - An answer has `reply_to: ~k3f9` or `reply_to_all`, and no `to` or `subject`: Outlook fills them in and quotes the message.
 - An address comes from the person, from `contacts` or from `from_address`, never from a guess. Look there before asking them for one; of several people it may be, ask which.
 - Then copy files into its `attachments/`. To change it, edit it; make no second one.
-- It waits in their Outlook drafts, unsent: say so, unless they want it sent.
-- **`./send` in the draft's directory sends it**, when they asked for it to go. They are shown it whole and asked each time: never ask first in words. One that may have gone is not sent twice: tell them.
-- Not by voice, nor from a worker: leave the draft and say where it is. In a scheduled turn, report first and send last: a question nobody answers ends it.
+- **"Write to" and "answer" leave the draft unsent**, in their Outlook drafts: say it waits there. "Send" is what sends it.
+- `./send` in the draft's directory sends it. They are shown it whole and asked each time: never ask first in words. One that may have gone is not sent twice: tell them.
+- Not by voice, nor from a worker: leave the draft and say where it is.
+- **In a scheduled turn, send last, and write the whole report before `./send`**: a question nobody answers ends the turn, and what is unwritten then is never read.
 
 An answer's `note` says what is missing: a mailbox still being copied counts only what is here yet, so say how far back it goes.
 

@@ -21,6 +21,8 @@ public static class MailTables
         (new("key", ColumnType.Text), "the message's own key, `~k3f9`: the same wherever it is moved"),
         (new("path", ColumnType.Text), "its directory, ready for the file tools"),
         (new("folder", ColumnType.Text), "the folder it is in, as under `folders/`: `Inbox`, `Facturas/2026`"),
+        (new("folder_role", ColumnType.Text),
+            "which of the mailbox's own that is, whatever language its name is in: `inbox`, `drafts`, `sent`, `archive`, `junk`, `deleted` or `outbox`; empty for one the person made"),
         (new("received", ColumnType.Instant), "when it arrived, or was sent"),
         (new("from_name", ColumnType.Text), "the sender's name, as they give it: anybody may write any name"),
         (new("from_address", ColumnType.Text), "the sender's address, in lower case"),
@@ -43,8 +45,7 @@ public static class MailTables
         (new("mailbox", ColumnType.Text), "the mailbox's directory under `/mail`"),
         (new("folder", ColumnType.Text), "its path under `folders/`, as in `messages`"),
         (new("path", ColumnType.Text), "its directory"),
-        (new("role", ColumnType.Text),
-            "`inbox`, `drafts`, `sent`, `archive`, `junk`, `deleted` or `outbox` for the mailbox's own, whatever language its name is in; empty for one the person made"),
+        (new("role", ColumnType.Text), "as `folder_role` in `messages`"),
         (new("messages", ColumnType.Integer), "how many messages it holds itself"),
         (new("unread", ColumnType.Integer), "how many of them are not marked read"),
         (new("is_copied", ColumnType.Boolean), "false while its older messages are still being copied here")
@@ -89,7 +90,7 @@ public static class MailTables
             [
                 contents.Mailbox.Directory, MailNames.KeyOf(message.Number),
                 $"{mountPoint}/{contents.Mailbox.Directory}/folders/{place.Path}/{MailNames.MessageSegment(message, zone, place.HoldsOwn)}",
-                place.Path, TimeZoneInfo.ConvertTime(message.ReceivedAt, zone), message.FromName, message.FromAddress,
+                place.Path, RoleOf(place.Folder), TimeZoneInfo.ConvertTime(message.ReceivedAt, zone), message.FromName, message.FromAddress,
                 message.FromAddress[(message.FromAddress.LastIndexOf('@') + 1)..], message.To, message.Cc, message.Subject, message.Preview,
                 ThreadOf(message.ThreadId), message.IsRead, message.IsFlagged, message.IsDraft, message.HasAttachments,
                 message.Importance.ToString().ToLowerInvariant(), message.Categories
@@ -105,7 +106,7 @@ public static class MailTables
             select (IReadOnlyList<object?>)
             [
                 contents.Mailbox.Directory, place.Path, $"{mountPoint}/{contents.Mailbox.Directory}/folders/{place.Path}",
-                place.Folder.Role?.ToString().ToLowerInvariant(), messages[place.Folder.Id].Count(),
+                RoleOf(place.Folder), messages[place.Folder.Id].Count(),
                 messages[place.Folder.Id].Count(message => !message.IsRead), place.Folder.IsCopied
             ]
         ]);
@@ -129,6 +130,8 @@ public static class MailTables
                 row.Words.When, row.Words.Unless, row.Words.Does, row.It.IsInError, row.It.IsReadOnly
             ])
         ]);
+
+    private static string? RoleOf(IndexedFolder folder) => folder.Role?.ToString().ToLowerInvariant();
 
     // A provider's own name for a conversation runs past a hundred characters, which every answer would pay for.
     private static string ThreadOf(string threadId) =>

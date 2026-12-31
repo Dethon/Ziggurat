@@ -26,7 +26,7 @@ public sealed partial class MailFileSystem
         if (node is MailNode.Message { Written: not null })
         {
             return Fail<FsMoveResult>(ToolError.Codes.UnsupportedOperation, "A draft keeps its name and stays among the drafts until it is sent.",
-                "To throw it away, remove it.");
+                "The name is seen here alone, never by whom it is sent to: leave it as it is. To throw the draft away, remove it.");
         }
 
         if (node is MailNode.Folder folder)

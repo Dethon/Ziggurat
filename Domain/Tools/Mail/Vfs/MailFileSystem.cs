@@ -48,6 +48,9 @@ public sealed partial class MailFileSystem(
     private string? _agreed;
     private ICallHousehold? _household;
 
+    // The turn was started by a clock or by the home, so there may be nobody to answer what it asks.
+    private bool _isUnattended;
+
     // Asked once a call, which is one reading of the mailboxes however often it comes back to them.
     private Task<FsResult<Linked>>? _linked;
 
@@ -56,6 +59,7 @@ public sealed partial class MailFileSystem(
         var view = (MailFileSystem)MemberwiseClone();
         view._reader = Principal.Of(caller.Conversation)?.Account;
         view._agreed = caller.Agreed;
+        view._isUnattended = caller.Conversation?.OriginKind is MessageOriginKind.Schedule or MessageOriginKind.Watch;
         view._household = caller.Household;
         view._linked = null;
         return view;

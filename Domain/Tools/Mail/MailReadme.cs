@@ -154,8 +154,7 @@ public static class MailReadme
 
           ```sql
           select from_domain, count(*) as messages, count(*) filter (where not is_read) as unread
-          from messages join folders using (mailbox, folder)
-          where role = 'inbox' group by 1 order by 2 desc limit 20
+          from messages where folder_role = 'inbox' group by 1 order by 2 desc limit 20
           ```
 
           One conversation, oldest first:
