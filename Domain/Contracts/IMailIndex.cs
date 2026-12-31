@@ -22,6 +22,7 @@ public interface IMailIndex
 // Asked before the index is read: brings the person's mailboxes up to what is linked now, and what they hold up to now.
 public interface IMailUpkeep
 {
-    // Never throws for a provider or an accounts service that is away: what is kept answers.
-    Task FreshenAsync(Account owner, CancellationToken ct);
+    // Those of theirs it could not bring up to now, by their id, and why. Never throws for a provider or an accounts
+    // service that is away: what is kept answers.
+    Task<IReadOnlyDictionary<string, MailTrouble>> FreshenAsync(Account owner, CancellationToken ct);
 }

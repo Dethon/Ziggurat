@@ -1,11 +1,13 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Primitives;
 
 namespace Tests.Integration.Fixtures;
 
@@ -18,17 +20,28 @@ public sealed class FakeGraph : IAsyncDisposable
 
     private readonly ConcurrentDictionary<string, GraphMailbox> _tokens = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<string> _asked = new();
+    private readonly ConcurrentQueue<int> _batches = new();
     private WebApplication _app = null!;
     private int _port;
+    private int _under;
 
     public string Url => $"http://127.0.0.1:{_port}/v1.0/";
 
-    // Every path asked for, in order.
+    // Every address asked for, in order, on its own or inside a batch.
     public IReadOnlyList<string> Asked => [.. _asked];
+
+    // The most requests there were at once.
+    public int MostAtOnce { get; private set; }
+
+    // How many calls each batch held.
+    public IReadOnlyList<int> Batches => [.. _batches];
 
     // What the next requests are answered instead: how many of them, with which status and wait. Asked once `after` more
     // were served.
     public (int After, int Times, HttpStatusCode Status, int? RetryAfter) Failing { get; set; }
+
+    // The next batches are put off whole, none of their calls run.
+    public (int Times, int RetryAfter) RefusingBatches { get; set; }
 
     // Answers wait for this.
     public Task Holding { get; set; } = Task.CompletedTask;
@@ -42,9 +55,20 @@ public sealed class FakeGraph : IAsyncDisposable
             builder.Logging.ClearProviders();
             builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
             var app = builder.Build();
-            app.MapGet("/v1.0/me/mailFolders/delta", (HttpContext http, CancellationToken ct) => fake.AnswerAsync(http, fake.Folders, ct));
-            app.MapGet("/v1.0/me/mailFolders/{folder}/messages/delta", (HttpContext http, string folder, CancellationToken ct) =>
-                fake.AnswerAsync(http, mailbox => fake.Changes(http, mailbox, folder), ct));
+            app.Use(async (_, next) =>
+            {
+                fake.MostAtOnce = Math.Max(fake.MostAtOnce, Interlocked.Increment(ref fake._under));
+                try
+                {
+                    await next();
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref fake._under);
+                }
+            });
+            app.MapGet("/v1.0/{**rest}", (HttpContext http, CancellationToken ct) => fake.AnswerAsync(http, ct));
+            app.MapPost("/v1.0/$batch", (HttpContext http, CancellationToken ct) => fake.AnswerBatchAsync(http, ct));
             return app;
         });
         return fake;
@@ -60,10 +84,65 @@ public sealed class FakeGraph : IAsyncDisposable
         TestPort.Release(_port);
     }
 
-    private async Task<IResult> AnswerAsync(HttpContext http, Func<GraphMailbox, IResult> served, CancellationToken ct)
+    private async Task<IResult> AnswerAsync(HttpContext http, CancellationToken ct)
     {
-        _asked.Enqueue(http.Request.Path + http.Request.QueryString);
         await Holding.WaitAsync(ct);
+        var answer = Serve(MailboxOf(http), http.Request.Path + http.Request.QueryString, http.Request.Headers["Prefer"].ToString());
+        return Written(http, answer);
+    }
+
+    // Its calls in turn where each waits for the one before, one that failed leaving the next not run. Those that wait for
+    // none run side by side, and Outlook puts off all but about four of them. The answers come in no order worth keeping.
+    private async Task<IResult> AnswerBatchAsync(HttpContext http, CancellationToken ct)
+    {
+        await Holding.WaitAsync(ct);
+        if (RefusingBatches is { Times: > 0 } refusing)
+        {
+            RefusingBatches = refusing with { Times = refusing.Times - 1 };
+            return Written(http, Error(StatusCodes.Status429TooManyRequests, "TooManyRequests", refusing.RetryAfter));
+        }
+
+        if (MailboxOf(http) is not { } mailbox)
+        {
+            return Written(http, Error(StatusCodes.Status401Unauthorized, "InvalidAuthenticationToken"));
+        }
+
+        var calls = (await http.Request.ReadFromJsonAsync<JsonObject>(ct))!["requests"]!.AsArray().Select(call => call!).ToList();
+        _batches.Enqueue(calls.Count);
+        if (calls.Count > 20)
+        {
+            return Written(http, Error(StatusCodes.Status400BadRequest, "BadRequest"));
+        }
+
+        var statuses = new Dictionary<string, int>(StringComparer.Ordinal);
+        var sideBySide = 0;
+        var answers = new List<object>();
+        foreach (var call in calls)
+        {
+            var id = call["id"]!.GetValue<string>();
+            var waitsFor = call["dependsOn"]?.AsArray().Select(one => one!.GetValue<string>()).ToList() ?? [];
+            var answer = waitsFor.Any(one => statuses[one] >= 400) ? Error(StatusCodes.Status424FailedDependency, "FailedDependency")
+                : waitsFor.Count == 0 && ++sideBySide > 4 ? Error(StatusCodes.Status429TooManyRequests, "ApplicationThrottled", 5)
+                : Serve(mailbox, "/v1.0" + call["url"]!.GetValue<string>(), call["headers"]?["Prefer"]?.GetValue<string>() ?? "");
+            statuses[id] = answer.Status;
+            answers.Add(new
+            {
+                id,
+                status = answer.Status,
+                headers = answer.RetryAfter is { } wait
+                    ? new Dictionary<string, string> { ["Retry-After"] = wait.ToString(CultureInfo.InvariantCulture) }
+                    : [],
+                body = answer.Body
+            });
+        }
+
+        answers.Reverse();
+        return Results.Json(new { responses = answers });
+    }
+
+    private Answer Serve(GraphMailbox? mailbox, string address, string prefer)
+    {
+        _asked.Enqueue(address);
         if (Failing is { Times: > 0 } failing)
         {
             if (failing.After > 0)
@@ -73,21 +152,29 @@ public sealed class FakeGraph : IAsyncDisposable
             else
             {
                 Failing = failing with { Times = failing.Times - 1 };
-                if (failing.RetryAfter is { } wait)
-                {
-                    http.Response.Headers.RetryAfter = wait.ToString(CultureInfo.InvariantCulture);
-                }
-
-                return Error((int)failing.Status, "Failing");
+                return Error((int)failing.Status, "Failing", failing.RetryAfter);
             }
         }
 
-        return _tokens.TryGetValue(http.Request.Headers.Authorization.ToString().Replace("Bearer ", ""), out var mailbox)
-            ? served(mailbox)
-            : Error(StatusCodes.Status401Unauthorized, "InvalidAuthenticationToken");
+        var (path, query) = address.Split('?', 2) is [var before, var after] ? (before, after) : (address, "");
+        return mailbox switch
+        {
+            null => Error(StatusCodes.Status401Unauthorized, "InvalidAuthenticationToken"),
+            { HasNoMailbox: true } => Error(StatusCodes.Status404NotFound, "MailboxNotEnabledForRESTAPI"),
+            _ => path.Split('/', StringSplitOptions.RemoveEmptyEntries)[1..] switch
+            {
+                ["me", "mailFolders", "delta"] => Folders(mailbox),
+                ["me", "mailFolders", var folder, "messages", "delta"] =>
+                    Changes(mailbox, Uri.UnescapeDataString(folder), QueryHelpers.ParseQuery(query), prefer),
+                _ => Error(StatusCodes.Status400BadRequest, "BadRequest")
+            }
+        };
     }
 
-    private IResult Folders(GraphMailbox mailbox) => Results.Json(new Dictionary<string, object?>
+    private GraphMailbox? MailboxOf(HttpContext http) =>
+        _tokens.GetValueOrDefault(http.Request.Headers.Authorization.ToString().Replace("Bearer ", ""));
+
+    private Answer Folders(GraphMailbox mailbox) => new(StatusCodes.Status200OK, new Dictionary<string, object?>
     {
         ["value"] = mailbox.Folders.Select(folder => new
         {
@@ -99,10 +186,8 @@ public sealed class FakeGraph : IAsyncDisposable
         ["@odata.deltaLink"] = $"{Url}me/mailFolders/delta?$deltatoken=folders"
     });
 
-    private IResult Changes(HttpContext http, GraphMailbox mailbox, string folder)
+    private Answer Changes(GraphMailbox mailbox, string folder, Dictionary<string, StringValues> asked, string prefer)
     {
-        var asked = QueryHelpers.ParseQuery(http.Request.QueryString.Value);
-        var prefer = http.Request.Headers["Prefer"].ToString();
         if (mailbox.Folders.All(f => f.Id != folder))
         {
             return Error(StatusCodes.Status404NotFound, "ErrorItemNotFound");
@@ -123,7 +208,7 @@ public sealed class FakeGraph : IAsyncDisposable
             : mailbox.Everything(folder, size);
         return page is null
             ? Error(StatusCodes.Status400BadRequest, "BadRequest")
-            : Results.Json(new Dictionary<string, object?>
+            : new Answer(StatusCodes.Status200OK, new Dictionary<string, object?>
             {
                 ["value"] = page.Value.Entries.Select(entry => immutable
                     ? entry
@@ -133,7 +218,20 @@ public sealed class FakeGraph : IAsyncDisposable
             });
     }
 
-    private static IResult Error(int status, string code) => Results.Json(new { error = new { code, message = "" } }, statusCode: status);
+    private static IResult Written(HttpContext http, Answer answer)
+    {
+        if (answer.RetryAfter is { } wait)
+        {
+            http.Response.Headers.RetryAfter = wait.ToString(CultureInfo.InvariantCulture);
+        }
+
+        return Results.Json(answer.Body, statusCode: answer.Status);
+    }
+
+    private static Answer Error(int status, string code, int? retryAfter = null) =>
+        new(status, new { error = new { code, message = "" } }, retryAfter);
+
+    private sealed record Answer(int Status, object Body, int? RetryAfter = null);
 }
 
 public sealed record GraphFolder(string Id, string Name, string? ParentId, string? WellKnownName);
@@ -156,6 +254,7 @@ public sealed class GraphMailbox
     private readonly Dictionary<string, (IReadOnlyList<Dictionary<string, object?>> Left, int Since)> _pages = new(StringComparer.Ordinal);
     private int _epoch;
     private int _received;
+    private int _made;
 
     public IReadOnlyList<GraphFolder> Folders
     {
@@ -172,9 +271,21 @@ public sealed class GraphMailbox
     {
         lock (_gate)
         {
-            var folder = new GraphFolder($"f-{_folders.Count}", name, parent, null);
+            var folder = new GraphFolder($"f-made-{++_made}", name, parent, null);
             _folders.Add(folder);
             return folder.Id;
+        }
+    }
+
+    // The account has no mailbox, as one made with another provider's address has none.
+    public bool HasNoMailbox { get; init; }
+
+    public void RenameFolder(string id, string name)
+    {
+        lock (_gate)
+        {
+            var at = _folders.FindIndex(folder => folder.Id == id);
+            _folders[at] = _folders[at] with { Name = name };
         }
     }
 

@@ -185,7 +185,7 @@ public class MailCopyTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var server = await MailServer.StartAsync(settings => settings with
         {
-            Upkeep = settings.Upkeep with { FirstAnswer = TimeSpan.FromMilliseconds(50) }
+            Upkeep = settings.Upkeep with { AnswerWithin = TimeSpan.FromMilliseconds(50) }
         });
         Fill(server.Links.Link(MailServer.Ana).Mailbox, 5);
         server.Graph.Holding = release.Task;
@@ -193,7 +193,7 @@ public class MailCopyTests
         var answer = await server.QueryAsync("select count(*) from messages");
 
         answer["rows"]!.ToJsonString().ShouldBe("[[0]]");
-        answer["note"]!.GetValue<string>().ShouldContain("only just linked");
+        answer["note"]!.GetValue<string>().ShouldContain("nothing of it is here yet");
         release.SetResult();
         // What the question began goes on, and a pass waits its turn behind it.
         await server.CopyAsync();

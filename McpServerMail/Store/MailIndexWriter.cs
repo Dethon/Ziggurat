@@ -61,12 +61,10 @@ public sealed class MailIndexWriter(MailStore store, IDbContextFactory<MailDbCon
     {
         await using var db = For(mailbox);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var now = clock.GetUtcNow();
         var kept = await db.Folders.Where(f => f.MailboxId == mailbox.Id).ToDictionaryAsync(f => f.ProviderId, ct);
         var gone = kept.Values.ExceptBy(folders.Select(f => f.Id), f => f.ProviderId).ToList();
         var goneIds = gone.Select(f => (int?)f.Id).ToList();
-        await db.Messages.Where(m => goneIds.Contains(m.FolderId)).ExecuteUpdateAsync(
-            set => set.SetProperty(m => m.FolderId, (int?)null).SetProperty(m => m.LeftAt, now), ct);
+        await LeaveAsync(db.Messages.Where(m => goneIds.Contains(m.FolderId)), ct);
         db.Folders.RemoveRange(gone);
         foreach (var folder in folders)
         {
@@ -83,18 +81,23 @@ public sealed class MailIndexWriter(MailStore store, IDbContextFactory<MailDbCon
             }
         }
 
-        (await db.Mailboxes.SingleAsync(m => m.Id == mailbox.Id, ct)).FoldersAt = now;
+        (await db.Mailboxes.SingleAsync(m => m.Id == mailbox.Id, ct)).BegunAt ??= clock.GetUtcNow();
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<Folder>> FoldersAsync(Mailbox mailbox, CancellationToken ct)
+    {
+        await using var db = For(mailbox);
+        return await db.Folders.AsNoTracking().Where(f => f.MailboxId == mailbox.Id).OrderBy(f => f.Id).ToListAsync(ct);
     }
 
     // The folder whose first copy has reached back the least, so that everything newer than what is said to be missing is
     // here, whatever folder it is in; the mailbox's own first among those not begun. Null once every folder is copied.
     public async Task<Folder?> NextToCopyAsync(Mailbox mailbox, CancellationToken ct)
     {
-        await using var db = For(mailbox);
-        var filling = await db.Folders.AsNoTracking().Where(f => f.MailboxId == mailbox.Id && !f.IsCopied).ToListAsync(ct);
-        return filling
+        return (await FoldersAsync(mailbox, ct))
+            .Where(f => !f.IsCopied)
             .OrderByDescending(f => f.CopiedBackTo ?? DateTimeOffset.MaxValue)
             .ThenBy(f => f.Role ?? (MailFolderRole)int.MaxValue)
             .ThenBy(f => f.Id)
@@ -106,8 +109,13 @@ public sealed class MailIndexWriter(MailStore store, IDbContextFactory<MailDbCon
     {
         await using var db = For(mailbox);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Removed while it was asked about.
+        if (await db.Folders.SingleOrDefaultAsync(f => f.Id == folder.Id, ct) is not { } place)
+        {
+            return;
+        }
+
         var row = await db.Mailboxes.SingleAsync(m => m.Id == mailbox.Id, ct);
-        var place = await db.Folders.SingleAsync(f => f.Id == folder.Id, ct);
         var arrived = changes.Messages.Select(m => m.Id).ToList();
         var known = await db.Messages
             .Where(m => m.MailboxId == mailbox.Id && arrived.Contains(m.ProviderId))
@@ -121,13 +129,13 @@ public sealed class MailIndexWriter(MailStore store, IDbContextFactory<MailDbCon
                 db.Messages.Add(message);
             }
 
-            (message.FolderId, message.LeftAt) = (place.Id, null);
+            (message.FolderId, message.LeftAt, message.IsDoubted) = (place.Id, null, false);
             Lay(envelope, message);
         }
 
         // Only what is still here: one that already arrived in another folder is there.
-        await db.Messages.Where(m => m.MailboxId == mailbox.Id && m.FolderId == place.Id && changes.Left.Contains(m.ProviderId))
-            .ExecuteUpdateAsync(set => set.SetProperty(m => m.FolderId, (int?)null).SetProperty(m => m.LeftAt, clock.GetUtcNow()), ct);
+        await LeaveAsync(db.Messages.Where(m =>
+            m.MailboxId == mailbox.Id && m.FolderId == place.Id && changes.Left.Contains(m.ProviderId)), ct);
 
         if (!place.IsCopied)
         {
@@ -136,18 +144,50 @@ public sealed class MailIndexWriter(MailStore store, IDbContextFactory<MailDbCon
         }
 
         place.Cursor = changes.Cursor;
+        var isReadToItsEnd = place.IsReadAgain && !changes.More;
+        place.IsReadAgain &= changes.More;
         await db.SaveChangesAsync(ct);
+        if (isReadToItsEnd)
+        {
+            await LeaveAsync(db.Messages.Where(m => m.FolderId == place.Id && m.IsDoubted), ct);
+        }
+
         await transaction.CommitAsync(ct);
     }
 
-    // Its messages stay, and with them their keys: what the copy comes to again is laid over them.
-    public async Task CopyAgainAsync(Folder folder, Mailbox mailbox, CancellationToken ct)
+    // Read again from its start. Its messages stay, and with them their keys: what is come to again is laid over them, and
+    // what is not left while nobody could say so.
+    public async Task ReadAgainAsync(Folder folder, Mailbox mailbox, CancellationToken ct)
     {
         await using var db = For(mailbox);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Messages.Where(m => m.FolderId == folder.Id).ExecuteUpdateAsync(set => set.SetProperty(m => m.IsDoubted, true), ct);
         await db.Folders.Where(f => f.Id == folder.Id).ExecuteUpdateAsync(set => set
             .SetProperty(f => f.Cursor, (string?)null)
-            .SetProperty(f => f.IsCopied, false)
-            .SetProperty(f => f.CopiedBackTo, (DateTimeOffset?)null), ct);
+            .SetProperty(f => f.IsReadAgain, true)
+            .SetProperty(f => f.CopiedBackTo, f => f.IsCopied ? f.CopiedBackTo : null), ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    // The mailbox was, at that moment, as it is here. The first time is the end of its first copy, which is as old as its
+    // beginning.
+    public async Task RefreshedAsync(Mailbox mailbox, DateTimeOffset at, CancellationToken ct)
+    {
+        await using var db = For(mailbox);
+        await db.Mailboxes.Where(m => m.Id == mailbox.Id).ExecuteUpdateAsync(set => set.SetProperty(m => m.RefreshedAt, at), ct);
+    }
+
+    public async Task ForgetLeftAsync(DateTimeOffset before, CancellationToken ct)
+    {
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        await db.Messages.IgnoreQueryFilters().Where(m => m.LeftAt != null && m.LeftAt < before).ExecuteDeleteAsync(ct);
+    }
+
+    private async Task LeaveAsync(IQueryable<Message> messages, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        await messages.ExecuteUpdateAsync(
+            set => set.SetProperty(m => m.FolderId, (int?)null).SetProperty(m => m.LeftAt, now).SetProperty(m => m.IsDoubted, false), ct);
     }
 
     private MailDbContext For(Mailbox mailbox) => store.For(new Account(mailbox.TenantId, mailbox.UserId));

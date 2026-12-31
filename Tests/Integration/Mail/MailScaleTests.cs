@@ -65,7 +65,11 @@ public sealed class MailScaleTests(MailScaleTests.Big big) : IClassFixture<MailS
 
         public async Task InitializeAsync()
         {
-            Server = await MailServer.StartAsync();
+            // As it is once copied, however long these tests take.
+            Server = await MailServer.StartAsync(settings => settings with
+            {
+                Upkeep = settings.Upkeep with { AskedAge = TimeSpan.FromHours(1) }
+            });
             var mailbox = Server.Links.Link(MailServer.Ana).Mailbox;
             var newest = new DateTimeOffset(2026, 12, 31, 12, 0, 0, TimeSpan.Zero);
             foreach (var i in Enumerable.Range(0, Messages))

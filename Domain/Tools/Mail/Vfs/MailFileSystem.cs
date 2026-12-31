@@ -31,11 +31,15 @@ public sealed class MailFileSystem(
     private Account? _reader;
     private ICallHousehold? _household;
 
+    // Asked once a call, which is one reading of the mailboxes however often it comes back to them.
+    private Task<FsResult<Linked>>? _linked;
+
     public override FileSystemBackendBase For(FileSystemCaller caller)
     {
         var view = (MailFileSystem)MemberwiseClone();
         view._reader = Principal.Of(caller.Conversation)?.Account;
         view._household = caller.Household;
+        view._linked = null;
         return view;
     }
 
@@ -152,7 +156,7 @@ public sealed class MailFileSystem(
             return new FsResult<FsGlobResult>.Err(refused);
         }
 
-        if (!(await MailboxesAsync(ct)).TryGetValue(out var mailboxes, out var none))
+        if (!(await LinkedAsync(ct)).TryGetValue(out var linked, out var none))
         {
             return new FsResult<FsGlobResult>.Err(none);
         }
@@ -160,7 +164,7 @@ public sealed class MailFileSystem(
         var (dirsOnly, matches) = scope;
         var inside = GlobReach.Of(basePath, pattern);
         var zone = await ZoneAsync(ct);
-        var trees = await Task.WhenAll(mailboxes.Select(async mailbox => (Mailbox: mailbox, Tree: await TreeAsync(mailbox, ct))));
+        var trees = await Task.WhenAll(linked.Mailboxes.Select(async mailbox => (Mailbox: mailbox, Tree: await TreeAsync(mailbox, ct))));
         var messages = (await Task.WhenAll(trees.Select(async at => await MessagesInAsync(at.Mailbox,
                 [.. at.Tree.Folders.Where(place => inside($"{at.Mailbox.Directory}/{FoldersName}/{place.Path}"))], ct))))
             .SelectMany(found => found)
@@ -195,7 +199,7 @@ public sealed class MailFileSystem(
                         ? $"{found.Count} messages match and the newest are here. Ask about the rest with query on {MountPoint}, "
                           + "or narrow the listing by date: a name starts with its own, as 2026-12-3*."
                         : null,
-                    Unfinished(trees, zone))
+                    Standing(trees, linked.Troubles, zone))
             });
         });
     }
@@ -208,20 +212,20 @@ public sealed class MailFileSystem(
             return new FsResult<FsQueryResult>.Err(refused);
         }
 
-        if (!(await MailboxesAsync(ct)).TryGetValue(out var mailboxes, out var none))
+        if (!(await LinkedAsync(ct)).TryGetValue(out var linked, out var none))
         {
             return new FsResult<FsQueryResult>.Err(none);
         }
 
         var zone = await ZoneAsync(ct);
-        var contents = await Task.WhenAll(mailboxes.Select(mailbox => ContentsAsync(mailbox, ct)));
+        var contents = await Task.WhenAll(linked.Mailboxes.Select(mailbox => ContentsAsync(mailbox, ct)));
         var answered = await engine.QueryAsync(
             [MailTables.Messages(contents, MountPoint, zone), MailTables.Folders(contents, MountPoint)], zone, sql, maxRows, ct);
         return answered.TryGetValue(out var answer, out var error)
             ? new FsResult<FsQueryResult>.Ok(answer with
             {
                 Path = path,
-                Note = Unfinished([.. contents.Select(c => (c.Mailbox, c.Tree))], zone)
+                Note = Standing([.. contents.Select(c => (c.Mailbox, c.Tree))], linked.Troubles, zone)
             })
             : new FsResult<FsQueryResult>.Err(error.ErrorCode == ToolError.Codes.InvalidArgument
                 ? error with { Hint = $"{MountPoint}/{ReadmeName} explains every table and column." }
@@ -241,7 +245,7 @@ public sealed class MailFileSystem(
             return Found(new MailNode.Readme());
         }
 
-        if (!(await MailboxesAsync(ct)).TryGetValue(out var mailboxes, out var none))
+        if (!(await LinkedAsync(ct)).TryGetValue(out var linked, out var none))
         {
             return new FsResult<MailNode>.Err(none);
         }
@@ -251,7 +255,7 @@ public sealed class MailFileSystem(
             return Found(new MailNode.Root());
         }
 
-        return mailboxes.FirstOrDefault(m => m.Directory.Equals(segments[0], StringComparison.OrdinalIgnoreCase)) is not { } mailbox
+        return linked.Mailboxes.FirstOrDefault(m => m.Directory.Equals(segments[0], StringComparison.OrdinalIgnoreCase)) is not { } mailbox
             ? NotFound<MailNode>(path!)
             : segments[1..] switch
             {
@@ -293,18 +297,20 @@ public sealed class MailFileSystem(
     }
 
     // The person's mailboxes as they are now, or why there are none to answer from.
-    private async Task<FsResult<IReadOnlyList<IndexedMailbox>>> MailboxesAsync(CancellationToken ct)
+    private Task<FsResult<Linked>> LinkedAsync(CancellationToken ct) => _linked ??= AskLinkedAsync(ct);
+
+    private async Task<FsResult<Linked>> AskLinkedAsync(CancellationToken ct)
     {
         if (_reader is not { } reader)
         {
-            return Fail<IReadOnlyList<IndexedMailbox>>(ToolError.Codes.PermissionDenied, ForNobody);
+            return Fail<Linked>(ToolError.Codes.PermissionDenied, ForNobody);
         }
 
-        await upkeep.FreshenAsync(reader, ct);
+        var troubles = await upkeep.FreshenAsync(reader, ct);
         var mailboxes = await index.MailboxesAsync(reader, ct);
         return mailboxes.Count > 0
-            ? new FsResult<IReadOnlyList<IndexedMailbox>>.Ok(mailboxes)
-            : Fail<IReadOnlyList<IndexedMailbox>>(ToolError.Codes.Authentication, NoneLinked, WhereToLink);
+            ? new FsResult<Linked>.Ok(new Linked(mailboxes, troubles))
+            : Fail<Linked>(ToolError.Codes.Authentication, NoneLinked, WhereToLink);
     }
 
     private async Task<MailTree> TreeAsync(IndexedMailbox mailbox, CancellationToken ct) =>
@@ -333,27 +339,48 @@ public sealed class MailFileSystem(
     private static string PathOf(IndexedMailbox mailbox, MailPlace place, IndexedMessage message, TimeZoneInfo zone) =>
         $"{mailbox.Directory}/{FoldersName}/{place.Path}/{MailNames.MessageSegment(message, zone, place.HoldsOwn)}";
 
-    // What the index does not hold yet, or no longer keeps up with, or null where it is whole.
-    private string? Unfinished(IReadOnlyList<(IndexedMailbox Mailbox, MailTree Tree)> mailboxes, TimeZoneInfo zone) =>
-        Joined([.. mailboxes.Select(at => (at.Mailbox, Filling: at.Tree.Folders.Where(place => !place.Folder.IsCopied).ToList()) switch
-        {
-            ({ Ended: true } mailbox, _) =>
-                $"The sign-in of {MountPoint}/{mailbox.Directory} has ended, so what is here is what was last read of it: its person "
-                + "links it again under Mailboxes on their account page.",
-            ({ FoldersAt: null } mailbox, _) => $"{MountPoint}/{mailbox.Directory} was only just linked, and nothing of it is here yet.",
-            (_, { Count: 0 }) => null,
-            (var mailbox, var filling) when filling.Any(place => place.Folder.CopiedBackTo is null) =>
-                $"{MountPoint}/{mailbox.Directory} is still being copied for the first time, newest first: only its newest messages "
-                + "are here yet, and an answer counts those alone.",
-            (var mailbox, var filling) =>
-                $"{MountPoint}/{mailbox.Directory} is still being copied for the first time, newest first: every message since "
-                + $"{Reached(filling, zone)} is here, and older ones are not all."
-        })]);
+    // What an answer from the index leaves out: what it does not hold yet and how old it is, or null where it is the
+    // mailboxes as they are.
+    private string? Standing(
+        IReadOnlyList<(IndexedMailbox Mailbox, MailTree Tree)> mailboxes, IReadOnlyDictionary<string, MailTrouble> troubles,
+        TimeZoneInfo zone) =>
+        Joined([.. mailboxes.Select(at => StandingOf(
+            at.Mailbox, [.. at.Tree.Folders.Where(place => !place.Folder.IsCopied)],
+            troubles.TryGetValue(at.Mailbox.Id, out var trouble) ? trouble : null, zone))]);
 
-    // The minute after the oldest copied, since others may have come in the same one.
-    private static string Reached(IEnumerable<MailPlace> filling, TimeZoneInfo zone) =>
-        TimeZoneInfo.ConvertTime(filling.Max(place => place.Folder.CopiedBackTo)!.Value.AddMinutes(1), zone)
-            .ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+    private string? StandingOf(IndexedMailbox mailbox, IReadOnlyList<MailPlace> filling, MailTrouble? trouble, TimeZoneInfo zone)
+    {
+        var at = $"{MountPoint}/{mailbox.Directory}";
+        var asItWas = (mailbox.RefreshedAt ?? mailbox.BegunAt) is { } known
+            ? $"what is here is as it was at {Written(known, zone)}"
+            : "nothing of it is here";
+        return (mailbox, trouble) switch
+        {
+            ({ Ended: true }, _) =>
+                $"The sign-in of {at} has ended, so {asItWas}: its person links it again under Mailboxes on their account page.",
+            (_, MailTrouble.NoMailbox) =>
+                $"The account linked as {at} has no mailbox of its own, so there is no mail of it to read: its person links another "
+                + "under Mailboxes on their account page.",
+            ({ BegunAt: null }, _) => $"{at} was linked lately and nothing of it is here yet: ask again in a while.",
+            (_, MailTrouble.Behind) => Joined($"{at} could not be brought up to date just now, so {asItWas}.", Filling(at, filling, zone)),
+            _ => Filling(at, filling, zone)
+        };
+    }
+
+    private static string? Filling(string at, IReadOnlyList<MailPlace> filling, TimeZoneInfo zone) => filling switch
+    {
+        [] => null,
+        _ when filling.Any(place => place.Folder.CopiedBackTo is null) =>
+            $"{at} is still being copied for the first time, newest first: only its newest messages are here yet, and an answer "
+            + "counts those alone.",
+        // The minute after the oldest copied, since others may have come in the same one.
+        _ => $"{at} is still being copied for the first time, newest first: every message since "
+             + $"{Written(filling.Max(place => place.Folder.CopiedBackTo)!.Value.AddMinutes(1), zone)} is here, and older ones are "
+             + "not all."
+    };
+
+    private static string Written(DateTimeOffset at, TimeZoneInfo zone) =>
+        TimeZoneInfo.ConvertTime(at, zone).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
 
     private static string? Joined(params IReadOnlyList<string?> notes) =>
         notes.OfType<string>().ToList() is { Count: > 0 } said ? string.Join(' ', said) : null;
@@ -374,4 +401,6 @@ public sealed class MailFileSystem(
     private static string KeyOf(IndexedMailbox mailbox, TimeZoneInfo zone) => $"{mailbox.Id}@{zone.Id}";
 
     private static FsResult<MailNode> Found(MailNode node) => new FsResult<MailNode>.Ok(node);
+
+    private sealed record Linked(IReadOnlyList<IndexedMailbox> Mailboxes, IReadOnlyDictionary<string, MailTrouble> Troubles);
 }

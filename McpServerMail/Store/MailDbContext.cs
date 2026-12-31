@@ -35,6 +35,8 @@ public sealed class MailDbContext(DbContextOptions<MailDbContext> options) : DbC
         message.HasKey(m => new { m.MailboxId, m.Number });
         message.HasIndex(m => new { m.MailboxId, m.ProviderId }).IsUnique();
         message.HasIndex(m => new { m.FolderId, m.ReceivedAt });
+        // Those that left are few among all there are, and asked for every minute.
+        message.HasIndex(m => m.LeftAt).HasFilter($"\"{nameof(Message.LeftAt)}\" IS NOT NULL");
         message.Property(m => m.Importance).HasConversion<string>();
         message.HasOne(m => m.Folder).WithMany().HasForeignKey(m => m.FolderId).OnDelete(DeleteBehavior.SetNull);
         message.HasQueryFilter(m => m.Mailbox.UserId == OwnerUserId && m.Mailbox.TenantId == OwnerTenantId);

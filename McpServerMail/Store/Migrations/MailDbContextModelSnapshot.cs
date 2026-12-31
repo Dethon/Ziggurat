@@ -14,7 +14,7 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231135003_Initial";
+    public override string LastMigrationId => "20261231142539_Initial";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -34,6 +34,9 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsCopied")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsReadAgain")
                     .HasColumnType("INTEGER");
 
                 b.Property<int>("MailboxId")
@@ -71,14 +74,14 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<long?>("BegunAt")
+                    .HasColumnType("INTEGER");
+
                 b.Property<string>("Directory")
                     .IsRequired()
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("Ended")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long?>("FoldersAt")
                     .HasColumnType("INTEGER");
 
                 b.Property<int>("LastNumber")
@@ -91,6 +94,9 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Provider")
                     .IsRequired()
                     .HasColumnType("TEXT");
+
+                b.Property<long?>("RefreshedAt")
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("Stopped")
                     .HasColumnType("INTEGER");
@@ -148,6 +154,9 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<bool>("IsDoubted")
+                    .HasColumnType("INTEGER");
+
                 b.Property<bool>("IsDraft")
                     .HasColumnType("INTEGER");
 
@@ -180,6 +189,9 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.HasKey("MailboxId", "Number");
+
+                b.HasIndex("LeftAt")
+                    .HasFilter("\"LeftAt\" IS NOT NULL");
 
                 b.HasIndex("FolderId", "ReceivedAt");
 

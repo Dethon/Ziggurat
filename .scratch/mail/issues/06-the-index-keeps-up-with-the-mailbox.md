@@ -1,6 +1,6 @@
 # The index keeps up with the mailbox
 
-Status: ready-for-agent
+Status: done
 Blocked by: 05
 
 ## What
@@ -13,10 +13,10 @@ mailbox, waiting as it is told to.
 
 ## Done when
 
-- [ ] A message that arrived, moved, changed its read mark or was deleted, and a folder made, renamed or removed: each
+- [x] A message that arrived, moved, changed its read mark or was deleted, and a folder made, renamed or removed: each
       is seen on the next read.
-- [ ] A lost cursor starts that folder again, and its messages keep their keys.
-- [ ] Throttled whole or inside a batch, only what was throttled is asked again, after the wait it was given.
-- [ ] With the provider away, a read answers from the index and says how old it is.
-- [ ] The background pass skips a disabled member, a suspended household and an ended sign-in.
-- [ ] Two reads at once refresh once.
+- [x] A lost cursor starts that folder again, and its messages keep their keys.
+- [x] Throttled whole or inside a batch, only what was throttled is asked again, after the wait it was given.
+- [x] With the provider away, a read answers from the index and says how old it is.
+- [x] The background pass skips a disabled member, a suspended household and an ended sign-in.
+- [x] Two reads at once refresh once.

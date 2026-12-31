@@ -12,7 +12,10 @@ public sealed class SqliteMailIndex(MailStore store) : IMailIndex
         await using var db = store.For(owner);
         return await db.Mailboxes
             .OrderBy(m => m.Id)
-            .Select(m => new IndexedMailbox(m.LinkId, m.Directory, m.Provider, m.Address, m.FoldersAt, m.Ended))
+            .Select(m => new IndexedMailbox(m.LinkId, m.Directory, m.Provider, m.Address)
+            {
+                BegunAt = m.BegunAt, RefreshedAt = m.RefreshedAt, Ended = m.Ended
+            })
             .ToListAsync(ct);
     }
 

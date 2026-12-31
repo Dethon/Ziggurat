@@ -35,13 +35,15 @@ public sealed class MailServer : IAsyncDisposable
     private readonly RunningServer _server;
     private readonly string _directory;
 
-    private MailServer(RunningServer server, FakeGraph graph, StandInLinks links, CapturingLoggerProvider logs, string directory)
+    private MailServer(
+        RunningServer server, FakeGraph graph, StandInLinks links, ShiftedClock clock, CapturingLoggerProvider logs, string directory)
     {
-        (_server, Graph, Links, Logs, _directory) = (server, graph, links, logs, directory);
+        (_server, Graph, Links, Clock, Logs, _directory) = (server, graph, links, clock, logs, directory);
     }
 
     public FakeGraph Graph { get; }
     public StandInLinks Links { get; }
+    public ShiftedClock Clock { get; }
     internal CapturingLoggerProvider Logs { get; }
 
     public static async Task<MailServer> StartAsync(
@@ -51,6 +53,7 @@ public sealed class MailServer : IAsyncDisposable
         Directory.CreateDirectory(directory);
         var graph = await FakeGraph.StartAsync();
         var links = new StandInLinks(graph);
+        var clock = new ShiftedClock();
         // What a deployment writes, and whatever this server itself would say with its level turned down.
         var logs = new CapturingLoggerProvider((category, level) =>
             level >= LogLevel.Information || category.StartsWith(nameof(McpServerMail), StringComparison.Ordinal));
@@ -68,6 +71,7 @@ public sealed class MailServer : IAsyncDisposable
         {
             collection.ConfigureMail(settings);
             collection.Replace(ServiceDescriptor.Singleton<ILinkedMailboxes>(links));
+            collection.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
             collection.Replace(ServiceDescriptor.Singleton<IHouseholdConfiguration>(new EveryHouseholdIn(
                 TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid"),
                 zones: zones?.ToDictionary(z => z.Key, z => TimeZoneInfo.FindSystemTimeZoneById(z.Value)))));
@@ -77,7 +81,7 @@ public sealed class MailServer : IAsyncDisposable
                 d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(MailUpkeepLoop)));
             collection.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(logs));
         });
-        return new MailServer(server, graph, links, logs, directory);
+        return new MailServer(server, graph, links, clock, logs, directory);
     }
 
     public string Endpoint => _server.Endpoint;
@@ -187,6 +191,16 @@ public sealed class MailServer : IAsyncDisposable
     }
 }
 
+// The machine's time, and as much later as a test says.
+public sealed class ShiftedClock : TimeProvider
+{
+    private long _later;
+
+    public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + TimeSpan.FromTicks(Interlocked.Read(ref _later));
+
+    public void Advance(TimeSpan by) => Interlocked.Add(ref _later, by.Ticks);
+}
+
 // The accounts service's part: who linked what, and a token that opens it.
 public sealed class StandInLinks(FakeGraph graph) : ILinkedMailboxes
 {
@@ -209,13 +223,14 @@ public sealed class StandInLinks(FakeGraph graph) : ILinkedMailboxes
     // No mailbox is lent a way into any more.
     public void Refuse(MailboxRefusal reason) => _refusing = reason;
 
-    public (LinkedMailbox Link, GraphMailbox Mailbox) Link(Account person, string address = "ana@outlook.example")
+    public (LinkedMailbox Link, GraphMailbox Mailbox) Link(
+        Account person, string address = "ana@outlook.example", GraphMailbox? mailbox = null)
     {
         lock (_gate)
         {
             var link = new LinkedMailbox($"link-{_mailboxes.Count + 1}", person.TenantId, person.UserId, MailProviders.Outlook, address);
             _linked.Add(link);
-            return (link, _mailboxes[link.Id] = new GraphMailbox());
+            return (link, _mailboxes[link.Id] = mailbox ?? new GraphMailbox());
         }
     }
 

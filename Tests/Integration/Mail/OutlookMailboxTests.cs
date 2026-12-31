@@ -11,7 +11,7 @@ namespace Tests.Integration.Mail;
 
 public sealed class OutlookMailboxTests : MailProviderContract, IAsyncLifetime
 {
-    private readonly FakeTimeProvider _clock = new(Noon);
+    private readonly FakeTimeProvider _clock = new(_noon);
     private readonly HttpClient _http = new();
     private FakeGraph _graph = null!;
     private StandInLinks _links = null!;
@@ -62,16 +62,93 @@ public sealed class OutlookMailboxTests : MailProviderContract, IAsyncLifetime
         _links.Lent.ShouldBe(3);
     }
 
-    [Theory]
-    [InlineData(HttpStatusCode.TooManyRequests)]
-    [InlineData(HttpStatusCode.ServiceUnavailable)]
-    public async Task OutlookAskingToWait_SaysForHowLong(HttpStatusCode status)
+    // One throttled inside a batch, and those that waited for it and were not run, are asked again after the wait it named;
+    // what was answered is not.
+    [Fact]
+    public async Task PutOffInsideABatch_OnlyThatIsAskedAgain()
     {
-        var (_, provider) = Link();
-        _graph.Failing = (0, 1, status, 37);
+        var clock = new LeapingClock();
+        var (provider, folders) = WithFolders(12, clock);
+        _graph.Failing = (7, 1, HttpStatusCode.TooManyRequests, 3);
 
-        (await Should.ThrowAsync<MailUnavailableException>(() => provider.FoldersAsync(CancellationToken.None)))
-            .RetryAfter.ShouldBe(TimeSpan.FromSeconds(37));
+        var answers = await provider.ChangesAsync(folders, CancellationToken.None);
+
+        answers.Count.ShouldBe(12);
+        answers.ShouldAllBe(answer => answer is FolderAnswer.Changed);
+        _graph.Batches.ShouldBe([12, 5]);
+        _graph.Asked.GroupBy(address => address).Where(asked => asked.Count() > 1).ShouldHaveSingleItem().Count().ShouldBe(2);
+        clock.Waits.ShouldBe([TimeSpan.FromSeconds(3)]);
+    }
+
+    [Fact]
+    public async Task ABatchPutOffWhole_IsAskedAgainWhole()
+    {
+        var clock = new LeapingClock();
+        var (provider, folders) = WithFolders(12, clock);
+        _graph.RefusingBatches = (1, 3);
+
+        (await provider.ChangesAsync(folders, CancellationToken.None)).ShouldAllBe(answer => answer is FolderAnswer.Changed);
+
+        _graph.Asked.Count.ShouldBe(12);
+        clock.Waits.ShouldBe([TimeSpan.FromSeconds(3)]);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, 3, 3)]
+    [InlineData(HttpStatusCode.TooManyRequests, null, 5)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, 3, 3)]
+    public async Task AskedToWait_ItWaits_AndAsksAgain(HttpStatusCode status, int? said, int waited)
+    {
+        var clock = new LeapingClock();
+        var (provider, _) = WithFolders(0, clock);
+        _graph.Failing = (0, 2, status, said);
+
+        (await provider.FoldersAsync(CancellationToken.None)).ShouldNotBeEmpty();
+
+        clock.Waits.ShouldBe([TimeSpan.FromSeconds(waited), TimeSpan.FromSeconds(waited)]);
+    }
+
+    // Longer than anybody should wait: the question fails, and Outlook is asked nothing until then, by nobody.
+    [Fact]
+    public async Task AskedToWaitForLong_ItIsLeftAlone_UntilThen()
+    {
+        var clock = new LeapingClock();
+        var (provider, folders) = WithFolders(2, clock);
+        _graph.Failing = (0, 1, HttpStatusCode.TooManyRequests, 3600);
+
+        await Should.ThrowAsync<MailUnavailableException>(() => provider.FoldersAsync(CancellationToken.None));
+        await Should.ThrowAsync<MailUnavailableException>(() => provider.ChangesAsync(folders, CancellationToken.None));
+        _graph.Asked.Count.ShouldBe(1);
+        clock.Waits.ShouldBeEmpty();
+
+        clock.Leap(TimeSpan.FromHours(1));
+        (await provider.FoldersAsync(CancellationToken.None)).ShouldNotBeEmpty();
+    }
+
+    // Outlook takes four at once for one mailbox, and a batch of 20.
+    [Fact]
+    public async Task ManyFolders_GoInBatchesOfTwenty_FourAtATime()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (provider, folders) = WithFolders(110, TimeProvider.System);
+        _graph.Holding = release.Task;
+
+        var asked = provider.ChangesAsync(folders, CancellationToken.None);
+        await Eventually.Until(() => _graph.MostAtOnce == 4, "four batches under way");
+        release.SetResult();
+
+        (await asked).Count.ShouldBe(110);
+        _graph.Batches.Order().ShouldBe([10, 20, 20, 20, 20, 20]);
+        _graph.MostAtOnce.ShouldBe(4);
+        _graph.Asked.Distinct().Count().ShouldBe(110);
+    }
+
+    [Fact]
+    public async Task AnAccountWithNoMailbox_IsSaidToHaveNone()
+    {
+        var link = _links.Link(MailServer.Ana, mailbox: new GraphMailbox { HasNoMailbox = true }).Link;
+
+        await Should.ThrowAsync<NoMailboxException>(() => Open(link, _clock).FoldersAsync(CancellationToken.None));
     }
 
     // The token opens a person's whole mailbox: a way on that names another host, or another path of Graph's, is not
@@ -84,7 +161,8 @@ public sealed class OutlookMailboxTests : MailProviderContract, IAsyncLifetime
     {
         var (_, provider) = Link();
 
-        await Should.ThrowAsync<MailUnavailableException>(() => provider.ChangesAsync("f-inbox", cursor, CancellationToken.None));
+        await Should.ThrowAsync<MailUnavailableException>(
+            () => provider.ChangesAsync([new FolderCursor("f-inbox", cursor)], CancellationToken.None));
 
         _graph.Asked.ShouldBeEmpty();
     }
@@ -98,8 +176,65 @@ public sealed class OutlookMailboxTests : MailProviderContract, IAsyncLifetime
     private (GraphMailbox Mailbox, OutlookMailbox Provider) Link()
     {
         var (link, mailbox) = _links.Link(MailServer.Ana);
-        return (mailbox, new OutlookMailbox(
-            _http, link, _links, new OutlookSettings { GraphUrl = _graph.Url, PageSize = 10 }, _clock));
+        return (mailbox, Open(link, _clock));
+    }
+
+    private OutlookMailbox Open(LinkedMailbox link, TimeProvider clock)
+    {
+        var settings = new OutlookSettings { GraphUrl = _graph.Url, PageSize = 10 };
+        return new OutlookMailbox(new GraphCalls(_http, link, _links, settings, clock), settings);
+    }
+
+    private (OutlookMailbox Provider, IReadOnlyList<FolderCursor> Folders) WithFolders(int count, TimeProvider clock)
+    {
+        var (link, mailbox) = _links.Link(MailServer.Ana);
+        return (Open(link, clock), [.. Enumerable.Range(1, count).Select(i => new FolderCursor(mailbox.AddFolder($"folder {i}"), null))]);
+    }
+
+    // Whoever waits on it finds the time gone by.
+    private sealed class LeapingClock : TimeProvider
+    {
+        private readonly Lock _gate = new();
+        private readonly List<TimeSpan> _waits = [];
+        private DateTimeOffset _now = _noon;
+
+        public IReadOnlyList<TimeSpan> Waits
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return [.. _waits];
+                }
+            }
+        }
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            lock (_gate)
+            {
+                return _now;
+            }
+        }
+
+        public void Leap(TimeSpan by)
+        {
+            lock (_gate)
+            {
+                _now += by;
+            }
+        }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            lock (_gate)
+            {
+                _waits.Add(dueTime);
+                _now += dueTime;
+            }
+
+            return base.CreateTimer(callback, state, TimeSpan.Zero, period);
+        }
     }
 
     private sealed class Opened(OutlookMailboxTests tests, GraphMailbox mailbox, IMailProvider provider) : IMailbox

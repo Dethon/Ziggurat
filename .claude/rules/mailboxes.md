@@ -24,6 +24,8 @@ paths:
 - **A message's key is its own for good**: found by it in any folder, never given to another message, and kept through a move or a folder copied again. Numbers begin at random per linked mailbox, since an old conversation may hold keys of an index that is gone.
 - **No path of `/mail` leads an app to mail**: `SharedServers.KeptFromApps` keeps the server out of `ViewerRegistries` and gives it no name an ask could declare.
 - **Nothing a person or a sender wrote reaches a log or a metric**: not a subject, an address, a folder's name or a statement. The mount says so of itself (`IsPersonal`), and the agent measures its failures by code alone.
+- **Outlook is called through `GraphCalls` alone**: it holds each mailbox to four requests at once, sends several calls as a batch whose calls run in turn, and asks again only what was put off.
+- An answer older than it should be says so (`MailTrouble`, `RefreshedAt`); a provider that is away never fails a read.
 - An `IMailProvider` answers `MailProviderContract`. `FakeGraph` answers as the real one was seen to; what it is taught, try on the test account first.
 
 ## Microsoft, as seen on 2026-12-31 with a personal account

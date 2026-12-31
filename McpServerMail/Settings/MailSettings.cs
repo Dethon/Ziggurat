@@ -28,6 +28,9 @@ public record OutlookSettings
 
     // Messages asked for in one page of a folder's changes. Outlook answers 512 at most, whatever is asked (2026-12-31).
     public int PageSize { get; init; } = 500;
+
+    // The longest one question to Outlook waits, all in all, where it asks to be asked later. Past it the question fails.
+    public TimeSpan MostWait { get; init; } = TimeSpan.FromMinutes(1);
 }
 
 public record UpkeepSettings
@@ -35,12 +38,19 @@ public record UpkeepSettings
     // How often every mailbox linked anywhere is gone over: a new one begins its first copy, one unlinked is forgotten.
     public TimeSpan Every { get; init; } = TimeSpan.FromMinutes(1);
 
+    // How old what is kept of a mailbox may be when its person asks, and when nobody does.
+    public TimeSpan AskedAge { get; init; } = TimeSpan.FromMinutes(1);
+    public TimeSpan UnaskedAge { get; init; } = TimeSpan.FromMinutes(15);
+
     // How old the list of who linked what may be when a person asks.
     public TimeSpan LinkedAge { get; init; } = TimeSpan.FromSeconds(5);
 
-    // The most a person's question waits for a mailbox nothing is known of yet.
-    public TimeSpan FirstAnswer { get; init; } = TimeSpan.FromSeconds(15);
+    // The most a person's question waits for their mailboxes to be brought up to now.
+    public TimeSpan AnswerWithin { get; init; } = TimeSpan.FromSeconds(15);
 
-    // Mailboxes copied for the first time at once.
-    public int CopiesAtOnce { get; init; } = 4;
+    // How long a message that left its mailbox is still known, so that its key says so.
+    public TimeSpan LeftKept { get; init; } = TimeSpan.FromDays(30);
+
+    // Mailboxes gone over at once, where nobody asks.
+    public int MailboxesAtOnce { get; init; } = 4;
 }

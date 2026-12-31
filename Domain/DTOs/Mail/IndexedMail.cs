@@ -3,11 +3,15 @@ using JetBrains.Annotations;
 namespace Domain.DTOs.Mail;
 
 // A linked mailbox as the mail server keeps it. Directory is its place under /mail, the same for as long as it is linked.
-// FoldersAt is when its folders were last listed, null before the first time.
+// BegunAt is when its first copy began, null while nothing of it is known. RefreshedAt is when it was last as it is here,
+// null until that copy is whole.
 [PublicAPI]
-public sealed record IndexedMailbox(
-    string Id, string Directory, string Provider, string Address, DateTimeOffset? FoldersAt = null, bool Ended = false)
+public sealed record IndexedMailbox(string Id, string Directory, string Provider, string Address)
 {
+    public DateTimeOffset? BegunAt { get; init; }
+    public DateTimeOffset? RefreshedAt { get; init; }
+    public bool Ended { get; init; }
+
     public override string ToString() => $"{nameof(IndexedMailbox)} {{ Id = {Id}, Provider = {Provider} }}";
 }
 
@@ -42,4 +46,14 @@ public sealed record IndexedMessage
     public required string Categories { get; init; }
 
     public override string ToString() => $"{nameof(IndexedMessage)} {{ Number = {Number} }}";
+}
+
+// Why what is kept of a mailbox is not as the mailbox is now.
+public enum MailTrouble
+{
+    // It could not be asked, or not in the time a question waits.
+    Behind,
+
+    // The account that was linked has none.
+    NoMailbox
 }

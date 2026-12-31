@@ -20,7 +20,7 @@ internal sealed class InMemoryMailIndex(int messages, DateTimeOffset newest) : I
 
     public Task<IReadOnlyList<IndexedMailbox>> MailboxesAsync(Account owner, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<IndexedMailbox>>(
-            [new IndexedMailbox("link-1", "outlook", MailProviders.Outlook, "ana@outlook.example", newest)]);
+            [new IndexedMailbox("link-1", "outlook", MailProviders.Outlook, "ana@outlook.example") { BegunAt = newest, RefreshedAt = newest }]);
 
     public Task<IReadOnlyList<IndexedFolder>> FoldersAsync(Account owner, string mailboxId, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<IndexedFolder>>(
@@ -36,5 +36,6 @@ internal sealed class InMemoryMailIndex(int messages, DateTimeOffset newest) : I
 
 internal sealed class NoMailUpkeep : IMailUpkeep
 {
-    public Task FreshenAsync(Account owner, CancellationToken ct) => Task.CompletedTask;
+    public Task<IReadOnlyDictionary<string, MailTrouble>> FreshenAsync(Account owner, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<string, MailTrouble>>(new Dictionary<string, MailTrouble>());
 }

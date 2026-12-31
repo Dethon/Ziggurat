@@ -8,7 +8,7 @@ namespace Tests.Integration.Mail;
 // changes it as its person would.
 public abstract class MailProviderContract
 {
-    protected static readonly DateTimeOffset Noon = new(2026, 12, 31, 12, 0, 0, TimeSpan.Zero);
+    protected static readonly DateTimeOffset _noon = new(2026, 12, 31, 12, 0, 0, TimeSpan.Zero);
 
     protected interface IMailbox
     {
@@ -50,7 +50,7 @@ public abstract class MailProviderContract
     public async Task FromNoCursor_AFolderIsReadWhole_NewestFirst()
     {
         var mailbox = await OpenAsync();
-        var ids = Enumerable.Range(0, 25).Select(i => mailbox.Receive($"message {i}", Noon.AddHours(-i))).ToList();
+        var ids = Enumerable.Range(0, 25).Select(i => mailbox.Receive($"message {i}", _noon.AddHours(-i))).ToList();
 
         var (pages, _) = await ReadAsync(mailbox, cursor: null);
 
@@ -60,7 +60,7 @@ public abstract class MailProviderContract
         read.ShouldAllBe(m => m.IsWhole);
         var first = read[0];
         (first.Subject, first.ReceivedAt, first.IsRead, first.IsFlagged, first.IsDraft, first.HasAttachments, first.Importance)
-            .ShouldBe(("message 0", Noon, false, false, false, false, MailImportance.Normal));
+            .ShouldBe(("message 0", _noon, false, false, false, false, MailImportance.Normal));
         first.From.ShouldBe(new MailAddress("Iberdrola", "Facturas@iberdrola.example"));
         first.To.ShouldBe([new MailAddress("Ana", "ana@outlook.example")]);
         first.Cc.ShouldBe([]);
@@ -72,16 +72,16 @@ public abstract class MailProviderContract
     public async Task FromTheLastCursor_OnlyWhatHappenedSinceIsRead()
     {
         var mailbox = await OpenAsync();
-        var kept = mailbox.Receive("kept", Noon.AddHours(-3));
-        var moved = mailbox.Receive("moved", Noon.AddHours(-2));
-        var erased = mailbox.Receive("erased", Noon.AddHours(-1));
+        var kept = mailbox.Receive("kept", _noon.AddHours(-3));
+        var moved = mailbox.Receive("moved", _noon.AddHours(-2));
+        var erased = mailbox.Receive("erased", _noon.AddHours(-1));
         var (_, inbox) = await ReadAsync(mailbox, cursor: null);
         var (_, archive) = await ReadAsync(mailbox, cursor: null, mailbox.Archive);
 
         mailbox.MarkRead(kept);
         mailbox.Move(moved, mailbox.Archive);
         mailbox.Erase(erased);
-        var arrived = mailbox.Receive("new", Noon);
+        var arrived = mailbox.Receive("new", _noon);
         var (inInbox, onward) = await ReadAsync(mailbox, inbox);
         var (inArchive, _) = await ReadAsync(mailbox, archive, mailbox.Archive);
 
@@ -104,8 +104,7 @@ public abstract class MailProviderContract
 
         mailbox.LoseCursors();
 
-        await Should.ThrowAsync<MailCursorLostException>(
-            () => mailbox.Provider.ChangesAsync(mailbox.Inbox, cursor, CancellationToken.None));
+        (await AskAsync(mailbox, new FolderCursor(mailbox.Inbox, cursor))).ShouldBe([new FolderAnswer.CursorLost()]);
     }
 
     [Fact]
@@ -118,8 +117,32 @@ public abstract class MailProviderContract
 
         mailbox.RemoveFolder(folder);
 
-        await Should.ThrowAsync<MailFolderGoneException>(() => mailbox.Provider.ChangesAsync(folder, null, CancellationToken.None));
-        await Should.ThrowAsync<MailFolderGoneException>(() => mailbox.Provider.ChangesAsync(folder, cursor, CancellationToken.None));
+        (await AskAsync(mailbox, new FolderCursor(folder, null))).ShouldBe([new FolderAnswer.Gone()]);
+        (await AskAsync(mailbox, new FolderCursor(folder, cursor))).ShouldBe([new FolderAnswer.Gone()]);
+    }
+
+    // Each for itself, in the order asked: one that is gone or lost keeps nothing from the others.
+    [Fact]
+    public async Task SeveralFolders_AreAskedAtOnce()
+    {
+        var mailbox = await OpenAsync();
+        mailbox.AddFolder("Facturas", under: mailbox.Inbox);
+        var folder = (await mailbox.Provider.FoldersAsync(CancellationToken.None)).Single(f => f.Name == "Facturas").Id;
+        var id = mailbox.Receive("one", _noon);
+        var (_, lost) = await ReadAsync(mailbox, cursor: null);
+        mailbox.LoseCursors();
+        mailbox.RemoveFolder(folder);
+
+        var answers = await AskAsync(
+            mailbox, new FolderCursor(folder, null), new FolderCursor(mailbox.Inbox, null), new FolderCursor(mailbox.Inbox, lost),
+            new FolderCursor(mailbox.Archive, null));
+
+        answers.Count.ShouldBe(4);
+        answers[0].ShouldBeOfType<FolderAnswer.Gone>();
+        answers[1].ShouldBeOfType<FolderAnswer.Changed>().Changes.Messages.ShouldHaveSingleItem().Id.ShouldBe(id);
+        answers[2].ShouldBeOfType<FolderAnswer.CursorLost>();
+        answers[3].ShouldBeOfType<FolderAnswer.Changed>().Changes.Messages.ShouldBeEmpty();
+        (await mailbox.Provider.ChangesAsync([], CancellationToken.None)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -135,13 +158,17 @@ public abstract class MailProviderContract
             .Reason.ShouldBe(MailboxRefusal.Ended);
     }
 
+    private static Task<IReadOnlyList<FolderAnswer>> AskAsync(IMailbox mailbox, params FolderCursor[] asked) =>
+        mailbox.Provider.ChangesAsync(asked, CancellationToken.None);
+
     private static async Task<(IReadOnlyList<MailChanges> Pages, string Cursor)> ReadAsync(
         IMailbox mailbox, string? cursor, string? folder = null)
     {
         var pages = new List<MailChanges>();
         do
         {
-            pages.Add(await mailbox.Provider.ChangesAsync(folder ?? mailbox.Inbox, cursor, CancellationToken.None));
+            var answer = (await AskAsync(mailbox, new FolderCursor(folder ?? mailbox.Inbox, cursor))).ShouldHaveSingleItem();
+            pages.Add(answer.ShouldBeOfType<FolderAnswer.Changed>().Changes);
             cursor = pages[^1].Cursor;
         } while (pages[^1].More);
 

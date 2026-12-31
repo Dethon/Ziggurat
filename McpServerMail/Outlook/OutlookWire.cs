@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Domain.DTOs.Mail;
 
@@ -8,6 +9,10 @@ internal sealed record GraphPage<T>(
     [property: JsonPropertyName("value")] IReadOnlyList<T>? Value,
     [property: JsonPropertyName("@odata.nextLink")] string? NextLink,
     [property: JsonPropertyName("@odata.deltaLink")] string? DeltaLink);
+
+internal sealed record GraphBatch(IReadOnlyList<GraphPart>? Responses);
+
+internal sealed record GraphPart(string Id, int Status, IReadOnlyDictionary<string, string>? Headers, JsonElement Body);
 
 internal sealed record GraphRemoved(string? Reason);
 

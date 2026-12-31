@@ -24,8 +24,9 @@ public partial class Initial : Migration
                 Directory = table.Column<string>(type: "TEXT", nullable: false),
                 Ended = table.Column<bool>(type: "INTEGER", nullable: false),
                 Stopped = table.Column<bool>(type: "INTEGER", nullable: false),
-                LastNumber = table.Column<int>(type: "INTEGER", nullable: false),
-                FoldersAt = table.Column<long>(type: "INTEGER", nullable: true)
+                BegunAt = table.Column<long>(type: "INTEGER", nullable: true),
+                RefreshedAt = table.Column<long>(type: "INTEGER", nullable: true),
+                LastNumber = table.Column<int>(type: "INTEGER", nullable: false)
             },
             constraints: table =>
             {
@@ -45,7 +46,8 @@ public partial class Initial : Migration
                 Role = table.Column<string>(type: "TEXT", nullable: true),
                 Cursor = table.Column<string>(type: "TEXT", nullable: true),
                 IsCopied = table.Column<bool>(type: "INTEGER", nullable: false),
-                CopiedBackTo = table.Column<long>(type: "INTEGER", nullable: true)
+                CopiedBackTo = table.Column<long>(type: "INTEGER", nullable: true),
+                IsReadAgain = table.Column<bool>(type: "INTEGER", nullable: false)
             },
             constraints: table =>
             {
@@ -67,6 +69,7 @@ public partial class Initial : Migration
                 ProviderId = table.Column<string>(type: "TEXT", nullable: false),
                 FolderId = table.Column<int>(type: "INTEGER", nullable: true),
                 LeftAt = table.Column<long>(type: "INTEGER", nullable: true),
+                IsDoubted = table.Column<bool>(type: "INTEGER", nullable: false),
                 ThreadId = table.Column<string>(type: "TEXT", nullable: false),
                 ReceivedAt = table.Column<long>(type: "INTEGER", nullable: false),
                 FromName = table.Column<string>(type: "TEXT", nullable: false),
@@ -120,6 +123,12 @@ public partial class Initial : Migration
             name: "IX_Messages_FolderId_ReceivedAt",
             table: "Messages",
             columns: new[] { "FolderId", "ReceivedAt" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Messages_LeftAt",
+            table: "Messages",
+            column: "LeftAt",
+            filter: "\"LeftAt\" IS NOT NULL");
 
         migrationBuilder.CreateIndex(
             name: "IX_Messages_MailboxId_ProviderId",

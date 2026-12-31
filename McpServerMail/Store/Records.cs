@@ -21,10 +21,13 @@ public sealed class Mailbox
     public bool Ended { get; set; }
     public bool Stopped { get; set; }
 
+    // When its first copy began, and when it was last as it is here: null while nothing is known of it, and until that copy
+    // is whole.
+    public DateTimeOffset? BegunAt { get; set; }
+    public DateTimeOffset? RefreshedAt { get; set; }
+
     // The last number a message of it was given. It only grows, so a key never comes to name another message.
     public int LastNumber { get; set; }
-
-    public DateTimeOffset? FoldersAt { get; set; }
 }
 
 public sealed class Folder
@@ -41,6 +44,10 @@ public sealed class Folder
     public string? Cursor { get; set; }
     public bool IsCopied { get; set; }
     public DateTimeOffset? CopiedBackTo { get; set; }
+
+    // Its cursor was lost and it is being read again from its start: a message it does not come to (IsDoubted) left
+    // meanwhile.
+    public bool IsReadAgain { get; set; }
 }
 
 public sealed class Message
@@ -55,6 +62,7 @@ public sealed class Message
     public int? FolderId { get; set; }
     public Folder? Folder { get; init; }
     public DateTimeOffset? LeftAt { get; set; }
+    public bool IsDoubted { get; set; }
 
     public string ThreadId { get; set; } = "";
     public DateTimeOffset ReceivedAt { get; set; }

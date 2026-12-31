@@ -345,15 +345,15 @@ public partial class LinkedMailboxTests : IAsyncLifetime
         await ana.GetAsync(Local(_outlook.Approve(await StartedAsync(ana))));
         var mailbox = (await LinkedAsync(server)).ShouldHaveSingleItem();
         DateTimeOffset? now = server.Clock.GetUtcNow();
-        await StopAsync(now);
+        await stopAsync(now);
 
         (await RefusalAsync(server, mailbox)).ShouldBe(MailboxRefusal.Stopped);
         (await LinkedAsync(server)).ShouldBe([mailbox with { Stopped = true }]);
 
-        await StopAsync(null);
+        await stopAsync(null);
         (await LentAsync(server, mailbox)).Token.ShouldNotBeNull();
 
-        Task StopAsync(DateTimeOffset? since) => server.ChangeAsync(async db =>
+        Task stopAsync(DateTimeOffset? since) => server.ChangeAsync(async db =>
         {
             if (why == "disabled")
             {

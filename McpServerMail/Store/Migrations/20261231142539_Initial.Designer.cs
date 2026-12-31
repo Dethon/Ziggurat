@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace McpServerMail.Store.Migrations;
 
 [DbContext(typeof(MailDbContext))]
-[Migration("20261231135003_Initial")]
+[Migration("20261231142539_Initial")]
 partial class Initial
 {
     /// <inheritdoc />
@@ -32,6 +32,9 @@ partial class Initial
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsCopied")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsReadAgain")
                     .HasColumnType("INTEGER");
 
                 b.Property<int>("MailboxId")
@@ -69,14 +72,14 @@ partial class Initial
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<long?>("BegunAt")
+                    .HasColumnType("INTEGER");
+
                 b.Property<string>("Directory")
                     .IsRequired()
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("Ended")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long?>("FoldersAt")
                     .HasColumnType("INTEGER");
 
                 b.Property<int>("LastNumber")
@@ -89,6 +92,9 @@ partial class Initial
                 b.Property<string>("Provider")
                     .IsRequired()
                     .HasColumnType("TEXT");
+
+                b.Property<long?>("RefreshedAt")
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("Stopped")
                     .HasColumnType("INTEGER");
@@ -146,6 +152,9 @@ partial class Initial
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<bool>("IsDoubted")
+                    .HasColumnType("INTEGER");
+
                 b.Property<bool>("IsDraft")
                     .HasColumnType("INTEGER");
 
@@ -178,6 +187,9 @@ partial class Initial
                     .HasColumnType("TEXT");
 
                 b.HasKey("MailboxId", "Number");
+
+                b.HasIndex("LeftAt")
+                    .HasFilter("\"LeftAt\" IS NOT NULL");
 
                 b.HasIndex("FolderId", "ReceivedAt");
 

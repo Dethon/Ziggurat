@@ -8,6 +8,23 @@ namespace Domain.DTOs.Mail;
 public sealed record MailChanges(
     IReadOnlyList<MailEnvelope> Messages, IReadOnlyList<string> Left, string Cursor, bool More);
 
+// Where a folder is read on from: the cursor its last page answered, or null for its start.
+[PublicAPI]
+public sealed record FolderCursor(string FolderId, string? Cursor);
+
+// What a provider says of one folder it was asked about.
+[PublicAPI]
+public abstract record FolderAnswer
+{
+    public sealed record Changed(MailChanges Changes) : FolderAnswer;
+
+    // It no longer knows the cursor: the folder is read again from its start.
+    public sealed record CursorLost : FolderAnswer;
+
+    // The folder is not there any more.
+    public sealed record Gone : FolderAnswer;
+}
+
 // A message without its text. A change says only what changed, so a null here is "as it was"; a message seen for the
 // first time says everything (IsWhole).
 [PublicAPI]
