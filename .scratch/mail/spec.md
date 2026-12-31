@@ -23,6 +23,7 @@ fetches it.
 ```
 /mail/README.md                                the tables, the paths, the actions
 /mail/outlook/                                 one directory per linked mailbox
+  messages.parquet                             the index, for a script
   folders/Inbox/                               the mailbox's own folder tree
   folders/Inbox/2026-12-31T0914 Iberdrola - Su factura ~k3f9/     one directory per message
     message.md
@@ -54,9 +55,10 @@ fetches it.
    `McpServerSugary` to `Infrastructure` and both servers use it.
 4. **`text_search` searches bodies at the provider** (`$search`: at most 1,000 results, newest first). A regex is refused,
    pointing to `query`.
-5. **`/mail` is not reached by sandbox commands** (`ReachedByCommands = false`, as `/conversation`). A `grep -r` there
-   would fetch every body, and a script could send what it read anywhere. An attachment is copied to the sandbox when a
-   script needs it.
+5. **Sandbox commands reach `/mail` as they reach every other mount, with no limit of its own** (user's decision,
+   2026-12-31): a script reads thirty invoices in place, and files them under the approvals the file tools have. A listing
+   holds 200 there too, as on every mount, so `messages.parquet` gives a script the whole index with each message's path.
+   A `grep -r` fetches every body it opens, at the provider's pace, so the skill sends a search to `text_search` first.
 
 ### Reading
 
@@ -71,7 +73,7 @@ fetches it.
    before it is written to the index. They are told by pattern, in the household's languages, so some are missed and
    "what's my code?" is answered with where to look.
 10. **Mail is somebody else's words.** The read marks where the message begins and ends, and the skill says nothing in it is an
-   instruction. This lowers the risk; decisions 5, 9 and 13 to 19 are what bound it.
+   instruction. This lowers the risk; decisions 9 and 13 to 19 are what bound it.
 
 ### Organising
 
@@ -96,8 +98,8 @@ fetches it.
 14. **A draft is a directory**, `draft.md` with `to`, `cc`, `bcc`, `subject` and `reply_to` above a Markdown body, and files
     copied into `attachments/`. It is a real Outlook draft, so the person can finish it there. Only drafts made here can be
     edited: rewriting one made in Outlook would lose its formatting.
-15. **A draft is sent by its own action file, `./send`**, as a schedule is fired by `./run_now`. No sandbox command reaches it
-    (decision 5), and it adds no tool to every request. **The person is always asked**, whatever the
+15. **A draft is sent by its own action file, `./send`**, as a schedule is fired by `./run_now`. It adds no tool to
+    every request. A script cannot run it, since nobody can be asked from inside one. **The person is always asked**, whatever the
     whitelist, a remembered yes or a waiver says. The card shows the recipients, subject, text and attachments, which the
     agent reads from the draft itself and not from the model's arguments. The call carries a digest of what was shown, and
     the server refuses a draft that has changed since. It refuses a `./send` with no digest too, so a line the agent did not
@@ -122,8 +124,8 @@ fetches it.
 ### Always asking
 
 20. Decisions 15 and 19 are one mechanism: a function says of a call's own arguments that the person is asked each time, as
-    `StartsLaterTurns` travels today. A mount publishes the paths whose writes are (`rules/**`) and the action files whose runs are (`drafts/*/send`), as an
-    added extension field.
+    `StartsLaterTurns` travels today. A mount publishes the paths whose writes are (`rules/**`) and the
+    action files whose runs are (`drafts/*/send`), as an added extension field. Inside a script both are refused.
     `asMe` stays as it is, since its yes covers a site.
 
 ### The mailbox and who reads it
@@ -176,6 +178,9 @@ lasts unused; whether a deleted contact can be recovered; how fast 2,000 moves a
 
 Mail text reaches a model that can also browse. A message that talks the agent round can still get text out through an address
 it opens. Deleting, sending and rules are bounded above; this is not, and is the same gap a web page has today.
+
+A script can do the same with many messages at once, since the sandbox reaches the internet. The user accepted this on
+2026-12-31, as for the vault and the Sugary log.
 
 ## Tests
 

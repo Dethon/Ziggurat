@@ -13,8 +13,8 @@ Blocked by: 07
 
 ## Done when
 
-- [ ] A PDF, a picture and a recording are each read as they are from another mount; a spreadsheet is copied to the
-      sandbox and opened there.
+- [ ] A PDF, a picture and a recording are each read as they are from another mount; one sandbox command
+      adds up thirty invoices and a spreadsheet in place, copying nothing first.
 - [ ] A message's directory copied to another mount takes its text and every attachment with it.
 - [ ] Two attachments of one name, an inline picture and an attached message each have a path that works.
 - [ ] A search held to one folder answers from it alone; a regex is refused, naming `query`.

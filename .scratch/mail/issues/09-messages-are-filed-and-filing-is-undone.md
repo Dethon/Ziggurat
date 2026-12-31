@@ -21,5 +21,6 @@ Blocked by: 06
 - [ ] Stopped halfway (a restart, an ended sign-in), the operation says what was done, and undo covers exactly that.
 - [ ] A message moved in Outlook since is left where the person put it, and undo says so.
 - [ ] A condition is trusted with no more than a query is; one that matches everything still meets the bound.
+- [ ] A script files with `mv`, `rm` and `./move`, each change in the result's record and each undone.
 - [ ] A schedule's turn files as the person's own turn does.
 - [ ] A built app's check, which writes nowhere, changes nothing.
