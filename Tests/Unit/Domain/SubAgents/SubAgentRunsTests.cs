@@ -128,6 +128,31 @@ public class SubAgentRunsTests
         _worker.OpenedUnder.ShouldBe(new WorkerRunKey(_parent, "0a1b2c3d").ToString());
     }
 
+    // The usual thing to do with a worker that stopped before it was done, so it asks for no wording: a parent
+    // that had to write some told its worker to wrap up instead.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" ")]
+    public async Task ARunNamedAgainWithNoPrompt_IsToldToCarryOnWithItsTask(string? prompt)
+    {
+        _worker.Kept = [new ChatMessage(ChatRole.User, "find it"), new ChatMessage(ChatRole.Assistant, "found a.txt, and")];
+        _worker.Says(new TextContent("b.txt"));
+
+        var result = await Tool(_parent).RunAsync("researcher", prompt, runId: "0a1b2c3d", arguments: Called("call-2"));
+
+        result["status"]!.GetValue<string>().ShouldBe("completed");
+        _worker.Asked.ShouldHaveSingleItem().Text.ShouldBe(SubAgentRunTool.CarryOnPrompt);
+    }
+
+    [Fact]
+    public async Task ANewRunWithNoPrompt_IsRefused_AndNoWorkerIsBuilt()
+    {
+        var result = await Tool(_parent).RunAsync("researcher", arguments: Called("call-1"));
+
+        result["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.InvalidArgument);
+        _builtFor.ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData("0a1b2c3d")]
     [InlineData("not:a:run")]
@@ -154,21 +179,7 @@ public class SubAgentRunsTests
         again["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.ConversationExpired);
     }
 
-    [Fact]
-    public async Task ARunThatRanOutOfTime_NamesItself_SoItCanBeContinued()
-    {
-        _worker.Hangs = true;
-        var tool = new SubAgentRunTool(
-            new SubAgentRegistryOptions { SubAgents = [_profile with { MaxExecutionSeconds = 0 }] },
-            new FeatureConfig(SubAgentFactory: Build, RunsKeptUnder: _parent));
-
-        var result = await tool.RunAsync("researcher", "find it", arguments: Called("call-1"));
-
-        result["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.Timeout);
-        result["runId"].ShouldNotBeNull();
-    }
-
-    // Kept as far as it got, as one out of time is.
+    // Kept as far as it got, as one paused is (SubAgentPauseTests).
     [Fact]
     public async Task ARunThatFailedPartWay_NamesItself_SoItCanBeContinued()
     {
@@ -202,7 +213,6 @@ public class SubAgentRunsTests
         public string? OpenedUnder { get; private set; }
         public List<ChatMessage> Asked { get; } = [];
         public IReadOnlyList<ChatMessage> Kept { get; set; } = [];
-        public bool Hangs { get; set; }
         public Exception? FailsWith { get; set; }
 
         public void Says(params AIContent[] contents) => _says = contents;
@@ -240,11 +250,7 @@ public class SubAgentRunsTests
             AgentRunOptions? options = null, [EnumeratorCancellation] CancellationToken ct = default)
         {
             Asked.AddRange(messages);
-            if (Hangs)
-            {
-                await Task.Delay(Timeout.Infinite, ct);
-            }
-
+            await Task.Yield();
             foreach (var content in _says)
             {
                 yield return new AgentResponseUpdate { Role = ChatRole.Assistant, Contents = [content] };

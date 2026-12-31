@@ -9,7 +9,8 @@ namespace Domain.Agents;
 // One turn's handle: made by the conversation group as the turn starts, signalled when its own person steers
 // it, and read by the tool loop once each tool call returns, which then asks the model nothing more. It rides
 // the turn's own run options down to the tool loop's chat options, never an ambient, so a worker — whose run
-// builds options of its own — is never cut by its parent's steer. It also carries how the turn ended back to
+// builds options of its own — is never cut by its parent's steer. A worker's run is handed one of its own, which
+// the clock signals to pause it (SubAgentRunTool). It also carries how the turn ended back to
 // the group, and what the group knows of a stopped one that its run cannot (`letGo`, asked as the history
 // takes the turn).
 public sealed class TurnSteering(Func<TurnEnding?>? letGo = null)

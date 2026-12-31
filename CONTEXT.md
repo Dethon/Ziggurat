@@ -1020,10 +1020,12 @@ will report under, so no two running agents share one.
 _Avoid_: agent options, agent config, agent definition
 
 **Subagent**:
-An agent that another agent spawns for one task. It keeps no history, and it runs
-under the parent's conversation because it acts on the parent's behalf. It reaches
-outposts only when its parent and its own definition both allow it, so it is never
-more privileged than the agent that spawned it.
+An agent that another agent spawns for one task. Its run is kept under the parent's
+conversation, because it acts on the parent's behalf, and the parent can carry it on. A long
+run is **paused** now and then, still at work, for the parent to look at how it goes: a pause
+is neither a failure nor a deadline. A subagent reaches outposts only when its parent and
+its own definition both allow it, so it is never more privileged than the agent that spawned
+it.
 _Avoid_: child agent, worker, nested agent
 
 ## Models

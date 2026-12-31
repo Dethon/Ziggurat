@@ -11,4 +11,7 @@ namespace Infrastructure.Agents;
 public interface ISubAgentSpawner
 {
     DisposableAgent Spawn(SubAgentDefinition definition);
+
+    // Whether what it spawns can be carried on by the run its answer names (WorkerRunKey).
+    bool KeepsRuns => false;
 }

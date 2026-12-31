@@ -144,7 +144,9 @@
             "enabledFeatures": [
                 "filesystem"
             ],
-            "maxExecutionSeconds": 1800
+            "pauseAfter": "00:30:00",
+            "maxPauseAfter": "02:00:00",
+            "maxStep": "00:30:00"
         }
     ]
 }

@@ -176,6 +176,18 @@ public class AgentAppSettingsTests
     private static List<string>? Ignored(string agentId) =>
         HomeAgents.Definition(agentId).ProviderRouting?.Ignore?.ToList();
 
+    // A worker paused while a command runs waits for it: cut sooner than the sandbox itself would end one, a
+    // long test run its parent allowed would be thrown away at every pause.
+    [Fact]
+    public void AWorkersStepUnderWay_OutlastsTheLongestCommandASandboxRuns()
+    {
+        var sandbox = JsonNode.Parse(File.ReadAllText(
+            Path.Combine(McpServerRegistrations.RepoRoot, "McpServerSandbox", "appsettings.json")))!;
+        var longest = TimeSpan.FromSeconds(sandbox["MaxTimeoutSeconds"]!.GetValue<int>());
+
+        BoundSubAgents().ShouldAllBe(profile => profile.MaxStep >= longest && profile.PauseAfter <= profile.MaxPauseAfter);
+    }
+
     // A worker runs its parent's model, served by whoever serves its parent. A key naming either
     // here would bind to nothing and read as a setting that works.
     [Fact]
