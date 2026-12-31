@@ -93,6 +93,33 @@ public sealed class OutlookMailboxTests : MailProviderContract, IAsyncLifetime
         clock.Waits.ShouldBe([TimeSpan.FromSeconds(3)]);
     }
 
+    // What was sent cannot be sent again: only an answer that says it was turned away has it asked twice, and none is taken
+    // for a refusal where nobody knows.
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, 1, 2, DraftEnd.Done)]
+    [InlineData(HttpStatusCode.TooManyRequests, 1000, 1000, DraftEnd.NotNow)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, 1, 1, null)]
+    [InlineData(HttpStatusCode.InternalServerError, 1, 1, null)]
+    [InlineData(HttpStatusCode.Forbidden, 1, 1, DraftEnd.Refused)]
+    public async Task ADraft_IsSentOnce(HttpStatusCode status, int times, int mostAsked, DraftEnd? end)
+    {
+        var (link, _) = _links.Link(MailServer.Ana);
+        var provider = Open(link, new LeapingClock());
+        var id = (await provider.MakeDraftAsync(new DraftParts { To = [new MailAddress("", "ana@example.com")] }, CancellationToken.None)).Draft!.Envelope.Id;
+        _graph.Failing = (0, times, status, 3);
+
+        if (end is { } said)
+        {
+            (await provider.SendAsync(id, CancellationToken.None)).ShouldBe(new DraftSending(said, said == DraftEnd.Refused ? "Failing" : null));
+        }
+        else
+        {
+            await Should.ThrowAsync<MailUnavailableException>(() => provider.SendAsync(id, CancellationToken.None));
+        }
+
+        _graph.Asked.Count(address => address.EndsWith("/send", StringComparison.Ordinal)).ShouldBeInRange(1, mostAsked);
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.TooManyRequests, 3, 3)]
     [InlineData(HttpStatusCode.TooManyRequests, null, 5)]

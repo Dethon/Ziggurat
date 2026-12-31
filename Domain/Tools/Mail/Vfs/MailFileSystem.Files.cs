@@ -27,11 +27,15 @@ public sealed partial class MailFileSystem
         {
             IReadOnlyList<string> entries =
             [
-                .. HeldBy(directory, TextsOf(message),
+                .. HeldBy(directory, FilesIn(message),
                     message.Written is not null || (attached is null ? message.It.HasAttachments : attached.Count > 0), scope),
                 .. (attached ?? []).Select(file => $"{directory}/{MailNode.Attachments.Name}/{file.Name}").Where(scope.Matches).Select(path => $"/{path}")
             ];
-            return new FsResult<FsGlobResult>.Ok(new FsGlobResult { Entries = entries, Truncated = false, Total = entries.Count });
+            return new FsResult<FsGlobResult>.Ok(new FsGlobResult
+            {
+                Entries = entries, Truncated = false, Total = entries.Count,
+                Executables = message.Written is not null && entries.Contains($"/{directory}/{MailNode.Send.Name}") ? [$"/{directory}/{MailNode.Send.Name}"] : null
+            });
         });
     }
 

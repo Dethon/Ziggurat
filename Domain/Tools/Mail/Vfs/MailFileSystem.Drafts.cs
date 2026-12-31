@@ -190,6 +190,10 @@ public sealed partial class MailFileSystem
 
     private static IReadOnlyList<string> TextsOf(MailNode.Message message) => message.Written is null ? _messageFiles : [DraftFile.Name];
 
+    // Those it holds by itself, whatever came with it.
+    private static IReadOnlyList<string> FilesIn(MailNode.Message message) =>
+        message.Written is null ? TextsOf(message) : [.. TextsOf(message), MailNode.Send.Name];
+
     // The place of a draft's file that a path to be written names, there yet or not.
     private async Task<FsResult<DraftSpot>> SpotAsync(string path, CancellationToken ct)
     {

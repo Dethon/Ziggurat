@@ -184,6 +184,12 @@ public sealed class OutlookMailbox(GraphCalls graph, OutlookSettings settings) :
         EndOf((await graph.AskAsync(
             [new GraphCall($"{MessageAt(id)}/attachments/{Uri.EscapeDataString(attachmentId)}") { Method = HttpMethod.Delete }], ct))[0]);
 
+    public async Task<DraftSending> SendAsync(string id, CancellationToken ct)
+    {
+        var answer = (await graph.AskAsync([new GraphCall($"{MessageAt(id)}/send") { Method = HttpMethod.Post, Once = true }], ct))[0];
+        return answer.WasTurnedAway ? new DraftSending(DraftEnd.NotNow) : new DraftSending(EndOf(answer), answer.Code);
+    }
+
     private async Task<GraphAnswer> MakeAsync(string at, JsonObject body, CancellationToken ct) =>
         (await graph.AskAsync([new GraphCall(at) { Method = HttpMethod.Post, Body = body, Makes = true }], ct))[0];
 

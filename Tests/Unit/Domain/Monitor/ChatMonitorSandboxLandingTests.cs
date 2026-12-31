@@ -358,7 +358,7 @@ public class ChatMonitorSandboxLandingTests
         // Who each write was made as: the mount is asked for its view once per file.
         public List<ConversationContext?> Callers { get; } = [];
 
-        public IFileSystemBackend As(ConversationContext? caller)
+        public IFileSystemBackend As(ConversationContext? caller, string? agreed = null)
         {
             Callers.Add(caller);
             return this.Held();

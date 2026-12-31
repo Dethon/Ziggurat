@@ -20,7 +20,7 @@ public sealed class MailDraftStore(MailStore store)
         return
         [
             .. drafts.Where(d => messages.ContainsKey(d.Number)).OrderByDescending(d => d.Number)
-                .Select(d => new KeptDraft(d.Name, messages[d.Number], d.Answers, d.Written))
+                .Select(d => new KeptDraft(d.Name, messages[d.Number], d.Answers, d.Written) { TriedAt = d.TriedAt })
         ];
     }
 
@@ -36,6 +36,13 @@ public sealed class MailDraftStore(MailStore store)
         await using var db = For(mailbox);
         await db.Drafts.Where(d => d.MailboxId == mailbox.Id && d.Number == number)
             .ExecuteUpdateAsync(set => set.SetProperty(d => d.Written, written), ct);
+    }
+
+    public async Task TriedAsync(Mailbox mailbox, int number, DateTimeOffset? at, CancellationToken ct)
+    {
+        await using var db = For(mailbox);
+        await db.Drafts.Where(d => d.MailboxId == mailbox.Id && d.Number == number)
+            .ExecuteUpdateAsync(set => set.SetProperty(d => d.TriedAt, at), ct);
     }
 
     private MailDbContext For(Mailbox mailbox) => store.For(new Account(mailbox.TenantId, mailbox.UserId));

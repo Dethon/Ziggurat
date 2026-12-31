@@ -40,6 +40,7 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
     private readonly string _conversationId;
     private readonly IToolInvocationObserver? _observer;
     private readonly int? _maxToolRounds;
+    private readonly bool _isWorker;
     private readonly IExecScreen? _execScreen;
     private readonly string? _agentId;
     private readonly ModelPayer _payer;
@@ -98,9 +99,11 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         IExecScreen? execScreen = null,
         string? agentId = null,
         ModelPayer? payer = null,
-        int? maxToolRounds = null)
+        int? maxToolRounds = null,
+        bool isWorker = false)
         : base(innerClient)
     {
+        _isWorker = isWorker;
         _observer = observer;
         _execScreen = execScreen;
         _agentId = agentId;
@@ -193,7 +196,29 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         // delivers to (user's decision, 2026-12-31): the yes is to this call and remembers nothing.
         if (eachTime)
         {
-            return await AskAsync(context, request, place, cancellationToken, remember: () => { });
+            if (Unaskable(context.Options) is { } why)
+            {
+                return Refused(context, toolName, why);
+            }
+
+            // What it would do is read once the calls written before it are done, or a message written and sent in one
+            // breath would be shown as it was before.
+            await place.TurnAsync(cancellationToken);
+            if (!(await AskedEachTime.PreviewAsync(
+                    context.Function, arguments, ConversationContextMeta.TryRead(context.Options), cancellationToken))
+                .TryGetValue(out var preview, out var impossible))
+            {
+                return impossible.ToNode();
+            }
+
+            if (preview.Asks)
+            {
+                context.Arguments.Context ??= new Dictionary<object, object?>();
+                context.Arguments.Context[AskedEachTime.AgreedKey] = preview.Agrees;
+                return await AskAsync(context, request with { Shows = preview.Shows }, place, cancellationToken, remember: () => { });
+            }
+
+            request = request with { Screen = asPerson is null ? null : [ExecScreenCodes.AsPerson] };
         }
 
         // A call acting as the person is asked about by its site, whatever the whitelist or a
@@ -339,9 +364,7 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         return await InvokeInTurnAsync(context, toolName, place, cancellationToken);
     }
 
-    // A person who said no ends the turn on it. A turn that asks nobody goes on, the refusal its tool's
-    // result: nobody turned it down, and the app waits on an answer the model can still write — until the
-    // rounds with a refusal reach the bound, which ends it as a person's no would.
+    // A person who said no ends the turn on it.
     private object? Rejected(FunctionInvocationContext context, string toolName)
     {
         if (!AsksNobody(context.Options))
@@ -350,11 +373,27 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
             return ApprovalRejection.ResultFor(toolName);
         }
 
+        return Refused(context, toolName, ApprovalRejection.Unaskable.AnAppAsks);
+    }
+
+    // Where nobody could be asked the turn goes on, the refusal its tool's result: nobody turned it down, and somebody
+    // waits on an answer the model can still write — until the rounds with a refusal reach the bound, which ends it as
+    // a person's no would.
+    private string Refused(FunctionInvocationContext context, string toolName, ApprovalRejection.Unaskable why)
+    {
         var rounds = _refusingRounds.GetValue(context.Messages, _ => new ConcurrentDictionary<int, byte>());
         rounds.TryAdd(context.Iteration, 0);
         context.Terminate = rounds.Count >= RefusingRoundsPerUnaskedTurn;
-        return ApprovalRejection.UnaskableResultFor(toolName);
+        return ApprovalRejection.UnaskableResultFor(toolName, why);
     }
+
+    // Who cannot be asked about a call its person is asked about each time: an app's code, a worker, which its person
+    // never reads, and whoever is spoken to by a satellite, who would have to judge a whole message by ear.
+    private ApprovalRejection.Unaskable? Unaskable(ChatOptions? options) =>
+        AsksNobody(options) ? ApprovalRejection.Unaskable.AnAppAsks
+        : _isWorker ? ApprovalRejection.Unaskable.AWorkerAsks
+        : ConversationContextMeta.TryRead(options)?.Origin.ChannelId == ChannelIds.Voice ? ApprovalRejection.Unaskable.ItIsSpoken
+        : null;
 
     // The one question every unasked path answers: always approved, whitelisted, or remembered for
     // this conversation.

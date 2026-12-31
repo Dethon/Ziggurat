@@ -316,6 +316,10 @@ public sealed class ApprovalCallbackRouter
         }
     }
 
+    // Telegram refuses a message of over 4,096 characters, its tags not counted: this many are what a call would do, and
+    // the rest is for the lines around it.
+    private const int MostPreviewCharacters = 3500;
+
     // The question as both of its senders put it: the group or chat that asked, and a private chat it is
     // offered or copied to. A group's copy is read by everyone in it, so its reason speaks of the person
     // who asked rather than of "you".
@@ -327,6 +331,12 @@ public sealed class ApprovalCallbackRouter
 
         foreach (var request in requests)
         {
+            if (request.Shows is { } shows)
+            {
+                AppendPreview(sb, shows.Within(MostPreviewCharacters / requests.Count));
+                continue;
+            }
+
             if (request.Arguments.Count == 0)
             {
                 continue;
@@ -356,6 +366,26 @@ public sealed class ApprovalCallbackRouter
         }
 
         return sb.ToString().TrimEnd();
+    }
+
+    // Its lines are kept, unlike an argument's: it is read to be agreed to.
+    private static void AppendPreview(StringBuilder sb, CallPreview shows)
+    {
+        sb.AppendLine($"<b>{HtmlEncode(shows.Does)}</b>");
+        foreach (var fact in shows.Facts)
+        {
+            sb.AppendLine($"<i>{HtmlEncode(fact.Name)}:</i> {HtmlEncode(fact.Value)}");
+        }
+
+        if (shows.Text is { Length: > 0 } text)
+        {
+            sb.AppendLine($"<blockquote>{HtmlEncode(text)}</blockquote>");
+        }
+
+        if (shows.LeftOut > 0)
+        {
+            sb.AppendLine($"<i>{CallPreview.NotShown(shows.LeftOut)}</i>");
+        }
     }
 
     private static string HtmlEncode(string text)

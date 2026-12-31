@@ -29,6 +29,19 @@ public interface IMailDrafts
         Account owner, IndexedMailbox mailbox, KeptDraft draft, string name, byte[] bytes, AttachedFile? instead, CancellationToken ct);
 
     Task<DraftEnd> DetachAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, AttachedFile file, CancellationToken ct);
+
+    // All that would go if it were sent now. Null where it is a draft no more.
+    Task<DraftToSend?> ToSendAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, CancellationToken ct);
+
+    // `seal`: of what its person said yes to. Changed where it is another by now, and nothing was sent. Once begun it is not
+    // called off, or it could go with nobody told.
+    Task<DraftSending> SendAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, string seal, CancellationToken ct);
+}
+
+// Quoted: how much of the message it answers goes under it, in letters. Seal: another where anything of it is.
+public sealed record DraftToSend(DraftFile File, IReadOnlyList<MailAttachment> Files, int Quoted, string Seal)
+{
+    public override string ToString() => nameof(DraftToSend);
 }
 
 // What came of a draft, and how it is now. IsTheirs: its person changed it since it was written here.

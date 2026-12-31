@@ -24,8 +24,8 @@ public record FileSystemResolution(IFileSystemBackend Backend, string RelativePa
 
     // The resolution as one caller sees it: a backend that tells its server who is calling answers
     // for this caller; any other is the same backend.
-    public FileSystemResolution As(ConversationContext? caller) =>
-        Backend is ICallerBoundBackend bound ? this with { Backend = bound.As(caller) } : this;
+    public FileSystemResolution As(ConversationContext? caller, string? agreed = null) =>
+        Backend is ICallerBoundBackend bound ? this with { Backend = bound.As(caller, agreed) } : this;
 }
 
 public interface IVirtualFileSystemRegistry

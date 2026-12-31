@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text.Json;
 using Domain.Contracts;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
 using Domain.Tools;
 using Domain.Tools.FileSystem;
@@ -107,7 +108,11 @@ public static class FileSystemServerTools
 
         [FileSystemOperations.MoveOutCheck] = new(b => b.DescribeMoveOutCheck, served =>
             async (RequestContext<CallToolRequestParams> call, string path, CancellationToken ct = default) =>
-                ToolResponse.Create(await served.Call(call, fs => fs.MoveOutCheckAsync(path, ct))))
+                ToolResponse.Create(await served.Call(call, fs => fs.MoveOutCheckAsync(path, ct)))),
+
+        [FileSystemOperations.Preview] = new(b => b.DescribePreview, served =>
+            async (RequestContext<CallToolRequestParams> call, string operation, string path, string? command = null, CancellationToken ct = default) =>
+                ToolResponse.Create(await served.Call(call, fs => fs.PreviewAsync(new AskedCall(operation, path, command), ct))))
     };
 
     public static IMcpServerBuilder AddFileSystemTools<TBackend>(this IMcpServerBuilder builder)
@@ -237,6 +242,7 @@ public static class FileSystemServerTools
         // never sees.
         private static FileSystemBackendBase As(FileSystemBackendBase backend, RequestContext<CallToolRequestParams> call) =>
             backend.For(new FileSystemCaller(
-                call.Turn, VfsBridgeGrant.Parse(call.Params?.Meta), call.Delegation, call.Household, call.VerifiedToken));
+                call.Turn, VfsBridgeGrant.Parse(call.Params?.Meta), call.Delegation, call.Household, call.VerifiedToken,
+                call.Params?.Meta?[ChannelProtocol.AgreedMetaKey]?.GetValue<string>()));
     }
 }

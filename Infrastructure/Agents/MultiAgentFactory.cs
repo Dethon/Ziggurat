@@ -245,7 +245,8 @@ public sealed class MultiAgentFactory(
             serviceProvider?.GetService<IExecScreen>(),
             spec.AgentId,
             spec.Payer,
-            spec.MaxToolRounds);
+            spec.MaxToolRounds,
+            spec.IsWorker);
 
         return new McpAgent(
             spec,

@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace McpServerMail.Store.Migrations;
 
 /// <inheritdoc />
-public partial class _20261231164838_Initial : Migration
+public partial class _20261231171635_Initial : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -160,7 +160,8 @@ public partial class _20261231164838_Initial : Migration
                 Number = table.Column<int>(type: "INTEGER", nullable: false),
                 Name = table.Column<string>(type: "TEXT", nullable: false),
                 Answers = table.Column<int>(type: "INTEGER", nullable: true),
-                Written = table.Column<string>(type: "TEXT", nullable: false)
+                Written = table.Column<string>(type: "TEXT", nullable: false),
+                TriedAt = table.Column<long>(type: "INTEGER", nullable: true)
             },
             constraints: table =>
             {

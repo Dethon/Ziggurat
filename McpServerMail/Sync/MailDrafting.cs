@@ -14,7 +14,8 @@ namespace McpServerMail.Sync;
 // Writes drafts where their person keeps their mail. What is kept here of what one says is a digest: while the draft still
 // has it nobody else changed it, and only then is it written over, as the very version that was looked at.
 public sealed class MailDrafting(
-    IMailProviders providers, MailUpkeep upkeep, MailIndexWriter index, MailDraftStore drafts, IDraftHtml html, IMailHtml read) : IMailDrafts
+    IMailProviders providers, MailUpkeep upkeep, MailIndexWriter index, MailDraftStore drafts, IDraftHtml html, IMailHtml read,
+    TimeProvider clock) : IMailDrafts
 {
     private static readonly FileExtensionContentTypeProvider _mediaTypes = new();
 
@@ -91,6 +92,83 @@ public sealed class MailDrafting(
             : await provider.DetachAsync(draft.It.ProviderId, file.It.Id, ct);
         return end == DraftEnd.Done ? await ToldOfFilesAsync(owner, mailbox, draft, ct) : end;
     }
+
+    public Task<DraftToSend?> ToSendAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, CancellationToken ct) =>
+        ToSendAsync(ProviderOf(owner, mailbox), draft, ct);
+
+    public async Task<DraftSending> SendAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, string seal, CancellationToken ct)
+    {
+        var sending = new DraftSending(DraftEnd.Gone);
+        await upkeep.InTurnAsync(owner, mailbox.Id, async (kept, provider) =>
+        {
+            if (await ToSendAsync(provider, draft, ct) is not { } now)
+            {
+                return;
+            }
+
+            if (now.Seal != seal)
+            {
+                sending = new DraftSending(DraftEnd.Changed);
+                return;
+            }
+
+            // Before it goes: were this server gone before it hears, the next question still says that it may have.
+            await drafts.TriedAsync(kept, draft.It.Number, clock.GetUtcNow(), ct);
+            sending = await SendOnceAsync(provider, draft.It.ProviderId);
+            if (sending.End is DraftEnd.Done or DraftEnd.Gone)
+            {
+                await index.KeepAsync(kept, folderId: null, new MailEnvelope(draft.It.ProviderId) { IsDraft = false }, CancellationToken.None);
+            }
+            else if (sending.End is not DraftEnd.Unknown)
+            {
+                await drafts.TriedAsync(kept, draft.It.Number, at: null, CancellationToken.None);
+            }
+        }, ct);
+        return sending;
+    }
+
+    private static async Task<DraftSending> SendOnceAsync(IMailProvider provider, string id)
+    {
+        try
+        {
+            return await provider.SendAsync(id, CancellationToken.None);
+        }
+        catch (MailUnavailableException)
+        {
+            return new DraftSending(await WentAsync(provider, id) ? DraftEnd.Done : DraftEnd.Unknown);
+        }
+    }
+
+    // Asked about, never for again: what is a draft no more was sent. What is one still may be on its way.
+    private static async Task<bool> WentAsync(IMailProvider provider, string id)
+    {
+        try
+        {
+            return (await provider.DraftAsync(id, CancellationToken.None)).End == DraftEnd.Gone;
+        }
+        catch (MailUnavailableException)
+        {
+            return false;
+        }
+    }
+
+    private async Task<DraftToSend?> ToSendAsync(IMailProvider provider, KeptDraft draft, CancellationToken ct)
+    {
+        if ((await provider.DraftAsync(draft.It.ProviderId, ct)).Draft is not { } now
+            || await provider.AttachmentsAsync(draft.It.ProviderId, ct) is not { } files)
+        {
+            return null;
+        }
+
+        var told = Told(draft, now);
+        var said = files.OrderBy(file => file.Id, StringComparer.Ordinal).Select(file => $"{file.Id} {file.Size} {file.Name}")
+            .Prepend(told.File!.Text).Prepend(DigestOf(now, new DraftParts())).Prepend(draft.It.ProviderId);
+        // What its person changed is told whole, with what it quotes.
+        return new DraftToSend(told.File, files, told.IsTheirs ? 0 : html.Read(now.Html).Rest.Length, Sealed(said));
+    }
+
+    private static string Sealed(IEnumerable<string> said) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\0', said))));
 
     private async Task<DraftEnd> ToldOfFilesAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, CancellationToken ct)
     {
@@ -172,7 +250,7 @@ public sealed class MailDrafting(
             people(parts.To ?? draft.Envelope.To), people(parts.Cc ?? draft.Envelope.Cc), people(parts.Bcc ?? draft.Bcc),
             (parts.Subject ?? draft.Envelope.Subject ?? "").Trim(), text.Own ?? "", text.Rest
         };
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\0', said))));
+        return Sealed(said);
 
         static string people(IReadOnlyList<MailAddress>? some) =>
             string.Join(' ', (some ?? []).Select(one => one.Address.ToLowerInvariant()).Order(StringComparer.Ordinal));

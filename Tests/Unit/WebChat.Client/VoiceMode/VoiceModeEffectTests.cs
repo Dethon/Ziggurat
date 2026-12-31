@@ -434,6 +434,23 @@ public sealed class VoiceModeEffectTests
         reply.Release();
     }
 
+    // Read before it is agreed to, which is not done by ear: the voice says where, and the card alone answers.
+    [Fact]
+    public async Task AnApprovalOfWhatHasToBeRead_IsLeftToTheCard()
+    {
+        await using var client = await StartAsync();
+        var reply = await AskedForApprovalAsync(client, shows: new CallPreview("Send this message?", []));
+
+        await TestChat.Eventually(() => client.Voice.Said.Count == 1);
+        client.Voice.Said.ShouldBe(["Léelo en la pantalla y contéstame ahí."]);
+        client.Service<VoiceModeEffect>().Said();
+        await Eventually.Settle();
+
+        client.Voice.Listens.ShouldBe(1);
+        client.Approvals.State.Pending.ShouldHaveSingleItem();
+        reply.Release();
+    }
+
     // Nothing is approved on a guess: asked once more, then left to the card.
     [Fact]
     public async Task AnAnswerNotUnderstoodTwice_LeavesTheApprovalToTheCard()
@@ -548,7 +565,7 @@ public sealed class VoiceModeEffectTests
         await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(Options.PlaybackTailMs));
     }
 
-    private static async Task<GatedChatStream> AskedForApprovalAsync(ScriptedChatClient client)
+    private static async Task<GatedChatStream> AskedForApprovalAsync(ScriptedChatClient client, CallPreview? shows = null)
     {
         var reply = new GatedChatStream { Opening = null };
         client.Transport.StartsSends(reply);
@@ -557,7 +574,7 @@ public sealed class VoiceModeEffectTests
         client.Service<VoiceModeEffect>().Heard("apaga la luz");
         await TestChat.Eventually(() => client.Transport.Sends.Count > 0);
         client.Dispatcher.Dispatch(new ShowApproval("topic-1", new ToolApprovalRequestMessage(
-            "approval-1", [new ToolApprovalRequest(null, "mcp__home__turn_off", new Dictionary<string, object?>())])));
+            "approval-1", [new ToolApprovalRequest(null, "mcp__home__turn_off", new Dictionary<string, object?>()) { Shows = shows }])));
         return reply;
     }
 }

@@ -38,6 +38,7 @@ public sealed partial class MailFileSystem
                 [$"/{ReadmeName}"], async (readme, c) => (readme, MailReadme.For(await ZoneAsync(c), Actions)), scan, ct),
             MailNode.Message or MailNode.Attachments or MailNode.InAMessage => await SearchInAMessageAsync(node, scan, admits, ct),
             MailNode.Action action => ExecutableOnly<FsSearchResult>(scan.Path, action.Name),
+            MailNode.Send => ExecutableOnly<FsSearchResult>(scan.Path, MailNode.Send.Name),
             MailNode.Operation operation => await SearchNodesAsync(
                 [scan.Path], async (file, c) => (file, await OperationAsync(operation, c)), scan, ct),
             MailNode.Drafts at => await SearchNodesAsync(

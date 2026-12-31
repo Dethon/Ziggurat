@@ -43,6 +43,7 @@ public sealed partial class MailFileSystem(
     private static readonly UTF8Encoding _utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
     private Account? _reader;
+    private string? _agreed;
     private ICallHousehold? _household;
 
     // Asked once a call, which is one reading of the mailboxes however often it comes back to them.
@@ -52,6 +53,7 @@ public sealed partial class MailFileSystem(
     {
         var view = (MailFileSystem)MemberwiseClone();
         view._reader = Principal.Of(caller.Conversation)?.Account;
+        view._agreed = caller.Agreed;
         view._household = caller.Household;
         view._linked = null;
         return view;
@@ -71,7 +73,8 @@ public sealed partial class MailFileSystem(
         + "the same table for a script. A message is filed with move and thrown away with remove, by its directory, and so is a "
         + "folder with all it holds; many messages at once with the actions ./move and ./mark of the mailbox's directory, where "
         + "./new_folder makes a folder and ./undo puts any of it back. A message is written as a draft, "
-        + "<mailbox>/drafts/<name>/draft.md, with the files that go with it in its attachments/. Nobody else's mail is here.";
+        + "<mailbox>/drafts/<name>/draft.md, with the files that go with it in its attachments/, and sent with the ./send beside "
+        + "it. Nobody else's mail is here.";
 
     public override string DescribeRead =>
         "Read a message: message.md in its directory is its headers and text, thread.md its whole conversation, oldest first, "
@@ -117,7 +120,8 @@ public sealed partial class MailFileSystem(
     public override string DescribeExec =>
         "Change many messages at once. path is the mailbox's directory (/mail/outlook); command is one action file: ./move --to "
         + "<folder>, ./mark --read|--unread|--flag|--unflag, both by keys or by --where '<condition on messages>', with --dry-run "
-        + "to see which first; ./new_folder <path> makes a mail folder; ./undo <operation> puts back what one did. ./<action> "
+        + "to see which first; ./new_folder <path> makes a mail folder; ./undo <operation> puts back what one did. In a draft's "
+        + "directory, ./send sends it: the person is shown it whole and asked each time, so never ask them first. ./<action> "
         + "--help says more. Not a shell: one action per call, and anything else returns exit 127.";
 
     public override string DescribeBlobRead =>
@@ -145,6 +149,7 @@ public sealed partial class MailFileSystem(
                         : Fail<FsReadResult>(ToolError.Codes.InvalidArgument, TextFile.NotText(path), "A sandbox command opens it where it is.")
                     : new FsResult<FsReadResult>.Err(failed),
                 MailNode.Action action => ExecutableOnly<FsReadResult>(path, action.Name),
+                MailNode.Send => ExecutableOnly<FsReadResult>(path, MailNode.Send.Name),
                 MailNode.Operation operation => NumberedRead.Paged(path, await OperationAsync(operation, ct), offset, limit),
                 MailNode.MessagesTable => FsError.QueryOnly<FsReadResult>(FileSystemResolution.ToVirtualPath(MountPoint, path), MountPoint),
                 _ => Invalid<FsReadResult>($"'{path}' is a directory; glob it to see what it holds.")
@@ -170,6 +175,8 @@ public sealed partial class MailFileSystem(
                     path, offset, length);
             case MailNode.Action action:
                 return ExecutableOnly<FsBlobReadResult>(path, action.Name);
+            case MailNode.Send:
+                return ExecutableOnly<FsBlobReadResult>(path, MailNode.Send.Name);
             case MailNode.Operation operation:
                 return PartOf(
                     await snapshots.TakeAsync($"{operation.Of.Id}/{operation.It.Number}", Math.Max(offset, 0), Math.Max(length, 0),
@@ -211,7 +218,7 @@ public sealed partial class MailFileSystem(
             LastModified = (node is MailNode.Operation { It: var operation }
                 ? operation.EndedAt ?? operation.StartedAt
                 : MessageOf(node)?.It.ReceivedAt)?.UtcDateTime.ToString("O"),
-            Executable = node is MailNode.Action
+            Executable = node is MailNode.Action or MailNode.Send
         });
     }
 
@@ -259,6 +266,7 @@ public sealed partial class MailFileSystem(
             .Select(async mailbox => (await filing.OperationsAsync(_reader!, mailbox.Id, ct)).Select(operation =>
                 $"{mailbox.Directory}/{MailNames.OperationsName}/{MailNames.OperationOf(operation.Number)}{OperationEnding}")));
         var actions = linked.Mailboxes.SelectMany(mailbox => Actions.Select(action => $"{mailbox.Directory}/{action.Name}")).ToList();
+        var sends = begun.SelectMany(some => some).Select(draft => $"{DraftPathOf(draft)}/{MailNode.Send.Name}").ToList();
 
         return GlobRegex.Guarded(pattern, () =>
         {
@@ -277,7 +285,7 @@ public sealed partial class MailFileSystem(
                 .Concat(begun.SelectMany(some => some).Select(DraftPathOf).SelectMany(draft => new[]
                 {
                     (Path: draft, IsDirectory: true), (Path: $"{draft}/{DraftFile.Name}", IsDirectory: false),
-                    (Path: $"{draft}/{MailNode.Attachments.Name}", IsDirectory: true)
+                    (Path: $"{draft}/{MailNode.Send.Name}", IsDirectory: false), (Path: $"{draft}/{MailNode.Attachments.Name}", IsDirectory: true)
                 }))
                 .Where(entry => (!dirsOnly || entry.IsDirectory) && matches(entry.Path))
                 .Select(entry => entry.IsDirectory ? $"/{entry.Path}/" : $"/{entry.Path}")
@@ -290,7 +298,7 @@ public sealed partial class MailFileSystem(
             var total = fixedEntries.Count + found.Count;
             var left = total - GlobFilesTool.FileResultCap;
             var entries = fixedEntries.Concat(found).Take(GlobFilesTool.FileResultCap).ToList();
-            var executables = entries.Intersect(actions.Select(action => $"/{action}")).ToList();
+            var executables = entries.Intersect(actions.Concat(sends).Select(action => $"/{action}")).ToList();
             return new FsResult<FsGlobResult>.Ok(new FsGlobResult
             {
                 Entries = entries,

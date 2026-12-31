@@ -38,8 +38,18 @@ public enum DraftEnd
     Changed,
 
     // Its provider will not have it so.
-    Refused
+    Refused,
+
+    // Its provider takes nothing more for now, and did nothing.
+    NotNow,
+
+    // It was asked for, and nobody answered whether it was done.
+    Unknown
 }
+
+// What came of sending a draft. Code: what its provider calls a refusal, where it says.
+[PublicAPI]
+public sealed record DraftSending(DraftEnd End, string? Code = null);
 
 // Draft: as it is now, where it was done.
 [PublicAPI]
@@ -57,5 +67,8 @@ public sealed record DraftAttachment(string Name, string MediaType, byte[] Bytes
 [PublicAPI]
 public sealed record KeptDraft(string Name, IndexedMessage It, int? Answers, string Written)
 {
+    // When it was sent with no answer to whether it went.
+    public DateTimeOffset? TriedAt { get; init; }
+
     public override string ToString() => $"{nameof(KeptDraft)} {{ It = {It} }}";
 }

@@ -22,7 +22,7 @@ public static class MailReadme
             - `thread.md` — the whole conversation, oldest first, each message once.
             - `links.md` — its long links, whole, by the number the text gives them.
             - `attachments/` — the files that came with it, by the names `message.md` gives them.
-          - `<mailbox>/drafts/<name>/` — a draft written here: `draft.md`, and in `attachments/` the files that go with it.
+          - `<mailbox>/drafts/<name>/` — a draft written here: `draft.md`, in `attachments/` the files that go with it, and `send`.
           - `<mailbox>/messages.parquet` — every message of the mailbox, one row each, for a script.
           - `<mailbox>/{{string.Join("`, `", actions.Select(action => action.Name))}}` — what changes many messages at once, makes a folder and undoes any of it.
           - `<mailbox>/operations/<id>.json` — each change made from here, newest first: what was where, and how far it got.
@@ -88,6 +88,9 @@ public static class MailReadme
           - It is among the drafts in Outlook too, where its person can finish and send it. **Nothing is sent by writing it.** Changed
             there, or begun there, it is read here and no longer written.
           - To change it, edit its `draft.md`; to throw it away, remove its directory.
+          - **`./send`** in its directory, by itself with `exec`, sends it as it is then. Its person is shown it whole, with everybody it
+            goes to, and asked each time; one changed between that and their yes is not sent. A script cannot run it. What was sent
+            keeps its key and is among the sent items.
 
           Times are on this clock: {{zone.Id}}. Beside `received` is `received_local`, its wall time, for a day or an hour:
           `received_local::date = '2026-12-31'`.

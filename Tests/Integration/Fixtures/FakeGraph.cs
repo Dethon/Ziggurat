@@ -118,7 +118,7 @@ public sealed class FakeGraph : IAsyncDisposable
     {
         await Holding.WaitAsync(ct);
         var method = http.Request.Method;
-        var asked = method is "GET" or "DELETE" ? null : await http.Request.ReadFromJsonAsync<JsonObject>(ct);
+        var asked = method is "GET" or "DELETE" || http.Request.ContentLength is 0 ? null : await http.Request.ReadFromJsonAsync<JsonObject>(ct);
         var answer = Serve(MailboxOf(http), method, http.Request.Path + http.Request.QueryString, http.Request.Headers["Prefer"].ToString(), asked,
             http.Request.Headers.IfMatch.ToString());
         await HoldingAnswers.WaitAsync(ct);
@@ -323,13 +323,21 @@ public sealed class FakeGraph : IAsyncDisposable
 
         if (path is not [var id, ..] || mailbox.TextOf(id) is not { } text)
         {
-            return null;
+            return path is [_, "send"] ? Error(StatusCodes.Status404NotFound, "ErrorItemNotFound") : null;
         }
 
         switch (method, path[1..])
         {
             case ("POST", ["createReply" or "createReplyAll"]):
                 return new Answer(StatusCodes.Status201Created, mailbox.Told(mailbox.Answer(id, toAll: path[1] == "createReplyAll")));
+            case ("POST", ["send"]):
+                if (!mailbox.IsDraft(id) || mailbox.Shown(id) is { To: "", Cc: "", Bcc: "" })
+                {
+                    return Error(StatusCodes.Status400BadRequest, mailbox.IsDraft(id) ? "ErrorInvalidRecipients" : "ErrorInvalidRequest");
+                }
+
+                mailbox.Send(id);
+                return new Answer(StatusCodes.Status202Accepted, null);
             case ("PATCH", []) when version.Length > 0 && version != mailbox.VersionOf(id):
                 return Error(StatusCodes.Status412PreconditionFailed, "ErrorIrresolvableConflict");
             case ("PATCH", []) when body!.Any(field => field.Key is "body" or "subject" or "toRecipients" or "ccRecipients" or "bccRecipients"):

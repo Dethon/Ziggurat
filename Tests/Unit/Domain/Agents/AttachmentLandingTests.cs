@@ -151,7 +151,7 @@ public class AttachmentLandingTests
         public List<(string Path, ConversationContext? Caller)> Writes { get; private init; } = [];
 
         // The view shares the mount's record, as a real view shares its server.
-        public IFileSystemBackend As(ConversationContext? caller)
+        public IFileSystemBackend As(ConversationContext? caller, string? agreed = null)
         {
             var view = (RecordingBackend)MemberwiseClone();
             view._caller = caller;

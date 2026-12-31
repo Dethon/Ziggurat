@@ -86,6 +86,8 @@ public sealed partial class MailFileSystem
                 return Found(message);
             case [var name] when TextsOf(message).Contains(name):
                 return Found(new MailNode.MessageFile(message, name));
+            case [MailNode.Send.Name] when message.Written is not null:
+                return Found(new MailNode.Send(message));
             // Outlook does not mark a message that has only pictures shown in its text.
             case [MailNode.Attachments.Name] when message.It.HasAttachments || message.Written is not null:
                 return Found(new MailNode.Attachments(message));
@@ -118,6 +120,7 @@ public sealed partial class MailFileSystem
         MailNode.Message message => message,
         MailNode.Attachments attachments => attachments.Holding,
         MailNode.InAMessage file => file.Holding,
+        MailNode.Send send => send.Holding,
         _ => null
     };
 

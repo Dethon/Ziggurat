@@ -43,11 +43,12 @@ internal class McpFileSystemBackend(
     // the command whose operations it answers. Never read off the invocation in flight, so the mount
     // as discovered — which nobody asked for — acts for nobody.
     private ConversationContext? _caller;
+    private string? _agreed;
 
-    public IFileSystemBackend As(ConversationContext? caller)
+    public IFileSystemBackend As(ConversationContext? caller, string? agreed = null)
     {
         var view = (McpFileSystemBackend)MemberwiseClone();
-        view._caller = caller;
+        (view._caller, view._agreed) = (caller, agreed);
         return view;
     }
 
@@ -206,6 +207,16 @@ internal class McpFileSystemBackend(
             ? CallTypedAsync<FsMoveOutCheckResult>(FileSystemOperations.MoveOutCheck,
                 WithFilesystem(new Dictionary<string, object?> { ["path"] = path }), ct)
             : Task.FromResult(FsMoveOutCheckResult.Allow(path));
+
+    public Task<FsResult<FsPreviewResult>> PreviewAsync(AskedCall call, CancellationToken ct) =>
+        advertisedOperations?.Contains(FileSystemOperations.Preview) == true
+            ? CallTypedAsync<FsPreviewResult>(FileSystemOperations.Preview, WithFilesystem(new Dictionary<string, object?>
+            {
+                ["operation"] = call.Operation,
+                ["path"] = call.Path,
+                ["command"] = call.Command
+            }), ct)
+            : Task.FromResult(FsPreviewResult.AsWritten(call.Path));
 
     // A server that advertised its operations and left the byte stream out has none: the stream
     // answers as a backend without it does, rather than asking the wire for a tool the server never
@@ -405,6 +416,12 @@ internal class McpFileSystemBackend(
                 extraMeta.Remove(key);
                 meta[key] = value;
             }
+        }
+
+        if (_agreed is not null)
+        {
+            meta ??= new JsonObject();
+            meta[ChannelProtocol.AgreedMetaKey] = _agreed;
         }
 
         // The server away — a household's tunnel closed, a container down — is not the mount lacking

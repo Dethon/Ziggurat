@@ -96,6 +96,8 @@ internal sealed class InMemoryMailbox(Func<string, (string Name, byte[] Bytes)?>
     public Task<DraftEnd> AttachAsync(string id, DraftAttachment file, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<DraftEnd> DetachAsync(string id, string attachmentId, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<DraftSending> SendAsync(string id, CancellationToken ct) => throw new NotSupportedException();
 }
 
 // Keeps the drafts it is given, as they were written, and the files that go with them.
@@ -147,6 +149,12 @@ internal sealed class InMemoryDrafts(DateTimeOffset now) : IMailDrafts
         _kept[At(draft)].Files.Remove(file.Name);
         return Task.FromResult(DraftEnd.Done);
     }
+
+    public Task<DraftToSend?> ToSendAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    public Task<DraftSending> SendAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, string seal, CancellationToken ct) =>
+        throw new NotSupportedException();
 
     private int At(KeptDraft draft) => _kept.FindIndex(one => one.Draft.It.Number == draft.It.Number);
 }

@@ -141,6 +141,11 @@ public abstract class FileSystemBackendBase
     public virtual Task<FsResult<FsMoveOutCheckResult>> MoveOutCheckAsync(string path, CancellationToken ct) =>
         Task.FromResult(FsMoveOutCheckResult.Allow(path));
 
+    // What a call the mount has its person asked about each time (AskedEachTime) would do, for them to read first. A mount
+    // with nothing to say has the call shown as the model wrote it.
+    public virtual Task<FsResult<FsPreviewResult>> PreviewAsync(AskedCall call, CancellationToken ct) =>
+        Task.FromResult(FsPreviewResult.AsWritten(call.Path));
+
     // The bytes of a file as the wire carries them, a range a call: what a cross-mount copy reads and writes,
     // and a sandbox command on a mount. A mount answers from the file it keeps, or hands the one it renders to
     // RangeOf. Unsupported, the two name the tool and offer nothing the mount can do instead: they are the
@@ -201,6 +206,8 @@ public abstract class FileSystemBackendBase
     public virtual string DescribeBlobWrite =>
         "Write a chunk of raw bytes (base64) at the given offset. offset=0 begins the file, and the chunks of one "
         + "`transfer` are at its path once the one with last=true has come.";
+
+    public virtual string DescribePreview => "Say what a call would do, for the person who is asked about it.";
 
     public virtual string DescribeMoveOutCheck =>
         "Ask whether a path may be moved off this filesystem, before a cross-filesystem move streams "

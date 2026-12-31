@@ -5,6 +5,7 @@ using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Mail;
 using Domain.Tools.Mail.Vfs;
+using Infrastructure.Agents;
 using Infrastructure.Agents.Mcp;
 using Mcp.Hosting;
 using McpServerMail.Modules;
@@ -97,6 +98,14 @@ public sealed class MailServer : IAsyncDisposable
     }
 
     public string Endpoint => _server.Endpoint;
+
+    // The mounts as a session finds them.
+    public async Task<IVirtualFileSystemRegistry> MountsAsync()
+    {
+        var registry = new VirtualFileSystemRegistry();
+        await Discovery.MountAsync(registry, _server.Client);
+        return registry;
+    }
 
     // The mount as the agent holds it.
     internal IFileSystemBackend Mount => new McpFileSystemBackend(_server.Client, MailFileSystem.Name, advertisedOperations: null);

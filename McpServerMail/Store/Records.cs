@@ -94,6 +94,9 @@ public sealed class Draft
 
     // KeptDraft.Written.
     public required string Written { get; set; }
+
+    // KeptDraft.TriedAt.
+    public DateTimeOffset? TriedAt { get; set; }
 }
 
 // Changes made here as one: what was where, kept for a while so that it can be put back.

@@ -106,7 +106,9 @@ public class FileSystemToolFeature(
             pathArguments.Any(name => CallArguments.Text(call, name) is { } path && AskedEachTimeCalls.OnChange(registry, path)));
         var running = new AskedEachTime(call =>
             reach.WorkingDirectory(CallArguments.Text(call, "path")) is { } path
-            && AskedEachTimeCalls.OnCommand(registry, path, CallArguments.Text(call, "command") ?? "", RunsInSandbox));
+            && AskedEachTimeCalls.OnCommand(registry, path, CallArguments.Text(call, "command") ?? "", RunsInSandbox),
+            (call, caller, ct) => AskedEachTimeCalls.PreviewCommandAsync(
+                registry, reach.WorkingDirectory(CallArguments.Text(call, "path")) ?? "", CallArguments.Text(call, "command") ?? "", caller, ct));
         var tools = new (string Key, Func<AIFunction> Factory, Func<IReadOnlyDictionary<string, object?>, CallFootprint> Footprint)[]
         {
             (VfsFileReadTool.Key, () => AIFunctionFactory.Create(new VfsFileReadTool(registry, readImages).RunAsync, name: $"domain__{Feature}__{VfsFileReadTool.Name}"),

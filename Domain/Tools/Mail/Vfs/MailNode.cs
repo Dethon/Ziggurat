@@ -51,6 +51,14 @@ internal abstract record MailNode
         public KeptDraft? Written { get; init; }
     }
 
+    // A draft's own action file.
+    public sealed record Send(Message Holding) : MailNode
+    {
+        public const string Name = "send";
+
+        public override bool IsDirectory => false;
+    }
+
     // `Within`: where it is in the message's directory.
     public abstract record InAMessage(Message Holding, string Within) : MailNode
     {

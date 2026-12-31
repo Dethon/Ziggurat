@@ -76,14 +76,18 @@ public static class FileSystemOperations
             changes: true),
 
         // Transfer machinery like the two above, so it has no tool key and no capability: the model
-        // never calls it, and it appears in no mount's capability list. It is also the one operation
+        // never calls it, and it appears in no mount's capability list. It is also an operation
         // whose override means the opposite of every other's — see FileSystemBackendBase.
-        Op(MoveOutCheck, nameof(FileSystemBackendBase.MoveOutCheckAsync), typeof(FsMoveOutCheckResult))
+        Op(MoveOutCheck, nameof(FileSystemBackendBase.MoveOutCheckAsync), typeof(FsMoveOutCheckResult)),
+
+        // The agent's own as well: asked of a call its person is asked about each time, before they are.
+        Op(Preview, nameof(FileSystemBackendBase.PreviewAsync), typeof(FsPreviewResult))
     ];
 
     // Named once because three places have to agree on it: the list, the registrar's wiring table
     // and the proxy, which asks whether its client advertised this one tool.
     public const string MoveOutCheck = "fs_move_out_check";
+    public const string Preview = "fs_preview";
 
     public static readonly IReadOnlySet<string> ToolNames =
         All.Select(o => o.ToolName).ToHashSet(StringComparer.Ordinal);

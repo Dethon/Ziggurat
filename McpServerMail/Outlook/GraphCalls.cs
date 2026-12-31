@@ -57,7 +57,7 @@ public sealed class GraphCalls(
             }));
 
             var asked = left.Count;
-            left = [.. left.Where(at => answers[at].IsPutOff || answers[at].WasNotRun)];
+            left = [.. left.Where(at => answers[at].WasTurnedAway || answers[at].WasNotRun || answers[at].IsPutOff && !within[at].Once)];
             var wait = left.Max(at => answers[at].Wait) ?? TimeSpan.Zero;
             // Not run and nothing said why: asked again it would be so again.
             if (waited + wait > settings.MostWait || wait == TimeSpan.Zero && left.Count == asked)
@@ -219,7 +219,7 @@ public sealed class GraphCalls(
                     ? new GraphAnswer(status, await RefusalAsync(response, ct), WaitOf(status, response.Headers.RetryAfter))
                 : response.StatusCode == HttpStatusCode.NoContent ? new GraphAnswer(status, default)
                 : isRaw ? new GraphAnswer(status, default) { Bytes = await response.Content.ReadAsByteArrayAsync(ct) }
-                // The last part of a file is answered with where it is, and nothing said of it.
+                // The last part of a file is answered with where it is, a message sent is Accepted, and nothing said of either.
                 : response.Content.Headers.ContentLength == 0 ? new GraphAnswer(status, default)
                 : new GraphAnswer(status, await response.Content.ReadFromJsonAsync<JsonElement>(ct));
         }
@@ -357,6 +357,9 @@ public sealed record GraphCall(string Address)
     // A change that is answered with what it made.
     public bool Makes { get; init; }
 
+    // What must not be done twice: asked again only where Outlook did not take it (WasTurnedAway).
+    public bool Once { get; init; }
+
     // The version a change is made to, and to no other: 412 where it is another by now.
     public string? IfStill { get; init; }
 
@@ -373,6 +376,9 @@ public sealed record GraphAnswer(int Status, JsonElement Body, TimeSpan? Wait = 
 
     public bool IsSuccess => Status is >= 200 and < 300;
     public bool IsPutOff => Wait is not null;
+
+    // Put off before anything was done, which a 503 does not say.
+    public bool WasTurnedAway => Status == (int)HttpStatusCode.TooManyRequests;
 
     // What Outlook calls a refusal, where it says.
     public string? Code => Body.ValueKind == JsonValueKind.Object && Body.TryGetProperty("error", out var error)

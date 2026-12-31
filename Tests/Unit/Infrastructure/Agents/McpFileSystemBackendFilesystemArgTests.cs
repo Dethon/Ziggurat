@@ -49,6 +49,7 @@ public class McpFileSystemBackendFilesystemArgTests
         await backend.ExecAsync("a", "ls", null, ct);
         await backend.QueryAsync("a", "select 1", 5, ct);
         await backend.MoveOutCheckAsync("a", ct);
+        await backend.PreviewAsync(new AskedCall(AskedCall.Exec, "a", "./go"), ct);
         await Should.ThrowAsync<FileSystemOperationException>(async () =>
         {
             await foreach (var _ in backend.ReadChunksAsync("a", ct))

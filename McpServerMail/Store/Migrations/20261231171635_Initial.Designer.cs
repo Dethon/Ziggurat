@@ -10,8 +10,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace McpServerMail.Store.Migrations;
 
 [DbContext(typeof(MailDbContext))]
-[Migration("20261231164838_Initial")]
-partial class _20261231164838_Initial
+[Migration("20261231171635_Initial")]
+partial class _20261231171635_Initial
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -33,6 +33,9 @@ partial class _20261231164838_Initial
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasColumnType("TEXT");
+
+                b.Property<long?>("TriedAt")
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Written")
                     .IsRequired()

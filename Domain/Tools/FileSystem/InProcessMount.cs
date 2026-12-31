@@ -52,6 +52,8 @@ public class InProcessMount(FileSystemBackendBase served) : IFileSystemBackend
     public Task<FsResult<FsMoveOutCheckResult>> MoveOutCheckAsync(string path, CancellationToken ct) =>
         served.MoveOutCheckAsync(path, ct);
 
+    public Task<FsResult<FsPreviewResult>> PreviewAsync(AskedCall call, CancellationToken ct) => served.PreviewAsync(call, ct);
+
     public IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(string path, CancellationToken ct) =>
         ReadChunksFromAsync(path, 0, ct);
 

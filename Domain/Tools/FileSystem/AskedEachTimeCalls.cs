@@ -1,5 +1,7 @@
 using Domain.Contracts;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
+using Domain.DTOs.FileSystem;
 
 namespace Domain.Tools.FileSystem;
 
@@ -32,6 +34,15 @@ internal static class AskedEachTimeCalls
             ? directories.Any(directory => OnRun(registry, $"{directory.TrimEnd('/')}/{action.Name}"))
             : directories.Any(directory => At(registry, directory) is var (mount, at) && mount.HoldsRun(at)) && !inSandbox(path);
     }
+
+    // What a command line OnCommand is asked about would do, by the mount it would be run on, handed the line as the exec
+    // tool hands it one.
+    public static async Task<FsResult<FsPreviewResult>> PreviewCommandAsync(
+        IVirtualFileSystemRegistry registry, string path, string command, ConversationContext? caller, CancellationToken ct) =>
+        registry.Resolve(path).TryGetValue(out var at, out var unresolved)
+            ? await at.As(caller).Backend.PreviewAsync(
+                new AskedCall(AskedCall.Exec, at.RelativePath, BareAction.Parse(command)?.Command ?? command), ct)
+            : new FsResult<FsPreviewResult>.Err(unresolved);
 
     private static (AskedEachTimePaths Mount, string At)? At(IVirtualFileSystemRegistry registry, string path) =>
         registry.Resolve(path).TryGetValue(out var resolved, out _)

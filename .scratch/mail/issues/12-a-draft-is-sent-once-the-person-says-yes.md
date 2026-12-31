@@ -1,6 +1,6 @@
 # A draft is sent once the person says yes
 
-Status: ready-for-agent
+Status: done
 Blocked by: 03, 11
 
 ## What
@@ -16,11 +16,16 @@ Blocked by: 03, 11
 
 ## Done when
 
-- [ ] The card in WebChat and on Telegram shows the whole of a short message, and says how much of a long one it leaves
+- [x] The card in WebChat and on Telegram shows the whole of a short message, and says how much of a long one it leaves
       out.
-- [ ] A recipient the model did not mention is on the card all the same.
-- [ ] Whitelisted, remembered and waived, it still asks.
-- [ ] Edited between the question and the yes, here or in Outlook, it is not sent and the agent is told why.
-- [ ] A `./send` that reaches the server without having been asked about is refused.
-- [ ] Refused or unanswered, nothing is sent and the draft is where it was.
-- [ ] Sent once: an answer lost on the way is reported as unknown, never tried again unasked.
+- [x] A recipient the model did not mention is on the card all the same.
+- [x] Whitelisted, remembered and waived, it still asks.
+- [x] Edited between the question and the yes, here or in Outlook, it is not sent and the agent is told why.
+- [x] A `./send` that reaches the server without having been asked about is refused.
+- [x] Refused or unanswered, nothing is sent and the draft is where it was.
+- [x] Sent once: an answer lost on the way is reported as unknown, never tried again unasked.
+
+## Checked against the stand-in alone
+
+Sending was not seen on the real Outlook, since the test account is suspended (ticket 11). To look at once it is back: that a
+draft sent keeps its id among the sent items, what a refused send answers, and how long after the answer it is a draft no more.

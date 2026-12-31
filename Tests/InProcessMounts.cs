@@ -30,6 +30,6 @@ internal static class InProcessMounts
 
     private sealed class Bound(FileSystemBackendBase served, ICallerBoundBackend bound) : InProcessMount(served), ICallerBoundBackend
     {
-        public IFileSystemBackend As(ConversationContext? caller) => bound.As(caller);
+        public IFileSystemBackend As(ConversationContext? caller, string? agreed = null) => bound.As(caller, agreed);
     }
 }

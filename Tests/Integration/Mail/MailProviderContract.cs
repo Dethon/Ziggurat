@@ -272,6 +272,34 @@ public abstract class MailProviderContract
     }
 
     [Fact]
+    public async Task ADraftSent_IsTheSameMessage_AndADraftNoMore()
+    {
+        var mailbox = await OpenAsync();
+        var parts = new DraftParts { To = [new MailAddress("", "ana@example.com")], Subject = "x", Html = "<p>Hola</p>" };
+        var id = (await mailbox.Provider.MakeDraftAsync(parts, CancellationToken.None)).Draft!.Envelope.Id;
+        var from = mailbox.FolderOf(id);
+
+        (await mailbox.Provider.SendAsync(id, CancellationToken.None)).End.ShouldBe(DraftEnd.Done);
+
+        mailbox.FolderOf(id).ShouldNotBe(from);
+        (await mailbox.Provider.DraftAsync(id, CancellationToken.None)).End.ShouldBe(DraftEnd.Gone);
+        (await mailbox.Provider.SendAsync(id, CancellationToken.None)).End.ShouldNotBe(DraftEnd.Done);
+        mailbox.Erase(id);
+        (await mailbox.Provider.SendAsync(id, CancellationToken.None)).End.ShouldBe(DraftEnd.Gone);
+    }
+
+    [Fact]
+    public async Task ADraftToNobody_IsRefused_AndStaysOne()
+    {
+        var mailbox = await OpenAsync();
+        var id = (await mailbox.Provider.MakeDraftAsync(new DraftParts { Subject = "x" }, CancellationToken.None)).Draft!.Envelope.Id;
+
+        (await mailbox.Provider.SendAsync(id, CancellationToken.None)).End.ShouldBe(DraftEnd.Refused);
+
+        (await mailbox.Provider.DraftAsync(id, CancellationToken.None)).End.ShouldBe(DraftEnd.Done);
+    }
+
+    [Fact]
     public async Task ACursorItNoLongerKnows_IsLost()
     {
         var mailbox = await OpenAsync();

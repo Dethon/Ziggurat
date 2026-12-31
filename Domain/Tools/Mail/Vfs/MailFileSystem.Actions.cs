@@ -47,10 +47,12 @@ public sealed partial class MailFileSystem
             return new FsResult<FsExecResult>.Err(none);
         }
 
-        var (exit, output, error) = node is MailNode.Mailbox or MailNode.Action && OfMailbox(node) is { } mailbox
-            ? await RunAsync(mailbox, linked, command, timeoutSeconds is > 0 and var seconds ? TimeSpan.FromSeconds(seconds) : null, ct)
-            : new Ran(BareAction.NotFoundExit, "",
-                $"There is no action here: they are in a mailbox's own directory, {string.Join(", ", linked.Mailboxes.Select(m => $"{MountPoint}/{m.Directory}"))}.");
+        var (exit, output, error) = DraftOf(node) is { } draft ? await RunSendAsync(draft, command, ct)
+            : node is MailNode.Mailbox or MailNode.Action && OfMailbox(node) is { } mailbox
+                ? await RunAsync(mailbox, linked, command, timeoutSeconds is > 0 and var seconds ? TimeSpan.FromSeconds(seconds) : null, ct)
+                : new Ran(BareAction.NotFoundExit, "",
+                    $"There is no action here: they are in a mailbox's own directory, {string.Join(", ", linked.Mailboxes.Select(m => $"{MountPoint}/{m.Directory}"))}, "
+                    + $"and ./{MailNode.Send.Name} in a draft's.");
         return new FsResult<FsExecResult>.Ok(new FsExecResult
         {
             Stdout = output,

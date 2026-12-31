@@ -24,6 +24,23 @@ public class ToolApprovalRequestWireTests
     }
 
     [Fact]
+    public void WhatACallWouldDo_SurvivesTheChannelHop()
+    {
+        var shows = new CallPreview("Send this message?", [new CallPreviewFact("To", "ana@example.com")]) { Text = "Hi Ana", LeftOut = 3 };
+        var sent = new RequestApprovalParams
+        {
+            ConversationId = "7:42",
+            Requests = [new ToolApprovalRequest(null, "domain__filesystem__exec", new Dictionary<string, object?>()) { Shows = shows }]
+        };
+
+        var received = ChannelProtocol.Deserialize<IReadOnlyList<ToolApprovalRequest>>(
+            (System.Text.Json.JsonElement)ChannelProtocol.ToArguments(sent)["requests"]!)!.ShouldHaveSingleItem().Shows.ShouldNotBeNull();
+
+        (received.Does, received.Text, received.LeftOut).ShouldBe((shows.Does, shows.Text, shows.LeftOut));
+        received.Facts.ShouldBe(shows.Facts);
+    }
+
+    [Fact]
     public void ARequestWithNoScreen_ReadsAsNone()
     {
         var received = ChannelProtocol.Deserialize<ToolApprovalRequest>(

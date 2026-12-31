@@ -1,4 +1,4 @@
-# jonas-worker — 6946 tokens across 15 sections and 12 skills
+# jonas-worker — 6949 tokens across 15 sections and 12 skills
 
   core_directive           CoreDirective         680 / 710    The agent assists rather than gatekeeps; it does not refuse or hedge a request the user owns, and it calls a tool only when it needs its answer.
   identity                 Identity               41 / 100    Which agent this is, before any tool or feature prompt is read.
@@ -20,7 +20,7 @@
   sugary-log               Skill                 146 / 150    body 1094 / 1100, served by mcp-sugary
   glucose-watches          Skill                 127 / 130    body 1476 / 1600, served by mcp-sugary
   apps                     Skill                 130 / 130    body 6130 / 6140, served by mcp-apps
-  mail                     Skill                 105 / 120    body 813 / 820, served by mcp-mail
+  mail                     Skill                 108 / 120    body 910 / 920, served by mcp-mail
   obsidian-vault           Skill                 107 / 120    body 1552 / 1800, served by mcp-vault
   sandbox                  Skill                 123 / 130    body 1788 / 1800, served by mcp-sandbox
   blender-modeling         Skill                 123 / 125    body 2299 / 2350, served by mcp-sandbox
@@ -339,7 +339,7 @@ Proper nouns (people, places, titles of works) stay as they are -- do not transl
   </skill>
   <skill>
     <name>mail</name>
-    <description>Reading, tidying and writing the asking person&apos;s own email under `/mail` — who writes to them, what is unread, a message, a sender or an attachment they ask about, filing, marking or throwing away mail, their mail folders, and drafting a message or an answer (&quot;any mail from the bank&quot;, &quot;put everything from Iberdrola in Facturas&quot;, &quot;answer Ana that Thursday works&quot;). How to ask a mailbox of thousands without listing it.</description>
+    <description>Reading, tidying and writing the asking person&apos;s own email under `/mail` — who writes to them, what is unread, a message, a sender or an attachment they ask about, filing, marking or throwing away mail, their mail folders, and writing and sending a message or an answer (&quot;any mail from the bank&quot;, &quot;put everything from Iberdrola in Facturas&quot;, &quot;answer Ana that Thursday works&quot;). How to ask a mailbox of thousands without listing it.</description>
   </skill>
   <skill>
     <name>obsidian-vault</name>

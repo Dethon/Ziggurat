@@ -89,7 +89,7 @@ public class MailDraftsTests
         html.ShouldContain("<strong>Ana</strong>");
         html.ShouldContain("<li>uno</li>");
         (await server.TextAsync($"{Jueves}/draft.md")).ShouldBe(Hello);
-        (await server.ListAsync(Jueves, "**/*")).ShouldBe([$"{Jueves}/attachments/", $"{Jueves}/draft.md"], ignoreOrder: true);
+        (await server.ListAsync(Jueves, "**/*")).ShouldBe([$"{Jueves}/attachments/", $"{Jueves}/draft.md", $"{Jueves}/send"], ignoreOrder: true);
         (await server.ListAsync("/outlook", "drafts/**/draft.md")).ShouldBe([$"{Jueves}/draft.md"]);
         (await server.ListAsync($"{Jueves}/attachments", "*")).ShouldBeEmpty();
         // Known here at once, and one row of the mailbox's like any other.

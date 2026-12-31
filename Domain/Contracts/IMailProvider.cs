@@ -55,6 +55,10 @@ public interface IMailProvider
     Task<DraftEnd> AttachAsync(string id, DraftAttachment file, CancellationToken ct);
 
     Task<DraftEnd> DetachAsync(string id, string attachmentId, CancellationToken ct);
+
+    // Sent as it is now, and asked for once: tried again only where its provider said that it did not. Where it throws, it
+    // may have gone.
+    Task<DraftSending> SendAsync(string id, CancellationToken ct);
 }
 
 public interface IMailProviders
