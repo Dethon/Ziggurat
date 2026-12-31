@@ -245,6 +245,22 @@ public class VirtualFileSystemRegistryTests
         (string.Join(",", asked.Writes), string.Join(",", asked.Runs)).ShouldBe(("locks/**", "*/open"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TryMount_AUnion_IsPersonalWhereAnyMemberIs(bool personalFirst)
+    {
+        var personal = Watches("ha-watches", _homeUnion) with { IsPersonal = true };
+        var other = Watches("sugary-watches", _sugaryUnion);
+
+        foreach (var mount in personalFirst ? new[] { personal, other } : [other, personal])
+        {
+            _registry.TryMount(mount, CreateMockBackend(mount.Name)).ShouldBeTrue();
+        }
+
+        _registry.GetMounts().ShouldHaveSingleItem().IsPersonal.ShouldBeTrue();
+    }
+
     [Fact]
     public void TryMount_AThirdMember_JoinsTheUnion()
     {

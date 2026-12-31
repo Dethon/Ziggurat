@@ -84,6 +84,10 @@ public abstract class FileSystemBackendBase
     // does neither, so what must never happen unasked this mount refuses for itself too. Null, the default, for none.
     public virtual AskedEachTimePaths? AskedEachTime => null;
 
+    // Whether what is here is one person's alone, down to the names of its files: nothing that names or quotes it is
+    // written where the deployment's operator reads (PersonalCalls), and this server logs none of it.
+    public virtual bool IsPersonal => false;
+
     // How this mount's edit lays edits over a file: the disk's matching unless it says otherwise, which a mount
     // rendering a record as its file does (TextEditMatching.First). Published so a judge that is not the mount (a
     // mocked edit) refuses only what this mount's edit would.

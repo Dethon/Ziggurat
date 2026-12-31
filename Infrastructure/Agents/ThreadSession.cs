@@ -3,6 +3,7 @@ using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.Prompts;
+using Domain.Tools;
 using Domain.Tools.FileSystem;
 using Infrastructure.Agents.Mcp;
 using Microsoft.Extensions.AI;
@@ -191,7 +192,13 @@ internal sealed class ThreadSessionBuilder(
         {
             // Only where the agent has file tools: naming a file is no way to one it was given no tool for.
             var offers = FileSystemToolFeature.Offers(filesystemEnabledTools);
-            mcpTools = [.. mcpTools.Select(tool => tool is AIFunction function ? BroughtFiles.Carried(function, registry, offers) : tool)];
+            mcpTools =
+            [
+                .. mcpTools.Select(tool => tool is AIFunction function
+                    ? PersonalCalls.Carried(BroughtFiles.Carried(function, registry, offers), registry)
+                    : tool)
+            ];
+            fileSystemTools = [.. fileSystemTools.Select(tool => PersonalCalls.Carried(tool, registry))];
         }
 
         var tools = Offered(mcpTools, domainTools, fileSystemTools);

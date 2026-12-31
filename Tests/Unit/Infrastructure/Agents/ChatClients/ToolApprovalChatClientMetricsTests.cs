@@ -4,6 +4,8 @@ using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
+using Domain.Tools;
+using Infrastructure.Agents;
 using Infrastructure.Agents.ChatClients;
 using Microsoft.Extensions.AI;
 using Moq;
@@ -45,6 +47,36 @@ public class ToolApprovalChatClientMetricsTests
         captured.Error.ShouldBeNull();
         // Without it tool calls cannot be grouped into turns: no tools-per-turn distribution.
         captured.ConversationId.ShouldBe("conv-test");
+    }
+
+    // A failure on what is its person's alone quotes a path or a statement of theirs: its code is measured and its words
+    // are not, whether the tool answered it or threw.
+    [Theory]
+    [InlineData("/mail/outlook/~k1", false, null)]
+    [InlineData("/mail/outlook/~k1", true, null)]
+    [InlineData("/vault/note.md", false, "Path not found: /vault/note.md")]
+    public async Task AFailureOnAPersonalMount_IsMeasuredByItsCodeAlone(string path, bool throws, string? said)
+    {
+        var registry = new VirtualFileSystemRegistry();
+        registry.Mount(new FileSystemMount("mail", "/mail", "d") { IsPersonal = true }, Mock.Of<IFileSystemBackend>());
+        registry.Mount(new FileSystemMount("vault", "/vault", "d"), Mock.Of<IFileSystemBackend>());
+        var function = PersonalCalls.Carried(AIFunctionFactory.Create(JsonNode (string path) => throws
+            ? throw new InvalidOperationException($"no {path}")
+            : ToolError.Create(ToolError.Codes.NotFound, $"Path not found: {path}"), "read"), registry);
+        var model = new FakeChatClient();
+        model.SetNextResponse(CreateToolCallResponse("read", "call1", new Dictionary<string, object?> { ["path"] = path }));
+        var published = new List<MetricEvent>();
+        var publisher = new Mock<IMetricsPublisher>();
+        publisher.Setup(p => p.Publish(It.IsAny<MetricEvent>())).Callback<MetricEvent>(published.Add);
+
+        await new ToolApprovalChatClient(
+                model, new TestApprovalHandler(ToolApprovalResult.Approved), "conv-test", metricsPublisher: publisher.Object)
+            .GetResponseAsync([new ChatMessage(ChatRole.User, "test")], new ChatOptions { Tools = [function] });
+
+        var measured = published.OfType<ToolCallEvent>().ShouldHaveSingleItem();
+        measured.Success.ShouldBeFalse();
+        measured.ErrorCode.ShouldNotBeNull();
+        measured.Error.ShouldBe(said);
     }
 
     [Fact]

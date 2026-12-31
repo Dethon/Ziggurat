@@ -594,7 +594,9 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
                 ToolName = IsPageTool(context.Function) ? PageToolFunction.MeasuredAs : toolName,
                 DurationMs = latency.ElapsedMilliseconds,
                 Success = failure is null,
-                Error = failure?.Message,
+                Error = failure is null || PersonalCalls.Of(context.Function, ToReadOnlyDictionary(context.CallContent.Arguments))
+                    ? null
+                    : failure.Message,
                 ErrorCode = failure?.Code,
                 Hinted = failure is { Hinted: true },
                 RetryOf = followed,

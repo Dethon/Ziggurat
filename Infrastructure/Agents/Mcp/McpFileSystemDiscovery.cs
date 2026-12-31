@@ -235,6 +235,7 @@ internal static class McpFileSystemDiscovery
             AskedEachTime = metadata.AskedEachTime is { } asked
                 ? new AskedEachTimePaths(asked.Writes ?? [], asked.Runs ?? [])
                 : null,
+            IsPersonal = metadata.Personal,
             EditMatching = Enum.TryParse<TextEditMatching>(metadata.EditMatching, ignoreCase: true, out var matching) && Enum.IsDefined(matching)
                 ? matching
                 : TextEditMatching.Unique,
@@ -254,7 +255,7 @@ internal static class McpFileSystemDiscovery
     private static readonly JsonSerializerOptions _metadataJson = new() { PropertyNameCaseInsensitive = true };
 
     // LandingTarget is not nullable: a server that predates the claim publishes no field, which
-    // binds to false, and false is what a mount that never said so must mean; ArrivesWhole is the same. ShellReach is read as
+    // binds to false, and false is what a mount that never said so must mean; ArrivesWhole and Personal are the same. ShellReach is read as
     // a string for the same reason in the other direction: absent, null and unknown all mean none.
     // Operations is null where the server published none, which is not the empty list a mount
     // serving nothing would publish.
@@ -264,7 +265,7 @@ internal static class McpFileSystemDiscovery
     private record FileSystemResourceMetadata(
         string Name, string MountPoint, string? Description, string? Workspace, bool LandingTarget,
         string? ShellReach, IReadOnlyList<string>? OccupiedNames, IReadOnlyList<string>? Operations,
-        UnionMetadata? Union, AskedEachTimeMetadata? AskedEachTime, string? EditMatching, bool ArrivesWhole);
+        UnionMetadata? Union, AskedEachTimeMetadata? AskedEachTime, string? EditMatching, bool ArrivesWhole, bool Personal);
 
     private record AskedEachTimeMetadata(IReadOnlyList<string>? Writes, IReadOnlyList<string>? Runs);
 

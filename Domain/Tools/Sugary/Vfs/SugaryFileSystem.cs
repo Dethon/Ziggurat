@@ -54,6 +54,8 @@ public sealed partial class SugaryFileSystem(
 
     public override string FilesystemName => Name;
 
+    public override bool IsPersonal => true;
+
     public override string DescribeMount =>
         "The carb-counting and glucose log from Sugary of the person the turn is for, read-only and always current, as "
         + "Parquet tables: meals/<YYYY-MM>.parquet (one row per meal), items/<YYYY-MM>.parquet (one row per "

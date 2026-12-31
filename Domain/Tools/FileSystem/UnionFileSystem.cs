@@ -94,6 +94,7 @@ public sealed class UnionFileSystem : IFileSystemBackend, ICallerBoundBackend
                     members.Any(m => m.Union.Fallback)),
                 // Which member a path is, a judge cannot tell before routing: what either asks about is asked about.
                 AskedEachTime = Both(held.Mount.AskedEachTime, newcomer.Mount.AskedEachTime),
+                IsPersonal = held.Mount.IsPersonal || newcomer.Mount.IsPersonal,
                 // Each edit reaches the member holding the file; where members match apart, the stricter is said.
                 EditMatching = held.Mount.EditMatching == newcomer.Mount.EditMatching ? held.Mount.EditMatching : TextEditMatching.Unique,
                 // Bytes reach the member their content routes to, which a judge cannot tell before routing: the stricter.

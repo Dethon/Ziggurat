@@ -38,6 +38,10 @@ public record FileSystemMount(string Name, string MountPoint, string Description
     // the claim: a call there is decided as any other.
     public AskedEachTimePaths? AskedEachTime { get; init; }
 
+    // Whether what is there is one person's alone, down to the names of its files (PersonalCalls); false for a mount
+    // from before the claim.
+    public bool IsPersonal { get; init; }
+
     // How the mount's edit lays edits over a file (TextEditMatching): the disk's unless the mount published
     // otherwise, which a server from before the claim never did.
     public TextEditMatching EditMatching { get; init; } = TextEditMatching.Unique;

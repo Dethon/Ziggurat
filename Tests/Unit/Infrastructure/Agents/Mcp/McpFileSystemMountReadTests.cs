@@ -166,6 +166,18 @@ public class McpFileSystemMountReadTests
         half.ShouldNotBeNull().Mount.AskedEachTime.ShouldNotBeNull().Writes.ShouldBeEmpty();
     }
 
+    // Unsaid, by a server from before the claim, it is not.
+    [Fact]
+    public void AMountThatIsItsPersonsAlone_IsReadAsSuch()
+    {
+        McpFileSystemDiscovery.ReadMount(FileSystemServerResource.Describe(new AskingMount()), _none)
+            .ShouldNotBeNull().Mount.IsPersonal.ShouldBeTrue();
+        McpFileSystemDiscovery.ReadMount(FileSystemServerResource.Describe(new SharingMount()), _none)
+            .ShouldNotBeNull().Mount.IsPersonal.ShouldBeFalse();
+        McpFileSystemDiscovery.ReadMount("""{"name":"box","mountPoint":"/box","description":"d"}""", _none)
+            .ShouldNotBeNull().Mount.IsPersonal.ShouldBeFalse();
+    }
+
     [Fact]
     public void AFallbackUnion_ReadsWithNoClaims()
     {
@@ -193,6 +205,7 @@ public class McpFileSystemMountReadTests
     {
         public override string FilesystemName => "mail";
         public override string DescribeMount => "Mail.";
+        public override bool IsPersonal => true;
         public override AskedEachTimePaths AskedEachTime => new(["rules/**"], ["drafts/*/send"]);
     }
 
