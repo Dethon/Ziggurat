@@ -1,0 +1,29 @@
+# A linked mailbox is listed and queried
+
+Status: ready-for-agent
+Blocked by: 02, 04
+
+## What
+
+Asked "who fills my inbox?", the agent answers from one statement. `mcp-mail` runs as a shared server and mounts `/mail` for
+the person whose turn it is, with one directory per linked mailbox.
+
+- The provider contract, with Outlook as its one implementation and one contract suite for every later one.
+- The index: folders and message envelopes, one row per message, each with its short key. No preview yet (07).
+- `folders/` with its listings, `query` over `messages` and `folders`, and a README explaining tables, paths and actions.
+- The first copy fills newest first and can be used meanwhile; an answer says how far back it reaches.
+- The mail skill begins: when it loads, and that a question about many messages is a query, never a listing.
+- Compose, the image, the server's secret, and `jonas` dialling it.
+
+## Done when
+
+- [ ] A folder of 50,000 messages: a listing holds 200, newest first, with the total and a pointer to `query`; a date
+      glob narrows it; no listing calls the provider.
+- [ ] A `GROUP BY` over 50,000 messages answers inside the engine's time bound.
+- [ ] A key opens its message whatever words stand before it; in a folder it has left, the answer names where it is.
+- [ ] Nobody signed in is `permission_denied`; with no mailbox linked, the answer says where to link one. Neither looks
+      like an empty mailbox.
+- [ ] One person's call never reaches another's rows, in the same household or not.
+- [ ] A sandbox command and a built app do not see `/mail`, and the agent's own actions there still run.
+- [ ] No log line or metric holds a subject, an address, a statement or a file name.
+- [ ] Unlinking removes that mailbox's index.
