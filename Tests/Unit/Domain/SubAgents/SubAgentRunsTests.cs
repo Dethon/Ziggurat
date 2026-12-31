@@ -128,6 +128,31 @@ public class SubAgentRunsTests
         _worker.OpenedUnder.ShouldBe(new WorkerRunKey(_parent, "0a1b2c3d").ToString());
     }
 
+    // The usual thing to do with a worker that stopped before it was done, so it asks for no wording: a parent
+    // that had to write some told its worker to wrap up instead.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" ")]
+    public async Task ARunNamedAgainWithNoPrompt_IsToldToCarryOnWithItsTask(string? prompt)
+    {
+        _worker.Kept = [new ChatMessage(ChatRole.User, "find it"), new ChatMessage(ChatRole.Assistant, "found a.txt, and")];
+        _worker.Says(new TextContent("b.txt"));
+
+        var result = await Tool(_parent).RunAsync("researcher", prompt, runId: "0a1b2c3d", arguments: Called("call-2"));
+
+        result["status"]!.GetValue<string>().ShouldBe("completed");
+        _worker.Asked.ShouldHaveSingleItem().Text.ShouldBe(SubAgentRunTool.CarryOnPrompt);
+    }
+
+    [Fact]
+    public async Task ANewRunWithNoPrompt_IsRefused_AndNoWorkerIsBuilt()
+    {
+        var result = await Tool(_parent).RunAsync("researcher", arguments: Called("call-1"));
+
+        result["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.InvalidArgument);
+        _builtFor.ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData("0a1b2c3d")]
     [InlineData("not:a:run")]

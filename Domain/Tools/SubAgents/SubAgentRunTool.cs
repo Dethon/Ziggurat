@@ -17,7 +17,11 @@ public class SubAgentRunTool(
 {
     public const string Name = "run_subagent";
 
-    private const string CarryOn = "Continue the run by its runId to have it carry on from where it stopped.";
+    // What a worker is sent where its parent names its run and no prompt: whatever stopped it, its task stands.
+    public const string CarryOnPrompt =
+        "Carry on with your task from where you stopped. Nothing about it has changed.";
+
+    private const string CarryOn = "Call again with its runId and no prompt to have it carry on from where it stopped.";
 
     private readonly SubAgentDefinition[] _profiles = registryOptions.SubAgents;
 
@@ -29,8 +33,8 @@ public class SubAgentRunTool(
                 _profiles.Select(p => $"- \"{p.Id}\": {p.Description ?? p.Name}"));
             return $"""
                     Runs a task on a subagent with a fresh context and returns the result. A result that
-                    names a runId can be continued: pass that runId with a new prompt and the same
-                    subagent carries on with everything it did still in view.
+                    names a runId can be continued: pass that runId and the same subagent carries on,
+                    everything it did still in view, with its task or with the new prompt you give it.
                     Available subagents:
                     {profileList}
                     """;
@@ -40,8 +44,8 @@ public class SubAgentRunTool(
     public async Task<JsonNode> RunAsync(
         [Description("ID of the subagent profile to use")]
         string subAgentId,
-        [Description("The task/prompt to send to the subagent")]
-        string prompt,
+        [Description("The task/prompt to send to the subagent. With a runId, leave it out to have the run carry on with its task as it stands")]
+        string? prompt = null,
         [Description("Only to continue an earlier run: the runId its result named. Leave out to start a new run")]
         string? runId = null,
         AIFunctionArguments? arguments = null,
@@ -55,6 +59,11 @@ public class SubAgentRunTool(
             return ToolError.Create(
                 ToolError.Codes.NotFound,
                 $"Unknown subagent: '{subAgentId}'. Available: {string.Join(", ", _profiles.Select(p => p.Id))}");
+        }
+
+        if (string.IsNullOrWhiteSpace(prompt) && runId is null)
+        {
+            return ToolError.Create(ToolError.Codes.InvalidArgument, "A new run needs a prompt: the task for the subagent.");
         }
 
         if (featureConfig.SubAgentFactory is null)
@@ -95,7 +104,7 @@ public class SubAgentRunTool(
             timeoutCts.CancelAfter(TimeSpan.FromSeconds(profile.MaxExecutionSeconds));
 
             var activity = WorkerActivity.Of(arguments);
-            var userMessage = new ChatMessage(ChatRole.User, prompt);
+            var userMessage = new ChatMessage(ChatRole.User, string.IsNullOrWhiteSpace(prompt) ? CarryOnPrompt : prompt);
             // Which call this part of the run answers, on the run's own line: a reload draws what the
             // worker did for it inside that call.
             userMessage.SetWorkerCallId(activity?.CallId);
