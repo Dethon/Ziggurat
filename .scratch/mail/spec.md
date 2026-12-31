@@ -16,7 +16,7 @@ nothing is done to many messages at once. Sorting an inbox is hundreds of calls.
 ## The model
 
 `mcp-mail`, a shared server, mounts `/mail` for the person whose turn it is. It keeps an **index** of each mailbox: one
-row per message with its envelope (who, when, subject, folder, flags, size, the provider's short preview), never a body.
+row per message with its envelope (who, when, subject, folder, flags, the provider's short preview), never a body.
 Questions about many messages are SQL over the index. Changes to many messages are one action. Only reading a message
 fetches it.
 
@@ -53,8 +53,9 @@ fetches it.
 3. **`query` is the way into a mailbox**: DuckDB SQL over `messages`, `folders`, `contacts` and `rules`, across every linked
    mailbox, with a `mailbox` column. "Who fills my inbox" is one `GROUP BY`. The engine is `Mcp.Tables`, which
    Sugary and mail take and nothing shared does: its native library would otherwise be in every container.
-4. **`text_search` searches bodies at the provider** (`$search`: at most 1,000 results, newest first). A regex is refused,
-   pointing to `query`.
+4. **`text_search` searches bodies at the provider** (`$search`: at most 1,000 results, newest first, held to one folder
+   where one is asked for). It takes no filter and no other order beside it, so a search with a condition is narrowed
+   against the index afterwards. A regex is refused, pointing to `query`.
 5. **Sandbox commands reach `/mail` as they reach every other mount, with no limit of its own** (user's decision,
    2026-12-31): a script reads thirty invoices in place, and files them under the approvals the file tools have. A listing
    holds 200 there too, as on every mount, so `messages.parquet` gives a script the whole index with each message's path.
@@ -90,14 +91,16 @@ fetches it.
     into Deleted Items. The mailbox's own folders (Inbox, Sent, Drafts, Junk, Archive, Deleted Items) are never renamed or
     removed.
 13. **Nothing is deleted for good, and filing can be undone.** Every change answers an operation id, and `./undo <id>` puts
-    the messages, flags and folders back for 30 days. A removed contact is kept as it was and made again. There is no
+    the messages, flags and folders back for 30 days. A removed contact is kept as it was and made again, under a new
+    id: Outlook puts it in Deleted Items, and answers a move back 200 without making it. There is no
     permanent delete and no emptying of Deleted Items.
 
 ### Sending
 
 14. **A draft is a directory**, `draft.md` with `to`, `cc`, `bcc`, `subject` and `reply_to` above a Markdown body, and files
-    copied into `attachments/`. It is a real Outlook draft, so the person can finish it there. Only drafts made here can be
-    edited: rewriting one made in Outlook would lose its formatting.
+    copied into `attachments/`, each of 36 MB at most: Outlook refuses a larger one only once most of it is sent. It is a
+    real Outlook draft, so the person can finish it there. Only drafts made here can be edited: rewriting one made in
+    Outlook would lose its formatting.
 15. **A draft is sent by its own action file, `./send`**, as a schedule is fired by `./run_now`. It adds no tool to
     every request. A script cannot run it, since nobody can be asked from inside one. **The person is always asked**, whatever the
     whitelist, a remembered yes or a waiver says. The card shows the recipients, subject, text and attachments, which the
@@ -147,7 +150,9 @@ fetches it.
     first copy is still filling, and every `query` answer says how far back it reaches until then.
 28. A read older than a minute refreshes first; every 15 minutes a background pass does it. Changes made here are written to
     the index from the provider's answer. A lost cursor starts that folder again and keeps its keys.
-29. Calls to Graph go in batches of 20, at most four at a time per mailbox, and wait as `Retry-After` says. A long action
+29. Calls to Graph go in batches of 20, **each request waiting for the one before it** (`dependsOn`), at most four batches at
+    a time per mailbox, and wait as `Retry-After` says. Left to run side by side a batch is 20 requests at once, of which
+    Outlook refuses most: 2,000 moves took 223 s so and 65 s in turn. A long action
     answers after 60 s with how far it got and goes on; its operation file says when it is done.
 
 ### Other providers
@@ -171,8 +176,8 @@ Read from Microsoft Learn on 2026-12-31, for personal accounts:
 - Delta is per folder and works with immutable ids, asked for by a header on every request.
 - Limits: 10,000 requests in 10 minutes and 4 at once, per app and mailbox (read from a summary, not the page's own text).
 
-**Not documented, so ticket 01 tries them**: whether a personal account may consent to an unverified app; how long its sign-in
-lasts unused; whether a deleted contact can be recovered; how fast 2,000 moves are.
+What it does not document was asked of a personal account on 2026-12-31 (ticket 01's Answer). **Still not known**: how long a
+sign-in nobody uses lasts, since no answer says.
 
 ## What stays a risk
 

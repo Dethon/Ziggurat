@@ -8,7 +8,8 @@ Blocked by: 05
 Mail that arrives, moves, is read or is deleted in Outlook shows here without a full copy again. A read more than a minute
 after the last refresh refreshes first, and a background pass runs every 15 minutes.
 
-One place decides how the provider is called: batches of 20, at most four at once per mailbox, waiting as it is told to.
+One place decides how the provider is called: batches of 20 whose requests run in turn, at most four batches at once per
+mailbox, waiting as it is told to.
 
 ## Done when
 

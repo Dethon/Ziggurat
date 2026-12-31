@@ -34,6 +34,7 @@ SCOPES = ("offline_access openid profile email Mail.ReadWrite Mail.Send MailboxS
 IMMUTABLE = {"Prefer": 'IdType="ImmutableId"'}
 MARK = "ziggurat-probe"
 MOVES = int(os.environ.get("MAIL_PROBE_MOVES", "2000"))
+SIZES = [int(size) for size in os.environ.get("MAIL_PROBE_SIZES", "3 20 22 24").split()]
 
 
 # ---- signing in ----------------------------------------------------------------------------------------------------
@@ -147,31 +148,36 @@ def folder(name):
     return found[0]["id"] if found else graph("POST", "/me/mailFolders", {"displayName": f"{MARK}-{name}"})["id"]
 
 
-def message(number, words=""):
+def message(number, words="", day=None):
+    # PR_MESSAGE_DELIVERY_TIME, or every message made in one run was received in the same second.
+    received = [{"id": "SystemTime 0x0E06", "value": f"2026-01-{day:02d}T09:00:00Z"}] if day else []
     return {
         "subject": f"{MARK} {number:05d} {words}".strip(),
         "body": {"contentType": "Text", "content": f"Probe message {number}. {words}"},
         "from": {"emailAddress": {"address": f"sender{number % 40}@example.com"}},
         # PR_MESSAGE_FLAGS 1: a message that was received, not a draft.
-        "singleValueExtendedProperties": [{"id": "Integer 0x0E07", "value": "1"}],
+        "singleValueExtendedProperties": [{"id": "Integer 0x0E07", "value": "1"}, *received],
     }
 
 
-def batches(requests, at_once=4):
-    """Every request, 20 to a batch and `at_once` batches at a time, throttled ones again after the wait they name."""
+def batches(requests, at_once=4, size=20, in_turn=False):
+    """Every request, `size` to a batch and `at_once` batches at a time, throttled ones again after the wait they name.
+    `in_turn`: each request of a batch waits for the one before it, where Graph otherwise runs them side by side."""
     waiting, answers, throttled, waits = list(enumerate(requests)), {}, 0, []
 
     def send(some):
         body = {"requests": [
             {"id": str(at), "method": r["method"], "url": r["url"], "headers": {"Content-Type": "application/json", **IMMUTABLE},
-             **({"body": r["body"]} if "body" in r else {})} for at, r in some]}
+             **({"dependsOn": [str(some[place - 1][0])]} if in_turn and place else {}),
+             **({"body": r["body"]} if "body" in r else {})} for place, (at, r) in enumerate(some)]}
         return graph("POST", "/$batch", body)["responses"]
 
     with concurrent.futures.ThreadPoolExecutor(at_once) as pool:
         while waiting:
-            parts = [waiting[i:i + 20] for i in range(0, len(waiting), 20)]
+            parts = [waiting[i:i + size] for i in range(0, len(waiting), size)]
             said = [one for part in pool.map(send, parts) for one in part]
-            again = [one for one in said if one["status"] in (429, 503)]
+            # 424: not run, since the one it waited for was throttled.
+            again = [one for one in said if one["status"] in (424, 429, 503)]
             answers.update({int(one["id"]): one for one in said if one not in again})
             throttled += len(again)
             by_id = dict(waiting)
@@ -214,12 +220,12 @@ def probe_moves():
     here, there = folder("a"), folder("b")
     started = time.monotonic()
     made, made_throttled, _ = batches([
-        {"method": "POST", "url": f"/me/mailFolders/{here}/messages", "body": message(n, "move")} for n in range(MOVES)])
+        {"method": "POST", "url": f"/me/mailFolders/{here}/messages", "body": message(n, "move")} for n in range(MOVES)], in_turn=True)
     ids = [one["body"]["id"] for one in made if one["status"] == 201]
     making = time.monotonic() - started
     started = time.monotonic()
     moved, throttled, waits = batches([
-        {"method": "POST", "url": f"/me/messages/{one}/move", "body": {"destinationId": there}} for one in ids])
+        {"method": "POST", "url": f"/me/messages/{one}/move", "body": {"destinationId": there}} for one in ids], in_turn=True)
     return {
         "messages made": f"{len(ids)} of {MOVES} in {making:.0f} s, {made_throttled} throttled",
         "moved": f"{sum(one['status'] == 201 for one in moved)} in {time.monotonic() - started:.0f} s",
@@ -229,21 +235,56 @@ def probe_moves():
     }
 
 
+def probe_pace():
+    """The same moves handed over in other ways, a quiet minute before each: which is fastest, and which is throttled."""
+    here, there, found = folder("a"), folder("b"), {}
+    ids = [m["id"] for m in graph("GET", query(f"/me/mailFolders/{there}/messages", select="id", top=300))["value"]]
+    for ways in ({"at_once": 4, "size": 20, "in_turn": True}, {"at_once": 1, "size": 4}, {"at_once": 4, "size": 1},
+                 {"at_once": 1, "size": 20, "in_turn": True}):
+        time.sleep(60)
+        started = time.monotonic()
+        moved, throttled, waits = batches(
+            [{"method": "POST", "url": f"/me/messages/{one}/move", "body": {"destinationId": here}} for one in ids], **ways)
+        taken = time.monotonic() - started
+        found[", ".join(f"{name} {value}" for name, value in ways.items())] = (
+            f"{sum(one['status'] == 201 for one in moved)} in {taken:.0f} s, {len(ids) / taken:.1f} a second, "
+            f"{throttled} to do again, {sum(waits)} s waited")
+        here, there = there, here
+    return found
+
+
+def probe_first_copy():
+    """How long the index takes to fill: every message of the folder the moves went to, by delta."""
+    fields = "subject,from,toRecipients,receivedDateTime,isRead,flag,hasAttachments,bodyPreview,internetMessageId,conversationId"
+    at, pages, count, started = query(f"/me/mailFolders/{folder('b')}/messages/delta", select=fields), [], 0, time.monotonic()
+    while at:
+        page = graph("GET", at, headers={"Prefer": 'IdType="ImmutableId", odata.maxpagesize=1000'})
+        pages.append(len(page["value"]))
+        count, at, cursor = count + len(page["value"]), page.get("@odata.nextLink"), page.get("@odata.deltaLink")
+    return {
+        "messages": f"{count} in {len(pages)} pages, {time.monotonic() - started:.0f} s",
+        "largest page, asked for 1000": max(pages),
+        "nothing changed since": len(graph("GET", cursor)["value"]) == 0,
+    }
+
+
 def probe_search():
     here, there = folder("a"), folder("b")
     word = f"quince{secrets.token_hex(3)}"
-    for at, place in enumerate([here, here, here, there]):
-        graph("POST", f"/me/mailFolders/{place}/messages", message(90000 + at, word))
+    # Made in no order, so an answer in the order they were made is told from one by date.
+    for at, (place, day) in enumerate([(here, 5), (here, 9), (here, 2), (here, 7), (there, 6)]):
+        graph("POST", f"/me/mailFolders/{place}/messages", message(90000 + at, word, day))
     asked = query(f"/me/mailFolders/{here}/messages", search=f'"{word}"', select="receivedDateTime,parentFolderId")
     started, found = time.monotonic(), []
-    while time.monotonic() - started < 300 and len(found) < 3:
+    while time.monotonic() - started < 300 and len(found) < 4:
         found = graph("GET", asked)["value"]
-        time.sleep(0 if len(found) >= 3 else 10)
+        time.sleep(0 if len(found) >= 4 else 10)
     dates = [m["receivedDateTime"] for m in found]
     return {
-        "found": f"{len(found)} of 3 after {time.monotonic() - started:.0f} s",
+        "found": f"{len(found)} of 4 after {time.monotonic() - started:.0f} s",
         "all of them in the folder asked": bool(found) and all(m["parentFolderId"] == here for m in found),
-        "newest first": dates == sorted(dates, reverse=True) if len(set(dates)) > 1 else "all of one second: cannot tell",
+        "newest first": dates == sorted(dates, reverse=True),
+        "the days in the order answered": [int(date[8:10]) for date in dates],
         "with an order asked": refusal_of(lambda: graph("GET", asked + "&%24orderby=receivedDateTime%20asc")),
         "with a filter beside it": refusal_of(lambda: graph("GET", asked + "&%24filter=isRead%20eq%20false")),
     }
@@ -259,7 +300,13 @@ def probe_rules():
         said = refusal_of(lambda: made.append(graph("POST", rules, {
             "displayName": f"{MARK}-rule", "sequence": 1, "isEnabled": False, "conditions": conditions, "actions": actions, **more})))
         for rule in made:
+            # Taken is not kept: what was asked is read back off the rule itself.
+            kept = graph("GET", f"{rules}/{rule['id']}")
+            asked = {"conditions": conditions, "actions": actions, **more}
+            lost = [f"{part}.{name}" for part, names in asked.items() for name in names
+                    if name not in {key for key, value in (kept.get(part) or {}).items() if value not in (None, [], False)}]
             graph("DELETE", f"{rules}/{rule['id']}")
+            said += f", but lost {', '.join(lost)}" if lost else " and kept"
         return said
 
     rule = graph("POST", rules, {
@@ -292,20 +339,38 @@ def probe_contacts():
     graph("DELETE", f"/me/contacts/{made['id']}")
     time.sleep(5)
     deleted = graph("GET", query("/me/mailFolders/deleteditems/messages", select="subject", top=50))["value"]
+    bin_id = graph("GET", "/me/mailFolders/deleteditems")["id"]
+    where = []
+    opened = refusal_of(lambda: where.append(graph("GET", f"/me/contacts/{made['id']}")["parentFolderId"]))
+    home = made["parentFolderId"]
+    # A change of folder is answered 200 and not made, so what counts is where the contact is after each.
+    restored = {
+        "changing the folder it is in": refusal_of(lambda: graph("PATCH", f"/me/contacts/{made['id']}", {"parentFolderId": home})),
+        "moving it as a contact": refusal_of(lambda: graph("POST", f"/me/contacts/{made['id']}/move", {"destinationId": home})),
+        "moving it as a message": refusal_of(lambda: graph("POST", f"/me/messages/{made['id']}/move", {"destinationId": home})),
+    }
+    time.sleep(5)
+    listed = [c["id"] for c in graph("GET", query("/me/contacts", select="id", top=100))["value"]]
     return {
         "changed": changed,
-        "opened after it is removed": refusal_of(lambda: graph("GET", f"/me/contacts/{made['id']}")),
+        "opened after it is removed": opened,
+        "where it is then": ("Deleted Items" if where[0] == bin_id else "the folder it was in" if where[0] == home else "another folder") if where else "gone",
+        "answers to putting it back": restored,
+        "among the contacts again after those": made["id"] in listed,
         "listed among Deleted Items' messages": any(MARK in (m.get("subject") or "") for m in deleted),
         "to look at by hand": "https://outlook.live.com/people/ , under Deleted: is it there, and does Restore work?",
     }
 
 
 def probe_drafts():
-    draft = graph("POST", "/me/messages", {
-        "subject": f"{MARK} draft", "body": {"contentType": "HTML", "content": "<p>Finish <b>me</b>.</p>"},
-        "toRecipients": [{"emailAddress": {"address": "nobody@example.com"}}]})
+    def draft_made():
+        return graph("POST", "/me/messages", {
+            "subject": f"{MARK} draft", "body": {"contentType": "HTML", "content": "<p>Finish <b>me</b>.</p>"},
+            "toRecipients": [{"emailAddress": {"address": "nobody@example.com"}}]})
 
     def attach(megabytes):
+        # A draft of its own for each size, or the ones before it would count.
+        draft = draft_made()
         size = megabytes * 1024 * 1024
         session = graph("POST", f"/me/messages/{draft['id']}/attachments/createUploadSession", {
             "AttachmentItem": {"attachmentType": "file", "name": f"{megabytes}.bin", "size": size}})
@@ -318,10 +383,13 @@ def probe_drafts():
             try:
                 urllib.request.urlopen(request, timeout=120).close()
             except urllib.error.HTTPError as error:
-                raise Refused(error.code, f"at byte {start}", dict(error.headers)) from None
+                wait = error.headers.get("Retry-After")
+                raise Refused(error.code, f"at byte {start}" + (f", to wait {wait} s" if wait else ""), dict(error.headers)) from None
 
+    # Few and together under 150 MB: uploads are throttled by how much was sent in five minutes.
+    draft_made()
     return {
-        "attached (MB)": {size: refusal_of(lambda size=size: attach(size)) for size in (2, 10, 20, 30, 40)},
+        "attached (MB)": {size: refusal_of(lambda size=size: attach(size)) for size in SIZES},
         "to look at by hand": f"open the draft '{MARK} draft' in Outlook on the web: can it be changed and sent from there?",
     }
 
