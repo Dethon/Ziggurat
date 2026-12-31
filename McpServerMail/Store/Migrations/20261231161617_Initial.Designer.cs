@@ -10,8 +10,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace McpServerMail.Store.Migrations;
 
 [DbContext(typeof(MailDbContext))]
-[Migration("20261231154411_Initial")]
-partial class _20261231154411_Initial
+[Migration("20261231161617_Initial")]
+partial class _20261231161617_Initial
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -32,6 +32,9 @@ partial class _20261231154411_Initial
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsCopied")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsOwn")
                     .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsReadAgain")
@@ -242,13 +245,22 @@ partial class _20261231154411_Initial
                 b.Property<int>("OperationNumber")
                     .HasColumnType("INTEGER");
 
+                b.Property<int>("Place")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Becomes")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("NameBecomes")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("NameWas")
+                    .HasColumnType("TEXT");
+
                 b.Property<int>("Number")
                     .HasColumnType("INTEGER");
 
                 b.Property<int>("Of")
-                    .HasColumnType("INTEGER");
-
-                b.Property<int>("Becomes")
                     .HasColumnType("INTEGER");
 
                 b.Property<int>("State")
@@ -257,7 +269,7 @@ partial class _20261231154411_Initial
                 b.Property<int>("Was")
                     .HasColumnType("INTEGER");
 
-                b.HasKey("MailboxId", "OperationNumber", "Number", "Of");
+                b.HasKey("MailboxId", "OperationNumber", "Place");
 
                 b.ToTable("Steps");
             });

@@ -97,6 +97,7 @@ public sealed partial class MailFileSystem
         {
             MailAction.MoveName => await MoveManyAsync(mailbox, linked, action, words, within, ct),
             MailAction.MarkName => await MarkManyAsync(mailbox, linked, action, words, within, ct),
+            MailAction.NewFolderName => await NewFolderAsync(mailbox, action, words, within, ct),
             _ => await UndoAsync(mailbox, action, words, within, ct)
         };
     }
@@ -113,7 +114,7 @@ public sealed partial class MailFileSystem
         return FolderNamed(mailbox, tree, to) is { } place
             ? await ChangeManyAsync(
                 mailbox, linked, tree, action, words, (MailAspect.Folder, place.Folder.Id), $"move to {place.Path}", within, ct)
-            : Misused($"There is no mail folder '{to}'. {FoldersOf(tree)}");
+            : Misused($"There is no mail folder '{to}'. {FoldersOf(tree)} Make one with ./{MailAction.NewFolderName}.");
     }
 
     private async Task<Ran> MarkManyAsync(
@@ -201,6 +202,42 @@ public sealed partial class MailFileSystem
         };
     }
 
+    private async Task<Ran> NewFolderAsync(
+        IndexedMailbox mailbox, MailAction action, MailActionWords words, TimeSpan? within, CancellationToken ct)
+    {
+        if (words.Rest is not [var path] || UnderFolders(mailbox, path) is not { Length: > 0 } segments)
+        {
+            return Misused(action.Usage);
+        }
+
+        var tree = await TreeAsync(mailbox, ct);
+        var (parent, named) = tree.Locate(segments);
+        var names = segments[named..].Select(MailNames.FolderNameOf).ToList();
+        if (names.Count == 0)
+        {
+            return new Ran(1, "", $"There is a mail folder {parent!.Path} already.");
+        }
+
+        if (names.FirstOrDefault(name => WhyNoName(name) is not null) is { } unusable)
+        {
+            return Misused(WhyNoName(unusable)!);
+        }
+
+        var whole = string.Join('/', names.Select(MailNames.FolderSegment).Prepend(parent?.Path).OfType<string>());
+        return await filing.MakeFoldersAsync(
+                _reader!, mailbox.Id, $"new folder {whole}", MailFolderSteps.NumberOf(parent), names, within, ct) is { } operation
+            ? await ToldAsync(mailbox, operation, left: 0,
+                operation.EndedAt is not null && operation.StoppedBy is null ? $"It is at {MountPoint}/{mailbox.Directory}/{FoldersName}/{whole}." : null, ct)
+            : new Ran(1, "", NoLongerLinked);
+    }
+
+    private static string? WhyNoName(string name) => name switch
+    {
+        "" => "A mail folder needs a name that is more than spaces.",
+        { Length: > MailFolderSteps.MostName } => $"A mail folder's name has {MailFolderSteps.MostName} characters at most.",
+        _ => null
+    };
+
     // By its id, or by the file that tells of it.
     private static int? OperationNamed(string id)
     {
@@ -279,29 +316,29 @@ public sealed partial class MailFileSystem
             .Where(known.ContainsKey)
             .Select(number => known[number])
             .ToLookup(message => !SaysWhere().IsMatch(condition)
-                                 && places[message.FolderId!.Value].Folder.Role is { } role && _leftOut.Contains(role));
+                                 && _leftOut.Any(places[message.FolderId!.Value].IsWithin));
         return new Chosen([.. found[false]])
         {
             LeftOut = [.. found[true].CountBy(message => places[message.FolderId!.Value].Path).Select(folder => (folder.Key, folder.Value))]
         };
     }
 
-    // By its path under folders/, or by the whole of it.
-    private static MailPlace? FolderNamed(IndexedMailbox mailbox, MailTree tree, string name)
+    // The segments of a folder's path that stand under folders/, whether it is said from there, from the mailbox or whole.
+    // Null for one of another mailbox.
+    private static string[]? UnderFolders(IndexedMailbox mailbox, string path)
     {
-        var segments = name.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        var (place, named) = tree.Locate(segments);
-        if (place is not null && named == segments.Length)
-        {
-            return place;
-        }
-
+        var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
         var folders = Array.IndexOf(segments, FoldersName);
-        return folders > 0 && segments[folders - 1].Equals(mailbox.Directory, StringComparison.OrdinalIgnoreCase)
-               && tree.Locate(segments[(folders + 1)..]) is ({ } whole, var all) && all == segments.Length - folders - 1
-            ? whole
-            : null;
+        return folders < 0 ? segments
+            : folders == 0 || segments[folders - 1].Equals(mailbox.Directory, StringComparison.OrdinalIgnoreCase) ? segments[(folders + 1)..]
+            : path.StartsWith('/') ? null
+            : segments;
     }
+
+    private static MailPlace? FolderNamed(IndexedMailbox mailbox, MailTree tree, string name) =>
+        UnderFolders(mailbox, name) is { } segments && tree.Locate(segments) is ({ } place, var named) && named == segments.Length
+            ? place
+            : null;
 
     private static string FoldersOf(MailTree tree) =>
         $"The folders are: {string.Join(", ", tree.Folders.Take(MostNamed).Select(place => place.Path))}"

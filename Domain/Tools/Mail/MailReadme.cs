@@ -22,7 +22,7 @@ public static class MailReadme
             - `links.md` — its long links, whole, by the number the text gives them.
             - `attachments/` — the files that came with it, by the names `message.md` gives them.
           - `<mailbox>/messages.parquet` — every message of the mailbox, one row each, for a script.
-          - `<mailbox>/{{string.Join("`, `", actions.Select(action => action.Name))}}` — what changes many messages at once.
+          - `<mailbox>/{{string.Join("`, `", actions.Select(action => action.Name))}}` — what changes many messages at once, makes a folder and undoes any of it.
           - `<mailbox>/operations/<id>.json` — each change made from here, newest first: what was where, and how far it got.
 
           ## Asking
@@ -57,7 +57,9 @@ public static class MailReadme
           ## Filing
 
           One message is filed by moving its directory into another folder of its mailbox, and thrown away by removing it. More
-          are one run of an action in the mailbox's directory, here or in a script:
+          are one run of an action in the mailbox's directory, here or in a script. A mail folder is renamed or put in another
+          by moving its directory, and thrown away with all it holds by removing it; the mailbox's own (its inbox, what it sent)
+          stay as they are. `mkdir` makes none: `./new_folder` does.
 
           ```
           {{string.Join("\n\n", actions.Select(action => action.Usage))}}

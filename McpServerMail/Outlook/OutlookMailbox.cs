@@ -14,6 +14,9 @@ public sealed class OutlookMailbox(GraphCalls graph, OutlookSettings settings) :
 
     private const string ToFolderNotFound = "ErrorToFolderNotFound";
 
+    // What Graph takes for the folder that holds those in no other.
+    private const string TheTop = "msgfolderroot";
+
     // A search of a personal mailbox answers this many, the newest, and says nothing of there being more (2026-12-31: of
     // 4,000 that held the word, in one folder and in all of them).
     private const int MostFound = 275;
@@ -106,13 +109,38 @@ public sealed class OutlookMailbox(GraphCalls graph, OutlookSettings settings) :
     }
 
     public async Task<IReadOnlyList<MailChanged>> ChangeAsync(IReadOnlyList<MailChange> changes, CancellationToken ct) =>
-        [.. (await graph.AskAsync([.. changes.Select(AsCall)], ct)).Select(WhatCameOf)];
+        [.. changes.Zip(await graph.AskAsync([.. changes.Select(AsCall)], ct), WhatCameOf)];
+
+    public async Task<MailFolder?> MakeFolderAsync(string? parentId, string name, CancellationToken ct)
+    {
+        var answer = (await graph.AskAsync(
+            [
+                new GraphCall(parentId is null ? "me/mailFolders" : $"{FolderAt(parentId)}/childFolders")
+                {
+                    Method = HttpMethod.Post, Body = new JsonObject { ["displayName"] = name }, Makes = true
+                }
+            ], ct))[0];
+        return answer switch
+        {
+            { IsSuccess: true } => answer.As<GraphFolder>().AsFolder(),
+            { IsPutOff: true } or { Status: >= 500 } => throw Unavailable(answer),
+            _ => null
+        };
+    }
 
     private static GraphCall AsCall(MailChange change) => change switch
     {
         MailChange.Move move => new GraphCall($"{MessageAt(move.Id)}/move")
         {
             Method = HttpMethod.Post, Body = new JsonObject { ["destinationId"] = move.FolderId }
+        },
+        MailChange.MoveFolder move => new GraphCall($"{FolderAt(move.Id)}/move")
+        {
+            Method = HttpMethod.Post, Body = new JsonObject { ["destinationId"] = move.ParentId ?? TheTop }
+        },
+        MailChange.RenameFolder rename => new GraphCall(FolderAt(rename.Id))
+        {
+            Method = HttpMethod.Patch, Body = new JsonObject { ["displayName"] = rename.Name }
         },
         MailChange.Mark mark => new GraphCall(MessageAt(mark.Id))
         {
@@ -126,12 +154,14 @@ public sealed class OutlookMailbox(GraphCalls graph, OutlookSettings settings) :
         _ => throw new ArgumentOutOfRangeException(nameof(change), change.GetType().Name, "Unknown change")
     };
 
-    private static MailChanged WhatCameOf(GraphAnswer answer) => answer switch
+    private static MailChanged WhatCameOf(MailChange change, GraphAnswer answer) => answer switch
     {
+        // How it says that a name is taken where a folder is to go, or that the folder is Outlook's own.
+        { Code: "ErrorMoveCopyFailed" or "ErrorMoveDistinguishedFolder" } when change is MailChange.MoveFolder => MailChanged.Refused,
         { IsSuccess: true } => MailChanged.Done,
         { IsPutOff: true } or { WasNotRun: true } => MailChanged.NotYet,
         { Status: (int)HttpStatusCode.NotFound, Code: ToFolderNotFound } => MailChanged.FolderGone,
-        { Status: (int)HttpStatusCode.NotFound } => MailChanged.MessageGone,
+        { Status: (int)HttpStatusCode.NotFound } => MailChanged.Gone,
         { Status: >= 500 } => MailChanged.Unsure,
         _ => MailChanged.Refused
     };
@@ -140,6 +170,8 @@ public sealed class OutlookMailbox(GraphCalls graph, OutlookSettings settings) :
     // a property.
     private static string AsKeyword(string word) =>
         word.All(char.IsLetterOrDigit) ? word.ToLowerInvariant() : $"\\\"{word.Replace("\"", "").Replace("\\", "")}\\\"";
+
+    private static string FolderAt(string id) => $"me/mailFolders/{Uri.EscapeDataString(id)}";
 
     private static string MessageAt(string id) => $"me/messages/{Uri.EscapeDataString(id)}";
 

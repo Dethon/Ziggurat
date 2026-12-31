@@ -31,6 +31,10 @@ public interface IMailProvider
     // Makes these changes, and says of each what came of it, in the order they are asked in. Where it throws, any of them
     // may have been made.
     Task<IReadOnlyList<MailChanged>> ChangeAsync(IReadOnlyList<MailChange> changes, CancellationToken ct);
+
+    // A folder made in another, or at the top. Null where it is refused: the name is taken there, or is no name for one.
+    // Where it throws, it may have been made.
+    Task<MailFolder?> MakeFolderAsync(string? parentId, string name, CancellationToken ct);
 }
 
 public interface IMailProviders

@@ -84,6 +84,9 @@ public static partial class MailNames
         };
     }
 
+    // The name a segment spells: FolderSegment turned round.
+    public static string FolderNameOf(string segment) => Uri.UnescapeDataString(segment).Trim();
+
     // What came attached as the files of a message's attachments/, in the order it came: by the names it came with, a second
     // of one name by its number, and a message as the text it is read as.
     public static IReadOnlyList<AttachedFile> Attached(IReadOnlyList<MailAttachment> attachments)

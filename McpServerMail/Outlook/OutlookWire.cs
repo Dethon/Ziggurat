@@ -31,7 +31,8 @@ internal sealed record GraphFolder(
         "deleteditems" => MailFolderRole.Deleted,
         "outbox" => MailFolderRole.Outbox,
         _ => null
-    });
+    })
+    { IsOwn = WellKnownName is not null };
 }
 
 internal sealed record GraphAddress(string? Name, string? Address);

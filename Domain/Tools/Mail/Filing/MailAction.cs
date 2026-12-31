@@ -5,6 +5,7 @@ public sealed record MailAction(string Name, string Usage)
 {
     public const string MoveName = "move";
     public const string MarkName = "mark";
+    public const string NewFolderName = "new_folder";
     public const string UndoName = "undo";
 
     public const string To = "to";
@@ -27,11 +28,16 @@ public sealed record MailAction(string Name, string Usage)
             Changes one mark of messages: ./mark --read --where "folder = 'Inbox' and received < now() - interval 30 day"
             {Which(mostMessages)}
             """) { Valued = [Where], Switches = [.. MailMark.All.Select(mark => mark.Name), DryRun] },
+        new(NewFolderName, """
+            ./new_folder <path>
+            Makes a mail folder, and those above it that are missing: ./new_folder "Facturas/2026". A `/` inside a name is %2F.
+            One that is there is renamed or put in another by moving its directory, and thrown away with all it holds by removing it.
+            """),
         new(UndoName, $"""
             ./undo <operation>...
             Puts back what an operation changed, by the id it answered: ./undo o3f9x
-            Those before it are in operations/, newest first, for {kept.TotalDays:0} days. Several are put back together. What somebody moved or
-            marked since is left as it is. An undo is an operation too, and can be undone.
+            Those before it are in operations/, newest first, for {kept.TotalDays:0} days. Several are put back together. What somebody changed
+            since is left as it is, and so is a new folder that holds something. An undo is an operation too, and can be undone.
             """)
     ];
 

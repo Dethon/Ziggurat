@@ -125,16 +125,53 @@ public abstract class MailProviderContract
 
         moved.ShouldBe(ids.Select((_, i) => i switch
         {
-            3 => MailChanged.MessageGone,
+            3 => MailChanged.Gone,
             7 => MailChanged.FolderGone,
             _ => MailChanged.Done
         }));
         ids.Where((_, i) => i != 3 && i != 7).ShouldAllBe(id => mailbox.FolderOf(id) == mailbox.Archive);
         mailbox.FolderOf(ids[7]).ShouldBe(mailbox.Inbox);
-        marked.ShouldBe([MailChanged.Done, MailChanged.Done, MailChanged.MessageGone]);
+        marked.ShouldBe([MailChanged.Done, MailChanged.Done, MailChanged.Gone]);
         alone.ShouldBe([MailChanged.Done]);
         (mailbox.IsRead(ids[0]), mailbox.IsFlagged(ids[0]), mailbox.IsRead(ids[1]), mailbox.IsFlagged(ids[1]))
             .ShouldBe((true, false, false, false));
+    }
+
+    // A folder is made, renamed and moved with its id kept, and refused where its name is taken.
+    [Fact]
+    public async Task AFolder_IsMadeRenamedAndMoved_AndRefusedWhereItsNameIsTaken()
+    {
+        var mailbox = await OpenAsync();
+        async Task<MailFolder> named(string name) =>
+            (await mailbox.Provider.FoldersAsync(CancellationToken.None)).Single(folder => folder.Name == name);
+        var bills = (await mailbox.Provider.MakeFolderAsync(null, "Bills", CancellationToken.None)).ShouldNotBeNull();
+        var year = (await mailbox.Provider.MakeFolderAsync(bills.Id, "2026", CancellationToken.None)).ShouldNotBeNull();
+        var other = (await mailbox.Provider.MakeFolderAsync(mailbox.Inbox, "2026", CancellationToken.None)).ShouldNotBeNull();
+
+        (await mailbox.Provider.MakeFolderAsync(null, "bills", CancellationToken.None)).ShouldBeNull();
+        (await mailbox.Provider.MakeFolderAsync(null, "", CancellationToken.None)).ShouldBeNull();
+        (await named("Bills")).ShouldBe(bills);
+        year.ParentId.ShouldBe(bills.Id);
+
+        var changed = await Task.WhenAll(new MailChange[]
+        {
+            new MailChange.MoveFolder(other.Id, bills.Id), new MailChange.MoveFolder(bills.Id, year.Id),
+            new MailChange.MoveFolder(mailbox.Archive, bills.Id), new MailChange.RenameFolder(mailbox.Archive, "x")
+        }.Select(async change => (await mailbox.Provider.ChangeAsync([change], CancellationToken.None)).Single()));
+        changed.ShouldBe([MailChanged.Refused, MailChanged.Refused, MailChanged.Refused, MailChanged.Refused]);
+
+        (await mailbox.Provider.ChangeAsync([new MailChange.RenameFolder(year.Id, "2027")], CancellationToken.None)).ShouldBe([MailChanged.Done]);
+        (await mailbox.Provider.ChangeAsync([new MailChange.MoveFolder(year.Id, mailbox.Archive)], CancellationToken.None)).ShouldBe([MailChanged.Done]);
+        var moved = await named("2027");
+        (moved.Id, moved.ParentId, moved.IsOwn).ShouldBe((year.Id, mailbox.Archive, false));
+        (await mailbox.Provider.ChangeAsync([new MailChange.MoveFolder(year.Id, null)], CancellationToken.None)).ShouldBe([MailChanged.Done]);
+        (await named("2027")).ParentId.ShouldBe((await named("Bills")).ParentId);
+
+        mailbox.RemoveFolder(bills.Id);
+        (await mailbox.Provider.ChangeAsync([new MailChange.RenameFolder(bills.Id, "x")], CancellationToken.None)).ShouldBe([MailChanged.Gone]);
+        (await mailbox.Provider.ChangeAsync([new MailChange.MoveFolder(year.Id, bills.Id)], CancellationToken.None)).ShouldBe([MailChanged.FolderGone]);
+        (await mailbox.Provider.MakeFolderAsync(bills.Id, "x", CancellationToken.None)).ShouldBeNull();
+        (await mailbox.Provider.FoldersAsync(CancellationToken.None)).Single(folder => folder.Id == mailbox.Archive).IsOwn.ShouldBeTrue();
     }
 
     [Fact]

@@ -14,7 +14,7 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231154411_Initial";
+    public override string LastMigrationId => "20261231161617_Initial";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -34,6 +34,9 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsCopied")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsOwn")
                     .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsReadAgain")
@@ -244,13 +247,22 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("OperationNumber")
                     .HasColumnType("INTEGER");
 
+                b.Property<int>("Place")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Becomes")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("NameBecomes")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("NameWas")
+                    .HasColumnType("TEXT");
+
                 b.Property<int>("Number")
                     .HasColumnType("INTEGER");
 
                 b.Property<int>("Of")
-                    .HasColumnType("INTEGER");
-
-                b.Property<int>("Becomes")
                     .HasColumnType("INTEGER");
 
                 b.Property<int>("State")
@@ -259,7 +271,7 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Was")
                     .HasColumnType("INTEGER");
 
-                b.HasKey("MailboxId", "OperationNumber", "Number", "Of");
+                b.HasKey("MailboxId", "OperationNumber", "Place");
 
                 b.ToTable("Steps");
             });

@@ -24,7 +24,7 @@ public sealed class SqliteMailIndex(MailStore store) : IMailIndex
         await using var db = store.For(owner);
         return await db.Folders
             .Where(f => f.Mailbox.LinkId == mailboxId)
-            .Select(f => new IndexedFolder(f.Id, f.ProviderId, f.ParentId, f.Name, f.Role, f.IsCopied, f.CopiedBackTo))
+            .Select(f => new IndexedFolder(f.Id, f.ProviderId, f.ParentId, f.Name, f.Role, f.IsCopied, f.CopiedBackTo) { IsOwn = f.IsOwn })
             .ToListAsync(ct);
     }
 

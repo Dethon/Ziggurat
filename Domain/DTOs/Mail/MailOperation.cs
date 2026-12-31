@@ -8,6 +8,11 @@ public abstract record MailChange(string Id)
 {
     public sealed record Move(string Id, string FolderId) : MailChange(Id);
 
+    // Null is the top of the mailbox.
+    public sealed record MoveFolder(string Id, string? ParentId) : MailChange(Id);
+
+    public sealed record RenameFolder(string Id, string Name) : MailChange(Id);
+
     // Null leaves a mark as it is.
     public sealed record Mark(string Id, bool? IsRead, bool? IsFlagged) : MailChange(Id);
 
@@ -19,8 +24,8 @@ public enum MailChanged
 {
     Done,
 
-    // The message, or the folder it was to go to, is not there any more.
-    MessageGone,
+    // What was to be changed, or the folder it was to go to, is not there any more.
+    Gone,
     FolderGone,
 
     // It was not made, and may be asked again.
@@ -38,15 +43,43 @@ public enum MailAspect
 {
     Folder,
     Read,
-    Flagged
+    Flagged,
+
+    // Of a folder.
+    Parent,
+    Name
 }
 
-// One thing of one message as it was and as it becomes: a folder by the index's own number of it, a mark as 0 or 1. Turned
-// round it is its undoing.
+// One thing of a message or of a folder as it was and as it becomes. Number is the message's, or the index's own of the
+// folder; so is a folder one is put in, and a mark is 0 or 1. Turned round it is its undoing.
 [PublicAPI]
 public sealed record MailStep(int Number, MailAspect Of, int Was, int Becomes)
 {
+    // For a parent: the folder was not there, so it goes back to the deleted ones, and only while it is empty.
+    public const int NotMade = 0;
+
+    // For a parent: the folder is in no other.
+    public const int AtTheTop = -1;
+
+    // Of a name alone.
+    public MailRenaming? Names { get; init; }
+
     public MailStepState State { get; init; }
+
+    public bool IsOfAFolder => Of is MailAspect.Parent or MailAspect.Name;
+
+    public MailStep Undoing => new(Number, Of, Becomes, Was) { Names = Names is { } names ? new MailRenaming(names.Becomes, names.Was) : null };
+
+    public static MailStep Rename(int folder, string was, string becomes) =>
+        new(folder, MailAspect.Name, 0, 0) { Names = new MailRenaming(was, becomes) };
+
+    public override string ToString() => $"{nameof(MailStep)} {{ Number = {Number}, Of = {Of} }}";
+}
+
+[PublicAPI]
+public sealed record MailRenaming(string Was, string Becomes)
+{
+    public override string ToString() => nameof(MailRenaming);
 }
 
 public enum MailStepState
@@ -57,9 +90,9 @@ public enum MailStepState
     Asked,
     Done,
 
-    // The message was no longer as the step has it, so it was left alone.
+    // What it is about was no longer as the step has it, so it was left alone.
     ChangedSince,
-    MessageGone,
+    Gone,
     FolderGone,
     Refused
 }
@@ -98,6 +131,8 @@ public abstract record MailUndoing
 
 public enum MailStop
 {
+    // The provider would not make a folder.
+    Refused,
     SignInEnded,
     ProviderAway,
     ServerRestarted,

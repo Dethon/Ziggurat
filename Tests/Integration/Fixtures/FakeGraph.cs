@@ -209,6 +209,11 @@ public sealed class FakeGraph : IAsyncDisposable
 
     private static Answer Change(GraphMailbox mailbox, string method, string[] path, string prefer, JsonObject? body)
     {
+        if (path is ["me", "mailFolders", ..] && body is not null)
+        {
+            return ChangeFolder(mailbox, method, path[2..], prefer, body);
+        }
+
         if (path is not ["me", "messages", var id, ..] || body is null)
         {
             return Error(StatusCodes.Status400BadRequest, "BadRequest");
@@ -241,6 +246,66 @@ public sealed class FakeGraph : IAsyncDisposable
         return prefer.Contains("return=minimal", StringComparison.Ordinal)
             ? new Answer(StatusCodes.Status204NoContent, null)
             : new Answer(StatusCodes.Status200OK, new { id });
+    }
+
+    // As Outlook was seen to: two of one name side by side are refused, whatever their case, in another way for each change.
+    private static Answer ChangeFolder(GraphMailbox mailbox, string method, string[] path, string prefer, JsonObject body)
+    {
+        var folders = mailbox.Folders;
+        var named = body["displayName"]?.GetValue<string>();
+        var to = body["destinationId"]?.GetValue<string>() is var said && said == "msgfolderroot" ? null : said;
+        var folder = path is [var id, ..] ? folders.FirstOrDefault(one => one.Id == id) : null;
+        bool isTaken(string? parent, string name) => folders.Any(one =>
+            one.ParentId == parent && one != folder && one.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        bool isWithin(string? at) => at is not null && (at == folder!.Id || isWithin(folders.FirstOrDefault(one => one.Id == at)?.ParentId));
+        switch (method, path)
+        {
+            case ("POST", [] or [_, "childFolders"]):
+                if (path.Length > 0 && folder is null)
+                {
+                    return Error(StatusCodes.Status400BadRequest, "ErrorParentFolderNotFound");
+                }
+
+                if (named is null or { Length: 0 or > 255 } || isTaken(folder?.Id, named))
+                {
+                    return named is { Length: > 0 and <= 255 }
+                        ? Error(StatusCodes.Status409Conflict, "ErrorFolderExists")
+                        : Error(StatusCodes.Status400BadRequest, "ErrorFolderSavePropertyError");
+                }
+
+                var made = mailbox.AddFolder(named, folder?.Id);
+                return new Answer(StatusCodes.Status201Created, new { id = made, displayName = named, parentFolderId = folder?.Id ?? "the-root" });
+            case (_, [_, ..]) when folder is null:
+                return Error(StatusCodes.Status404NotFound, "ErrorItemNotFound");
+            case ("PATCH", [_]):
+                if (folder!.WellKnownName is not null || named is null or { Length: 0 or > 255 } || isTaken(folder.ParentId, named))
+                {
+                    return Error(StatusCodes.Status400BadRequest, "ErrorFolderSavePropertyError");
+                }
+
+                mailbox.RenameFolder(folder.Id, named);
+                break;
+            case ("POST", [_, "move"]):
+                if (to is not null && folders.All(one => one.Id != to))
+                {
+                    return Error(StatusCodes.Status404NotFound, "ErrorToFolderNotFound");
+                }
+
+                if (folder!.WellKnownName is not null || isWithin(to) || isTaken(to, folder.Name))
+                {
+                    return Error(StatusCodes.Status500InternalServerError,
+                        folder.WellKnownName is null ? "ErrorMoveCopyFailed" : "ErrorMoveDistinguishedFolder");
+                }
+
+                mailbox.MoveFolder(folder.Id, to);
+                break;
+            default:
+                return Error(StatusCodes.Status400BadRequest, "BadRequest");
+        }
+
+        return prefer.Contains("return=minimal", StringComparison.Ordinal)
+            ? new Answer(StatusCodes.Status204NoContent, null)
+            : new Answer(StatusCodes.Status200OK, new { id = folder!.Id });
     }
 
     private GraphMailbox? MailboxOf(HttpContext http) =>
@@ -429,11 +494,23 @@ public sealed partial class GraphMailbox
         }
     }
 
-    public string AddFolder(string name, string? parent = null)
+    // Every folder's whole name, as its person sees them.
+    public IReadOnlyList<string> FolderPaths
+    {
+        get
+        {
+            var folders = Folders;
+            string pathOf(GraphFolder folder) =>
+                folders.FirstOrDefault(one => one.Id == folder.ParentId) is { } parent ? $"{pathOf(parent)}/{folder.Name}" : folder.Name;
+            return [.. folders.Where(folder => folder.WellKnownName is null).Select(pathOf).Order(StringComparer.Ordinal)];
+        }
+    }
+
+    public string AddFolder(string name, string? parent = null, string? wellKnownName = null)
     {
         lock (_gate)
         {
-            var folder = new GraphFolder($"f-made-{++_made}", name, parent, null);
+            var folder = new GraphFolder($"f-made-{++_made}", name, parent, wellKnownName);
             _folders.Add(folder);
             return folder.Id;
         }
@@ -453,6 +530,15 @@ public sealed partial class GraphMailbox
         {
             var at = _folders.FindIndex(folder => folder.Id == id);
             _folders[at] = _folders[at] with { Name = name };
+        }
+    }
+
+    public void MoveFolder(string id, string? parent)
+    {
+        lock (_gate)
+        {
+            var at = _folders.FindIndex(folder => folder.Id == id);
+            _folders[at] = _folders[at] with { ParentId = parent };
         }
     }
 

@@ -39,6 +39,7 @@ public sealed class Folder
     public string? ParentId { get; set; }
     public required string Name { get; set; }
     public MailFolderRole? Role { get; set; }
+    public bool IsOwn { get; set; }
 
     // Where the provider's changes to it are read on from; null before its first page.
     public string? Cursor { get; set; }
@@ -96,15 +97,18 @@ public sealed class Operation
     public List<OperationStep> Steps { get; init; } = [];
 }
 
-// MailStep, as it is kept. It outlives the message and the folders it names.
+// MailStep, as it is kept, in its place among the others. It outlives the message and the folders it names.
 public sealed class OperationStep
 {
-    public int MailboxId { get; init; }
-    public int OperationNumber { get; init; }
+    public int MailboxId { get; set; }
+    public int OperationNumber { get; set; }
     public Operation Operation { get; init; } = null!;
+    public int Place { get; init; }
     public int Number { get; init; }
     public MailAspect Of { get; init; }
     public int Was { get; init; }
     public int Becomes { get; init; }
+    public string? NameWas { get; init; }
+    public string? NameBecomes { get; init; }
     public MailStepState State { get; set; }
 }

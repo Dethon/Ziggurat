@@ -51,7 +51,7 @@ public sealed class MailDbContext(DbContextOptions<MailDbContext> options) : DbC
 
         // Thousands to an operation, so what they are is kept as numbers.
         var step = modelBuilder.Entity<OperationStep>();
-        step.HasKey(s => new { s.MailboxId, s.OperationNumber, s.Number, s.Of });
+        step.HasKey(s => new { s.MailboxId, s.OperationNumber, s.Place });
         step.HasOne(s => s.Operation).WithMany(o => o.Steps).HasForeignKey(s => new { s.MailboxId, s.OperationNumber });
         step.HasQueryFilter(s =>
             s.Operation.Mailbox.UserId == OwnerUserId && s.Operation.Mailbox.TenantId == OwnerTenantId);

@@ -274,9 +274,12 @@ public sealed record GraphCall(string Address)
     // Answered as it is, and not in JSON.
     public bool IsRaw { get; init; }
 
-    // A change answers that it was made, and not the whole message it was made to.
+    // A change that is answered with what it made.
+    public bool Makes { get; init; }
+
+    // Any other answers that it was made, and not the whole message it was made to.
     public string Prefer => string.Create(CultureInfo.InvariantCulture,
-        $"IdType=\"ImmutableId\"{(PageSize is { } size ? $", odata.maxpagesize={size}" : "")}{(Method == HttpMethod.Get ? "" : ", return=minimal")}");
+        $"IdType=\"ImmutableId\"{(PageSize is { } size ? $", odata.maxpagesize={size}" : "")}{(Method == HttpMethod.Get || Makes ? "" : ", return=minimal")}");
 }
 
 // Wait: how long Outlook wants to be left alone before it is asked this again.

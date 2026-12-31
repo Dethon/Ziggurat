@@ -3,7 +3,7 @@ using Domain.DTOs.Mail;
 
 namespace Domain.Contracts;
 
-// Changes to a person's messages, each made as an operation that is kept for a while: what was where, and how far it got.
+// Changes to a person's messages and mail folders, each made as an operation that is kept for a while: what was where, and how far it got.
 // Another person's mailbox, or an operation there, answers as one that is not there.
 public interface IMailFiling
 {
@@ -17,6 +17,11 @@ public interface IMailFiling
     // whose message is not as it says is left alone. Null where the mailbox is not there.
     Task<MailOperation?> BeginAsync(
         Account owner, string mailboxId, string what, IReadOnlyList<MailStep> steps, TimeSpan? within, CancellationToken ct);
+
+    // Folders made, each in the one before it and the first in `under` (an index's own number, or MailStep.AtTheTop), as an
+    // operation that says which were. Null where the mailbox is not there.
+    Task<MailOperation?> MakeFoldersAsync(
+        Account owner, string mailboxId, string what, int under, IReadOnlyList<string> names, TimeSpan? within, CancellationToken ct);
 
     // Puts back everything these did that nobody changed since, as an operation of its own. One that goes on is stopped.
     Task<MailUndoing> UndoAsync(

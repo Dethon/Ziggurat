@@ -6,7 +6,7 @@ namespace Domain.Tools.Mail;
 public sealed class MailTree
 {
     private readonly ILookup<string?, IndexedFolder> _children;
-    private readonly Dictionary<int, string> _paths;
+    private readonly Dictionary<int, MailPlace> _places;
 
     public MailTree(IReadOnlyList<IndexedFolder> folders)
     {
@@ -15,12 +15,19 @@ public sealed class MailTree
             .OrderBy(folder => folder.Role ?? (MailFolderRole)int.MaxValue)
             .ThenBy(folder => folder.Name, StringComparer.Ordinal)
             .ToLookup(folder => folder.ParentId is { } parent && known.Contains(parent) ? parent : null);
-        Folders = [.. Under(null, "")];
-        _paths = Folders.ToDictionary(place => place.Folder.Id, place => place.Path);
+        Folders = [.. Under(null)];
+        _places = Folders.ToDictionary(place => place.Folder.Id);
     }
 
     // Each before what is under it, the mailbox's own first.
     public IReadOnlyList<MailPlace> Folders { get; }
+
+    public MailPlace? Deleted => Folders.FirstOrDefault(place => place.Folder.Role == MailFolderRole.Deleted);
+
+    public MailPlace? At(int folder) => _places.GetValueOrDefault(folder);
+
+    // Those directly in one, or at the top.
+    public IEnumerable<MailPlace> In(MailPlace? parent) => _children[parent?.Folder.ProviderId].Select(folder => _places[folder.Id]);
 
     // The folder a path leads to, as far as its segments name one, and how many of them did.
     public (MailPlace? Place, int Named) Locate(IEnumerable<string> segments)
@@ -28,7 +35,7 @@ public sealed class MailTree
         var (folder, named, _) = segments.Aggregate(
             (Folder: (IndexedFolder?)null, Named: 0, Ended: false),
             (at, segment) => !at.Ended && Find(at.Folder, segment) is { } next ? (next, at.Named + 1, false) : at with { Ended = true });
-        return (folder is null ? null : new MailPlace(folder, _paths[folder.Id]), named);
+        return (folder is null ? null : _places[folder.Id], named);
     }
 
     // Spelled exactly, or as nothing else beside it is but for its case.
@@ -40,16 +47,22 @@ public sealed class MailTree
                    .ToList() is [var only] ? only : null);
     }
 
-    private IEnumerable<MailPlace> Under(string? parent, string path) => _children[parent].SelectMany(folder =>
+    private IEnumerable<MailPlace> Under(MailPlace? parent) => _children[parent?.Folder.ProviderId].SelectMany(folder =>
     {
-        var place = new MailPlace(folder, path + MailNames.FolderSegment(folder.Name));
-        return Under(folder.ProviderId, place.Path + "/").Prepend(place);
+        var name = MailNames.FolderSegment(folder.Name);
+        var place = new MailPlace(folder, parent is null ? name : $"{parent.Path}/{name}", parent);
+        return Under(place).Prepend(place);
     });
 }
 
-// Path is under the mailbox's folders/, without a slash at either end.
-public sealed record MailPlace(IndexedFolder Folder, string Path)
+// Path is under the mailbox's folders/, without a slash at either end. Parent is null at the top.
+public sealed record MailPlace(IndexedFolder Folder, string Path, MailPlace? Parent)
 {
+    // This one, the one it is in, and so on up.
+    public IEnumerable<MailPlace> Upwards => (Parent?.Upwards ?? []).Prepend(this);
+
+    public bool IsWithin(MailFolderRole role) => Upwards.Any(place => place.Folder.Role == role);
+
     // Every message here is from the mailbox's own person.
     public bool HoldsOwn => Folder.Role is MailFolderRole.Sent or MailFolderRole.Drafts or MailFolderRole.Outbox;
 }

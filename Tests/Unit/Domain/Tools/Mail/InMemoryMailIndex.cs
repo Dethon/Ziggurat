@@ -75,6 +75,8 @@ internal sealed class InMemoryMailbox(Func<string, (string Name, byte[] Bytes)?>
     public Task<IReadOnlyList<MailChanged>> ChangeAsync(IReadOnlyList<MailChange> changes, CancellationToken ct) =>
         throw new NotSupportedException();
 
+    public Task<MailFolder?> MakeFolderAsync(string? parentId, string name, CancellationToken ct) => throw new NotSupportedException();
+
     public Task<IReadOnlyList<FolderAnswer>> ChangesAsync(IReadOnlyList<FolderCursor> asked, CancellationToken ct) =>
         throw new NotSupportedException();
 }

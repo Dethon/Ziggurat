@@ -1,10 +1,10 @@
-# mail — description 90 / 120 tokens, body 659 / 700 tokens, served by mcp-mail
+# mail — description 95 / 120 tokens, body 689 / 700 tokens, served by mcp-mail
 
 ================================================================================================
 
 ---
 name: mail
-description: Reading and tidying the asking person's own email under `/mail` — who writes to them, what is unread, a message, a sender or an attachment they ask about, filing, marking or throwing away mail, and undoing it ("any mail from the bank", "the plumber's invoice", "put everything from Iberdrola in Facturas"). How to ask a mailbox of thousands without listing it.
+description: Reading and tidying the asking person's own email under `/mail` — who writes to them, what is unread, a message, a sender or an attachment they ask about, filing, marking or throwing away mail, their mail folders, and undoing it ("any mail from the bank", "the plumber's invoice", "put everything from Iberdrola in Facturas"). How to ask a mailbox of thousands without listing it.
 ---
 
 ### The asking person's mail at `/mail`
@@ -23,7 +23,7 @@ One directory per mailbox they linked (`/mail/outlook`). Another person's mail i
 
 - `./move --to "Facturas" --where "from_domain = 'iberdrola.es'"`, `./mark --read --where "…"`; or name keys in place of `--where`. The condition is what would follow `where` in a query on `messages`.
 - With `--dry-run` it only says how many and which. Do that first when the person's words leave room for a wrong one, and say what it would take.
-- One message alone is moved or removed by its directory. Removing puts it in the deleted items; nothing is deleted for good.
+- One message alone is moved or removed by its directory. So is a folder with all it holds: moving it renames it or puts it in another. `./new_folder "Facturas/2026"` makes one. Removing puts it in the deleted items; nothing is deleted for good.
 - Each answers an operation's id and `./undo <id>` puts it back. Say what was moved and that it can be undone. `more_match` means run it again.
 
 An answer's `note` says what is missing: a mailbox still being copied counts only what is here yet, so say how far back it goes.

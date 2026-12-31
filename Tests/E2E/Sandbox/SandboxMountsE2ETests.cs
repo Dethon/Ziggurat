@@ -185,7 +185,7 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
             call, cts.Token);
 
         Stdout(result).ShouldBe(
-            "/mail:\nREADME.md\noutlook\n\n/mail/outlook:\nfolders\nmark\nmessages.parquet\nmove\noperations\nundo\n200\n50000\ndirectory\n"
+            "/mail:\nREADME.md\noutlook\n\n/mail/outlook:\nfolders\nmark\nmessages.parquet\nmove\nnew_folder\noperations\nundo\n200\n50000\ndirectory\n"
             + "links.md\nmessage.md\nthread.md\n1\n", result.ToString());
     }
 
@@ -266,6 +266,44 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
         await ExecAsync(client, $"cd /mail/outlook; ./undo $(ls operations | tail -1); ./undo {string.Join(' ', undo)}", Mint((mail, "/mail", null)), cts.Token);
 
         many.Append(moved).Append(removed).ShouldAllBe(id => mailbox.FolderOf(id) == "f-inbox");
+    }
+
+    // Folders made, renamed, nested and thrown away as a script does it on a disk.
+    [SkippableFact]
+    public async Task MailFoldersReorganisedByACommand_AreAsItLeftThem()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+        await using var server = await MailServer.StartAsync();
+        var mailbox = server.Links.Link(MailServer.Ana).Mailbox;
+        var (bills, old) = (mailbox.AddFolder("Facturas"), mailbox.AddFolder("Viejo"));
+        var message = mailbox.Receive("recibo", DateTimeOffset.Parse("2026-12-31T12:00:00Z"), folder: bills);
+        mailbox.Receive("otro", DateTimeOffset.Parse("2026-12-30T12:00:00Z"), folder: old);
+        await server.CopyAsync();
+        var mail = server.Service<MailFileSystem>().For(new FileSystemCaller(MailServer.TurnOf(MailServer.Ana), Bridge: null));
+        var call = Mint((mail, "/mail", null));
+
+        var result = await ExecAsync(client,
+            """
+            cd /mail/outlook
+            ./new_folder Casa/2026 | jq -r .state
+            cd folders
+            mv Facturas Casa/2026/ && mv Casa/2026/Facturas Casa/2026/Recibos
+            ls Casa/2026/Recibos | grep -c recibo
+            rm -r Viejo
+            ls
+            rm -r Archivo
+            """, call, cts.Token);
+
+        Stdout(result).ShouldBe(
+            "ended\n1\nArchivo\nBandeja de entrada\nBorradores\nCasa\nCorreo no deseado\nElementos eliminados\nElementos enviados\n",
+            result.ToString());
+        mailbox.FolderPaths.ShouldBe(["Casa", "Casa/2026", "Casa/2026/Recibos", "Elementos eliminados/Viejo"]);
+        mailbox.FolderOf(message).ShouldBe(bills);
+        call.Changes.Count(change => change.Note?.Contains("./undo ") == true).ShouldBe(3, result.ToString());
+        // A removal is made once the command ends, so what is refused is said in its record alone.
+        call.Changes.Single(change => change.Status == "refused").Error!.ToJsonString().ShouldContain("own folders");
     }
 
     private static byte[] Invoice(int total)

@@ -17,7 +17,7 @@ namespace McpServerMail.Sync;
 //
 // A log line here names a mailbox by its link and counts, as MailUpkeep's do.
 public sealed class MailFiling(
-    MailOperations operations, MailUpkeep upkeep, FilingSettings settings, TimeProvider clock, ILogger<MailFiling> logger)
+    MailOperations operations, IMailIndex index, MailUpkeep upkeep, FilingSettings settings, TimeProvider clock, ILogger<MailFiling> logger)
     : IMailFiling, IHostedService, IDisposable
 {
     // Longer than an instant is kept to, so that what is read next is known to come after what was asked.
@@ -30,32 +30,15 @@ public sealed class MailFiling(
 
     public TimeSpan Kept => settings.Kept;
 
-    public async Task<MailOperation?> BeginAsync(
-        Account owner, string mailboxId, string what, IReadOnlyList<MailStep> steps, TimeSpan? within, CancellationToken ct)
-    {
-        var number = 0;
-        if (!await upkeep.InTurnAsync(owner, mailboxId, async (mailbox, _) =>
-                number = await operations.BeginAsync(mailbox, what, steps, ct), ct))
-        {
-            return null;
-        }
+    public Task<MailOperation?> BeginAsync(
+        Account owner, string mailboxId, string what, IReadOnlyList<MailStep> steps, TimeSpan? within, CancellationToken ct) =>
+        BeginAsync(owner, mailboxId, what, steps,
+            (number, course, until) => UntilItEndsAsync(owner, mailboxId, number, course, until), within, ct);
 
-        // Known to be going on before it goes, so whoever stops it waits for its end.
-        var course = new Course();
-        var going = new Task<Task>(() => GoAsync(owner, mailboxId, number, course));
-        course.Ended = going.Unwrap();
-        _going[(mailboxId, number)] = course;
-        going.Start(TaskScheduler.Default);
-        try
-        {
-            await course.Ended.WaitAsync(Patience(within), clock, ct);
-        }
-        catch (TimeoutException)
-        {
-        }
-
-        return (await operations.OperationsAsync(owner, mailboxId, ct)).FirstOrDefault(operation => operation.Number == number);
-    }
+    public Task<MailOperation?> MakeFoldersAsync(
+        Account owner, string mailboxId, string what, int under, IReadOnlyList<string> names, TimeSpan? within, CancellationToken ct) =>
+        BeginAsync(owner, mailboxId, what, [],
+            (number, course, until) => MakeAsync(owner, mailboxId, number, under, names, course, until), within, ct);
 
     public async Task<MailUndoing> UndoAsync(
         Account owner, string mailboxId, IReadOnlyCollection<int> operationNumbers, TimeSpan? within, CancellationToken ct)
@@ -85,7 +68,7 @@ public sealed class MailFiling(
             return new MailUndoing.NotRead();
         }
 
-        var back = MailUndo.Of(done);
+        var back = MailUndo.Of(done, new MailTree(await index.FoldersAsync(owner, mailboxId, ct)));
         var what = $"undo {string.Join(' ', newestFirst.Select(MailNames.OperationOf))}";
         return back.Count == 0 ? new MailUndoing.NothingWasDone()
             : await BeginAsync(owner, mailboxId, what, back, until - clock.GetUtcNow(), ct) is { } begun ? new MailUndoing.Begun(begun)
@@ -108,6 +91,35 @@ public sealed class MailFiling(
 
     public void Dispose() => _ending.Dispose();
 
+    // `work` answers what stopped it, or null where it came to its end.
+    private async Task<MailOperation?> BeginAsync(
+        Account owner, string mailboxId, string what, IReadOnlyList<MailStep> steps, Func<int, Course, CancellationToken, Task<MailStop?>> work,
+        TimeSpan? within, CancellationToken ct)
+    {
+        var number = 0;
+        if (!await upkeep.InTurnAsync(owner, mailboxId, async (mailbox, _) =>
+                number = await operations.BeginAsync(mailbox, what, steps, ct), ct))
+        {
+            return null;
+        }
+
+        // Known to be going on before it goes, so whoever stops it waits for its end.
+        var course = new Course();
+        var going = new Task<Task>(() => GoAsync(owner, mailboxId, number, stopped => work(number, course, stopped)));
+        course.Ended = going.Unwrap();
+        _going[(mailboxId, number)] = course;
+        going.Start(TaskScheduler.Default);
+        try
+        {
+            await course.Ended.WaitAsync(Patience(within), clock, ct);
+        }
+        catch (TimeoutException)
+        {
+        }
+
+        return (await operations.OperationsAsync(owner, mailboxId, ct)).FirstOrDefault(operation => operation.Number == number);
+    }
+
     private TimeSpan Patience(TimeSpan? asked) =>
         asked is not { } within || within > settings.AnswerWithin ? settings.AnswerWithin
         : within > TimeSpan.Zero ? within
@@ -125,12 +137,12 @@ public sealed class MailFiling(
         }
     }
 
-    private async Task GoAsync(Account owner, string mailboxId, int operation, Course course)
+    private async Task GoAsync(Account owner, string mailboxId, int operation, Func<CancellationToken, Task<MailStop?>> work)
     {
         var ct = _ending.Token;
         try
         {
-            var stop = await UntilItEndsAsync(owner, mailboxId, operation, course, ct);
+            var stop = await work(ct);
             await upkeep.InTurnAsync(owner, mailboxId, (mailbox, _) => operations.EndAsync(mailbox, operation, stop, ct), ct);
             if (stop is not null)
             {
@@ -199,6 +211,69 @@ public sealed class MailFiling(
         }
 
         return MailStop.ProviderAway;
+    }
+
+    // Each in the one made before it.
+    private async Task<MailStop?> MakeAsync(
+        Account owner, string mailboxId, int operation, int under, IReadOnlyList<string> names, Course course, CancellationToken ct)
+    {
+        foreach (var name in names)
+        {
+            if (course.IsToStop)
+            {
+                return MailStop.Asked;
+            }
+
+            try
+            {
+                var isMade = false;
+                await upkeep.InTurnAsync(owner, mailboxId, async (mailbox, provider) =>
+                {
+                    var parent = (await index.FoldersAsync(owner, mailboxId, ct)).FirstOrDefault(folder => folder.Id == under)?.ProviderId;
+                    if ((parent is not null || under == MailStep.AtTheTop) && await MakeAsync(provider, parent, name, ct) is { } made)
+                    {
+                        under = await operations.MadeAsync(mailbox, operation, made, under, ct);
+                        isMade = true;
+                    }
+                }, ct);
+                if (!isMade)
+                {
+                    return MailStop.Refused;
+                }
+            }
+            catch (Exception ex) when (ex is MailboxRefusedException or NoMailboxException)
+            {
+                return MailStop.SignInEnded;
+            }
+            catch (Exception ex) when (ex is MailUnavailableException or AccountsUnavailableException)
+            {
+                logger.LogWarning("An operation on mailbox {Mailbox} could not go on: {Reason}", mailboxId, ex.Message);
+                return MailStop.ProviderAway;
+            }
+        }
+
+        return null;
+    }
+
+    // One whose answer was lost is looked for before it is taken for not made: asked for again it would be refused.
+    private static async Task<MailFolder?> MakeAsync(IMailProvider provider, string? parent, string name, CancellationToken ct)
+    {
+        try
+        {
+            return await provider.MakeFolderAsync(parent, name, ct);
+        }
+        catch (MailUnavailableException)
+        {
+            var folders = await provider.FoldersAsync(ct);
+            if (folders.FirstOrDefault(folder => folder.Name == name
+                                                 && (parent is null ? folders.All(other => other.Id != folder.ParentId) : folder.ParentId == parent))
+                is not { } made)
+            {
+                throw;
+            }
+
+            return made;
+        }
     }
 
     private async Task<IReadOnlyList<MailChanged>> AskAsync(Account owner, string mailboxId, int operation, CancellationToken ct)

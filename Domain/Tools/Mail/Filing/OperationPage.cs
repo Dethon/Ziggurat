@@ -9,6 +9,7 @@ namespace Domain.Tools.Mail.Filing;
 public static class OperationPage
 {
     private const string FolderNoLongerThere = "(a folder no longer there)";
+    private const string TheTop = "(the top)";
 
     // In the order they are told, with what each means where it is not that the change was made.
     private static readonly IReadOnlyList<(MailStepState State, string Name, string? Means)> _states =
@@ -16,8 +17,8 @@ public static class OperationPage
         (MailStepState.Done, "done", null),
         (MailStepState.Waiting, "to_go", null),
         (MailStepState.Asked, "unsure", "asked for with no answer yet: the next reading of the mailbox tells whether they were made"),
-        (MailStepState.ChangedSince, "changed_since", "moved or marked by somebody since, and left as they are"),
-        (MailStepState.MessageGone, "gone", "no longer in the mailbox"),
+        (MailStepState.ChangedSince, "changed_since", "changed by somebody since, or a new folder that holds something by now, and left as they are"),
+        (MailStepState.Gone, "gone", "no longer in the mailbox"),
         (MailStepState.FolderGone, "folder_gone", "left where they are, since the folder they were to go to is no longer there"),
         (MailStepState.Refused, "refused", "refused by whoever keeps the mailbox")
     ];
@@ -94,18 +95,24 @@ public static class OperationPage
 
     private static JsonObject Changed(MailStep step, Func<int, string?> folder)
     {
-        var state = _states.First(one => one.State == step.State).Name;
-        return step.Of == MailAspect.Folder
-            ? new JsonObject
-            {
-                ["key"] = MailNames.KeyOf(step.Number), ["from"] = folder(step.Was) ?? FolderNoLongerThere,
-                ["to"] = folder(step.Becomes) ?? FolderNoLongerThere, ["state"] = state
-            }
-            : new JsonObject
+        string at(int number) => number == MailStep.AtTheTop ? TheTop : folder(number) ?? FolderNoLongerThere;
+
+        var told = step.Of switch
+        {
+            MailAspect.Folder => new JsonObject { ["key"] = MailNames.KeyOf(step.Number), ["from"] = at(step.Was), ["to"] = at(step.Becomes) },
+            MailAspect.Parent when step.Was == MailStep.NotMade => new JsonObject { ["folder"] = at(step.Number), ["made_in"] = at(step.Becomes) },
+            MailAspect.Parent when step.Becomes == MailStep.NotMade =>
+                new JsonObject { ["folder"] = at(step.Number), ["from"] = at(step.Was), ["to"] = "the deleted items" },
+            MailAspect.Parent => new JsonObject { ["folder"] = at(step.Number), ["from"] = at(step.Was), ["to"] = at(step.Becomes) },
+            MailAspect.Name => new JsonObject { ["folder"] = at(step.Number), ["named"] = step.Names?.Was, ["renamed"] = step.Names?.Becomes },
+            _ => new JsonObject
             {
                 ["key"] = MailNames.KeyOf(step.Number),
-                ["marked"] = MailMark.All.First(mark => mark.Of == step.Of && mark.IsSet == (step.Becomes != 0)).Name, ["state"] = state
-            };
+                ["marked"] = MailMark.All.First(mark => mark.Of == step.Of && mark.IsSet == (step.Becomes != 0)).Name
+            }
+        };
+        told["state"] = _states.First(one => one.State == step.State).Name;
+        return told;
     }
 
     private static string? WhyOf(MailOperation operation, string at, string id) => operation switch
@@ -116,6 +123,8 @@ public static class OperationPage
         { StoppedBy: MailStop.ProviderAway } => "Whoever keeps the mailbox could not be reached, so the rest was not done: run it again later.",
         { StoppedBy: MailStop.ServerRestarted } => "The mail server started again meanwhile, so the rest was not done: run it again.",
         { StoppedBy: MailStop.Asked } => "It was stopped, so the rest was not done.",
+        { StoppedBy: MailStop.Refused } =>
+            "Whoever keeps the mailbox would not make the folder: its name may be taken there by now, or be none it accepts.",
         { StoppedBy: MailStop.Failed } => "Something went wrong here, so the rest was not done.",
         _ => null
     };

@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace McpServerMail.Store.Migrations;
 
 /// <inheritdoc />
-public partial class _20261231154411_Initial : Migration
+public partial class _20261231161617_Initial : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -44,6 +44,7 @@ public partial class _20261231154411_Initial : Migration
                 ParentId = table.Column<string>(type: "TEXT", nullable: true),
                 Name = table.Column<string>(type: "TEXT", nullable: false),
                 Role = table.Column<string>(type: "TEXT", nullable: true),
+                IsOwn = table.Column<bool>(type: "INTEGER", nullable: false),
                 Cursor = table.Column<string>(type: "TEXT", nullable: true),
                 IsCopied = table.Column<bool>(type: "INTEGER", nullable: false),
                 CopiedBackTo = table.Column<long>(type: "INTEGER", nullable: true),
@@ -131,15 +132,18 @@ public partial class _20261231154411_Initial : Migration
             {
                 MailboxId = table.Column<int>(type: "INTEGER", nullable: false),
                 OperationNumber = table.Column<int>(type: "INTEGER", nullable: false),
+                Place = table.Column<int>(type: "INTEGER", nullable: false),
                 Number = table.Column<int>(type: "INTEGER", nullable: false),
                 Of = table.Column<int>(type: "INTEGER", nullable: false),
                 Was = table.Column<int>(type: "INTEGER", nullable: false),
                 Becomes = table.Column<int>(type: "INTEGER", nullable: false),
+                NameWas = table.Column<string>(type: "TEXT", nullable: true),
+                NameBecomes = table.Column<string>(type: "TEXT", nullable: true),
                 State = table.Column<int>(type: "INTEGER", nullable: false)
             },
             constraints: table =>
             {
-                table.PrimaryKey("PK_Steps", x => new { x.MailboxId, x.OperationNumber, x.Number, x.Of });
+                table.PrimaryKey("PK_Steps", x => new { x.MailboxId, x.OperationNumber, x.Place });
                 table.ForeignKey(
                     name: "FK_Steps_Operations_MailboxId_OperationNumber",
                     columns: x => new { x.MailboxId, x.OperationNumber },

@@ -71,13 +71,14 @@ public sealed class MailIndexWriter(MailStore store, IDbContextFactory<MailDbCon
         {
             if (kept.GetValueOrDefault(folder.Id) is { } known)
             {
-                (known.ParentId, known.Name, known.Role) = (folder.ParentId, folder.Name, folder.Role);
+                (known.ParentId, known.Name, known.Role, known.IsOwn) = (folder.ParentId, folder.Name, folder.Role, folder.IsOwn);
             }
             else
             {
                 db.Folders.Add(new Folder
                 {
-                    MailboxId = mailbox.Id, ProviderId = folder.Id, ParentId = folder.ParentId, Name = folder.Name, Role = folder.Role
+                    MailboxId = mailbox.Id, ProviderId = folder.Id, ParentId = folder.ParentId, Name = folder.Name, Role = folder.Role,
+                    IsOwn = folder.IsOwn
                 });
             }
         }

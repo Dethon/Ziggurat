@@ -340,7 +340,7 @@ public class MailFilingTests
         var undone = await server.RunAsync(did["undo"]!.GetValue<string>());
 
         (undone["done"]!.GetValue<int>(), undone["changed_since"]!.GetValue<int>(), undone["gone"]!.GetValue<int>()).ShouldBe((3, 1, 1));
-        undone["note"]!.GetValue<string>().ShouldContain("moved or marked by somebody since");
+        undone["note"]!.GetValue<string>().ShouldContain("changed by somebody since");
         mailbox.FolderOf(ids[1]).ShouldBe("f-junk");
         new[] { ids[0], ids[3], ids[4] }.ShouldAllBe(id => mailbox.FolderOf(id) == "f-inbox");
 
@@ -585,11 +585,11 @@ public class MailFilingTests
         await server.CopyAsync();
 
         var listed = await server.GlobAsync("/outlook", "*");
-        listed["executables"]!.AsArray().Select(one => one!.GetValue<string>()).ShouldBe(["/outlook/move", "/outlook/mark", "/outlook/undo"]);
+        listed["executables"]!.AsArray().Select(one => one!.GetValue<string>()).ShouldBe(["/outlook/move", "/outlook/mark", "/outlook/new_folder", "/outlook/undo"]);
         (await server.InfoAsync("/outlook/move"))["executable"]!.GetValue<bool>().ShouldBeTrue();
         (await server.ReadAsync("/outlook/move"))["message"]!.GetValue<string>().ShouldContain("executable-only");
         (await server.ExecAsync("./move --help", "/outlook/move"))["stdout"]!.GetValue<string>().ShouldContain("--dry-run");
-        (await server.ExecAsync("./sort"))["stderr"]!.GetValue<string>().ShouldBe("command not found: sort\navailable: move, mark, undo");
+        (await server.ExecAsync("./sort"))["stderr"]!.GetValue<string>().ShouldBe("command not found: sort\navailable: move, mark, new_folder, undo");
         var root = await server.ExecAsync("./move --help", "/");
         (root["exitCode"]!.GetValue<int>(), root["stderr"]!.GetValue<string>().Contains("/mail/outlook")).ShouldBe((127, true));
     }

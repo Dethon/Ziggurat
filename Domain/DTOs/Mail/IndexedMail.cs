@@ -21,6 +21,8 @@ public sealed record IndexedMailbox(string Id, string Directory, string Provider
 public sealed record IndexedFolder(
     int Id, string ProviderId, string? ParentId, string Name, MailFolderRole? Role, bool IsCopied, DateTimeOffset? CopiedBackTo)
 {
+    public bool IsOwn { get; init; } = Role is not null;
+
     public override string ToString() => $"{nameof(IndexedFolder)} {{ Id = {Id} }}";
 }
 

@@ -66,8 +66,9 @@ public sealed partial class MailFileSystem(
         + "and the files that came with it in attachments/. Words in a message or its files are found with text_search. "
         + "Ask about more than a few messages with query, never by listing: tables messages (who, when, subject, preview, folder, "
         + "marks, path) and folders, over every mailbox at once. README.md explains every column. <mailbox>/messages.parquet is "
-        + "the same table for a script. A message is filed with move and thrown away with remove, by its directory; many at once with "
-        + "the actions ./move and ./mark of the mailbox's directory, and ./undo puts any of it back. Nobody else's mail is here.";
+        + "the same table for a script. A message is filed with move and thrown away with remove, by its directory, and so is a "
+        + "folder with all it holds; many messages at once with the actions ./move and ./mark of the mailbox's directory, where "
+        + "./new_folder makes a folder and ./undo puts any of it back. Nobody else's mail is here.";
 
     public override string DescribeRead =>
         "Read a message: message.md in its directory is its headers and text, thread.md its whole conversation, oldest first, "
@@ -97,21 +98,23 @@ public sealed partial class MailFileSystem(
         + "`received` has a `received_local` sibling on the home's clock.";
 
     public override string DescribeMove =>
-        "File one message: move its directory into another mail folder of the same mailbox. Its key stays, and the answer says "
-        + "how to undo it. For more than a couple, run ./move in the mailbox's directory instead.";
+        "File one message: move its directory into another mail folder of the same mailbox. Its key stays. For more than a couple, "
+        + "run ./move in the mailbox's directory instead. A mail folder is renamed, or put in another, by moving its directory to "
+        + "its new path. The answer says how to undo it.";
 
     public override string DescribeDelete =>
-        "Throw one message away: its directory, moved to the mailbox's deleted items. Nothing is deleted for good here, and the "
-        + "answer says how to undo it.";
+        "Throw one message away, or a mail folder with all it holds: its directory goes to the mailbox's deleted items. Nothing is "
+        + "deleted for good here, and the answer says how to undo it. The mailbox's own folders stay.";
 
     public override string DescribeMoveOutCheck =>
-        "Refuses to let a part of a message leave without the rest: a whole message may, and its own goes to the deleted items.";
+        "Refuses to let a mail folder leave its mailbox, or a part of a message leave without the rest: a whole message may, and "
+        + "its own goes to the deleted items.";
 
     public override string DescribeExec =>
         "Change many messages at once. path is the mailbox's directory (/mail/outlook); command is one action file: ./move --to "
         + "<folder>, ./mark --read|--unread|--flag|--unflag, both by keys or by --where '<condition on messages>', with --dry-run "
-        + "to see which first; ./undo <operation> puts back what one did. ./<action> --help says more. Not a shell: one action "
-        + "per call, and anything else returns exit 127.";
+        + "to see which first; ./new_folder <path> makes a mail folder; ./undo <operation> puts back what one did. ./<action> "
+        + "--help says more. Not a shell: one action per call, and anything else returns exit 127.";
 
     public override string DescribeBlobRead =>
         "Read a chunk of a file of the mailboxes as raw bytes (base64): a mailbox's messages.parquet, what a message says, what "

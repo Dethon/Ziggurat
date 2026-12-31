@@ -29,8 +29,10 @@ paths:
 - **What came attached is served as it is, and held in memory alone**; a message that came attached goes through `MessageText` as any other.
 - What a sender wrote is told between lines that hold the message's key, the one thing in the file no sender knows.
 - **A mailbox is written in its turn alone** (`MailUpkeep.InTurnAsync`), from its provider's own answer to a change, and never from a page read before it.
-- **A change is asked for only where its message is as the operation says it was**: that one rule keeps what its person moved since, and what an undo may touch.
+- **A change is asked for only where its message or folder is as the operation says it was**: that one rule keeps what its person moved since, and what an undo may touch.
 - An operation's step is kept as asked before the provider is; one never answered is settled by the next whole reading of the mailbox, not asked again blindly. A restart ends what was going on.
+- **Steps of messages go many at once and in no order; those of folders one at a time, in theirs.** A step that stands on another is a folder's.
+- The mailbox's own folders are told by `IsOwn` (Graph's `wellKnownName`), never by a name or by having a `Role`: Outlook has more of them than there are roles.
 - A long action answers before a sandbox command's own end (`Filing.AnswerWithin` in the server's `appsettings.json`, 60 s in the sandbox).
 - An answer older than it should be says so (`MailTrouble`, `RefreshedAt`); a provider that is away never fails a read.
 - An `IMailProvider` answers `MailProviderContract`. `FakeGraph` answers as the real one was seen to; what it is taught, try on the test account first.
@@ -41,6 +43,7 @@ paths:
 - There is no address to end a sign-in at: only the person removes the app, on their Microsoft account.
 - An ended sign-in is `invalid_grant`; a wrong or expired app secret is `invalid_client`, which linking again does not mend.
 - A message erased for good still opens by its id, and **changing it brings it back**: only its folder's changes say that it left.
+- **Two folders of one name are never side by side, whatever their case**: making one is 409, renaming 400 and moving **500 `ErrorMoveCopyFailed`**, as a folder moved into itself is. Moving one to the deleted items fails so where its name is there already. A folder's id, and its messages', stay through all of it; `msgfolderroot` is where to move one to the top.
 - A move answers with the whole message, body included, whatever `$select` says; `Prefer: return=minimal` answers 204 with nothing. A folder that is gone is 404 `ErrorToFolderNotFound`, a message 404 `ErrorItemNotFound`.
 - **A search answers the newest 275 messages, in one folder or in all, and says nothing of there being more**: `$top` and paging do not pass it. It reads attachments too (a CSV seen), ignores accents, and matches a bare word by how it begins but a quoted one whole.
 - An attachment's `size` is its bytes and some 190 more, and `hasAttachments` is false for a message with only pictures in its text.
