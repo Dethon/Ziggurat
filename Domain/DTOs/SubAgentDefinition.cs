@@ -31,6 +31,9 @@ public record SubAgentDefinition
     // (PausedRun): a guard against one that goes in circles, never a deadline, since a long task is no fault.
     public TimeSpan PauseAfter { get; init; } = TimeSpan.FromMinutes(30);
 
+    // The longest a parent may ask for in its place, or the look would never come.
+    public TimeSpan MaxPauseAfter { get; init; } = TimeSpan.FromMinutes(120);
+
     // How long the step under way as the pause comes may still take before it is cut short. As long as the
     // longest command a sandbox runs (its MaxTimeoutSeconds), so one that is allowed is let finish.
     public TimeSpan MaxStep { get; init; } = TimeSpan.FromMinutes(30);

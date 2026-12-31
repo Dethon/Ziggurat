@@ -32,7 +32,8 @@ public class SubAgentRunTool(
         get
         {
             var profileList = string.Join("\n",
-                _profiles.Select(p => $"- \"{p.Id}\": {p.Description ?? p.Name}"));
+                _profiles.Select(p =>
+                $"- \"{p.Id}\": {p.Description ?? p.Name} (paused every {p.PauseAfter.TotalMinutes:0} minutes, or as you say up to {p.MaxPauseAfter.TotalMinutes:0})"));
             return $"""
                     Runs a task on a subagent with a fresh context and returns the result. A result that
                     names a runId can be continued: pass that runId and the same subagent carries on,
@@ -52,6 +53,8 @@ public class SubAgentRunTool(
         string? prompt = null,
         [Description("Only to continue an earlier run: the runId its result named. Leave out to start a new run")]
         string? runId = null,
+        [Description("Minutes it works before it is paused for you to look at how it is going. Leave out for its usual. It is no deadline: an answer comes as soon as there is one, and a pause loses no work, so ask for longer where you expect a long task and for less only where you want to look early")]
+        int? pauseAfterMinutes = null,
         AIFunctionArguments? arguments = null,
         CancellationToken ct = default)
     {
@@ -98,10 +101,13 @@ public class SubAgentRunTool(
         // Its time over, a worker is stopped as a steered turn is: once the step under way is done, so no work
         // is lost, and the model is not asked for another. The limit is for a step that does not end.
         var pause = new TurnSteering();
+        var pauseAfter = pauseAfterMinutes is { } minutes
+            ? TimeSpan.FromMinutes(Math.Clamp(minutes, 1, profile.MaxPauseAfter.TotalMinutes))
+            : profile.PauseAfter;
         var began = _time.GetTimestamp();
-        using var limit = new CancellationTokenSource(profile.PauseAfter + profile.MaxStep, _time);
+        using var limit = new CancellationTokenSource(pauseAfter + profile.MaxStep, _time);
         using var working = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
-        await using var due = _time.CreateTimer(_ => pause.Steer(), null, profile.PauseAfter, Timeout.InfiniteTimeSpan);
+        await using var due = _time.CreateTimer(_ => pause.Steer(), null, pauseAfter, Timeout.InfiniteTimeSpan);
         try
         {
             await using var agent = featureConfig.SubAgentFactory(profile, run);
@@ -158,7 +164,7 @@ public class SubAgentRunTool(
 
             if (pause.IsSteered && StoppedBetweenSteps(said))
             {
-                return Paused(cutShort: false);
+                return paused(cutShort: false);
             }
 
             var result = new JsonObject
@@ -170,7 +176,7 @@ public class SubAgentRunTool(
         }
         catch (OperationCanceledException) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)
         {
-            return Paused(cutShort: true);
+            return paused(cutShort: true);
         }
         catch (Exception ex)
         {
@@ -184,7 +190,7 @@ public class SubAgentRunTool(
 
         // What it did is kept on its run, so the run is named and the same worker goes on with it. Where no run
         // is kept nothing could, and the work ends here.
-        JsonObject Paused(bool cutShort)
+        JsonObject paused(bool cutShort)
         {
             var worked = _time.GetElapsedTime(began);
             return run is null

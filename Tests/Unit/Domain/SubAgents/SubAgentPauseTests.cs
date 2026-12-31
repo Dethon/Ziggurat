@@ -25,6 +25,7 @@ public class SubAgentPauseTests
         Name = "Helper",
         McpServerEndpoints = [],
         PauseAfter = TimeSpan.FromMinutes(30),
+        MaxPauseAfter = TimeSpan.FromMinutes(120),
         MaxStep = TimeSpan.FromMinutes(20)
     };
 
@@ -138,8 +139,8 @@ public class SubAgentPauseTests
         await _lines.Store.AppendMessagesAsync(run.ToString(),
         [
             new ChatMessage(ChatRole.User, "make the checks faster"),
-            Said(began, new FunctionCallContent("c0", "check", new Dictionary<string, object?>())),
-            Said(began.AddMinutes(31), new TextContent("Halfway."))
+            said(began, new FunctionCallContent("c0", "check", new Dictionary<string, object?>())),
+            said(began.AddMinutes(31), new TextContent("Halfway."))
         ]);
         var press = LocalTool.Held("domain__filesystem__exec", "pressed");
         var model = new ScriptedModel(
@@ -166,7 +167,7 @@ public class SubAgentPauseTests
         Text(paused, "lastWords").ShouldBe("Pressing it again.");
         Text(paused, "next")!.ShouldContain("runId");
 
-        static ChatMessage Said(DateTimeOffset at, AIContent content)
+        static ChatMessage said(DateTimeOffset at, AIContent content)
         {
             var message = new ChatMessage(ChatRole.Assistant, [content]);
             message.SetTimestamp(at);
@@ -201,6 +202,34 @@ public class SubAgentPauseTests
         shown.Count.ShouldBe(PausedRun.CallsShown);
         shown[^1].ShouldBe("last()");
     }
+
+    // Its parent may know the task to be longer or shorter than most. Never past the longest the profile
+    // allows, or the look at one that goes in circles would never come.
+    [Theory]
+    [InlineData(5, 5)]
+    [InlineData(90, 90)]
+    [InlineData(100_000, 120)]
+    [InlineData(0, 1)]
+    public async Task AWorkerGivenATimeOfItsOwn_IsPausedThen_WithinWhatItsProfileAllows(int asked, int minutes)
+    {
+        var check = LocalTool.Held("check", "252 passed");
+        var model = new ScriptedModel([check.Call("c1")], [new TextContent("All passed.")]);
+
+        var running = Tool(model, check).RunAsync("helper", "make the checks faster", pauseAfterMinutes: asked);
+        await check.Started;
+        _clock.IsLive(TimeSpan.FromMinutes(minutes)).ShouldBeTrue();
+        _clock.Advance(TimeSpan.FromMinutes(minutes));
+        check.Finish();
+        var paused = await running;
+
+        Text(paused, "status").ShouldBe("paused", paused.ToJsonString());
+        paused["workedMinutes"]!.GetValue<int>().ShouldBe(minutes);
+    }
+
+    [Fact]
+    public void EachSubagent_IsOfferedWithItsUsualPauseAndItsLongest() =>
+        Tool(new ScriptedModel(), LocalTool.Answering("check", "")).Description
+            .ShouldContain("\"helper\": Helper (paused every 30 minutes, or as you say up to 120)");
 
     // Nothing could carry it on, so nothing says it could be.
     [Fact]
