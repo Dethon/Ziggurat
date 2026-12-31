@@ -50,7 +50,7 @@ pub struct Opened {
     pub direct_io: bool,
 }
 
-/// A new file: its bytes, and the order it was made in, which is the order it commits in.
+/// A new file: its bytes, and the order its path was made in, which is the order it commits in.
 struct Held {
     data: Vec<u8>,
     seq: u64,
@@ -537,12 +537,13 @@ impl<B: Bridge> Vfs<B> {
                 // the mount's: asked again, it finds nothing held and takes that road.
                 {
                     let mut state = self.lock();
-                    if state.held_files.contains_key(&to) {
+                    if let Some(seq) = state.held_files.get(&to).map(|over| over.seq) {
                         let Some(file) = state.held_files.remove(&from) else {
                             drop(state);
                             return self.rename(parent_ino, name, new_parent_ino, new_name);
                         };
-                        state.held_files.insert(to.clone(), file);
+                        // It is the file it was written over, and commits where that one would have.
+                        state.held_files.insert(to.clone(), Held { data: file.data, seq });
                         state.move_ino(&from, &to);
                         return Ok(());
                     }
