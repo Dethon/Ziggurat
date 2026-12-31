@@ -24,6 +24,7 @@ public static class MailTables
         (new("to_addresses", ColumnType.Text), "whom it is to, `name <address>`, separated by commas"),
         (new("cc_addresses", ColumnType.Text), "whom it is copied to, the same way"),
         (new("subject", ColumnType.Text), "its subject"),
+        (new("preview", ColumnType.Text), "how its text begins, up to 255 characters"),
         (new("thread", ColumnType.Text), "the same for every message of one conversation"),
         (new("is_read", ColumnType.Boolean), "whether it is marked read"),
         (new("is_flagged", ColumnType.Boolean), "whether it is flagged"),
@@ -58,7 +59,7 @@ public static class MailTables
                 contents.Mailbox.Directory, MailNames.KeyOf(message.Number),
                 $"{mountPoint}/{contents.Mailbox.Directory}/folders/{place.Path}/{MailNames.MessageSegment(message, zone, place.HoldsOwn)}",
                 place.Path, TimeZoneInfo.ConvertTime(message.ReceivedAt, zone), message.FromName, message.FromAddress,
-                message.FromAddress[(message.FromAddress.LastIndexOf('@') + 1)..], message.To, message.Cc, message.Subject,
+                message.FromAddress[(message.FromAddress.LastIndexOf('@') + 1)..], message.To, message.Cc, message.Subject, message.Preview,
                 ThreadOf(message.ThreadId), message.IsRead, message.IsFlagged, message.IsDraft, message.HasAttachments,
                 message.Importance.ToString().ToLowerInvariant(), message.Categories
             ]

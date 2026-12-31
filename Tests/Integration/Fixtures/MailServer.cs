@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Contracts;
@@ -99,6 +100,18 @@ public sealed class MailServer : IAsyncDisposable
             await db.Messages.IgnoreQueryFilters().CountAsync());
     }
 
+    // Every file of the server's own, as text.
+    public async Task<IReadOnlyList<string>> KeptOnDiskAsync()
+    {
+        var files = Directory.GetFiles(_directory, "*", SearchOption.AllDirectories);
+        return await Task.WhenAll(files.Select(async file =>
+        {
+            await using var open = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(open, Encoding.UTF8);
+            return await reader.ReadToEndAsync();
+        }));
+    }
+
     public Task<JsonNode> GlobAsync(string path, string pattern, Account? person = null) =>
         CallAsync("fs_glob", new() { ["basePath"] = path, ["pattern"] = pattern }, TurnOf(person ?? Ana));
 
@@ -122,6 +135,19 @@ public sealed class MailServer : IAsyncDisposable
         return answer["rows"] is { } rows
             ? [.. rows.AsArray().Select(row => string.Join(" | ", row!.AsArray().Select(cell => cell?.ToString() ?? "")))]
             : throw new InvalidOperationException($"query failed: {answer.ToJsonString()}");
+    }
+
+    // A whole text file, as it is written.
+    public async Task<string> TextAsync(string path) => Encoding.UTF8.GetString(await BytesAsync(path));
+
+    public Task<JsonNode> ReadAsync(string path, Account? person = null) =>
+        CallAsync("fs_read", new() { ["path"] = path }, TurnOf(person ?? Ana));
+
+    // The directory of the one message whose subject has these words.
+    public async Task<string> DirectoryAsync(string subject)
+    {
+        var rows = await RowsAsync($"select path from messages where subject like '%{subject}%'");
+        return rows.Single()["/mail".Length..];
     }
 
     public async Task<byte[]> BytesAsync(string path)

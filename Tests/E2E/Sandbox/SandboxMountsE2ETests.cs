@@ -8,10 +8,12 @@ using Domain.DTOs.FileSystem;
 using Domain.DTOs.Sugary;
 using Domain.Security;
 using Domain.Tools.FileSystem.Bridge;
+using Domain.Tools.Mail.Reading;
 using Domain.Tools.Mail.Vfs;
 using Domain.Tools.Sugary.Vfs;
 using Domain.Tools.Web.Vfs;
 using Infrastructure.Clients;
+using Infrastructure.HtmlProcessing;
 using Infrastructure.Utils;
 using Mcp.Hosting;
 using Mcp.Tables;
@@ -164,8 +166,9 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
         await using var client = await fixture.ConnectAsync(cts.Token);
         const int messages = 50_000;
         var newest = DateTimeOffset.Parse("2026-12-31T12:00:00Z");
+        var index = new InMemoryMailIndex(messages, newest);
         var mail = new MailFileSystem(
-                new InMemoryMailIndex(messages, newest), new NoMailUpkeep(), TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid"),
+                index, new NoMailUpkeep(), new MailReader(index, new InMemoryMailbox(), new MailHtml()), TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid"),
                 new DuckDbTableEngine(), new ReadSnapshots(TimeProvider.System))
             .For(new FileSystemCaller(MailServer.TurnOf(MailServer.Ana), Bridge: null));
         var call = Mint((mail, "/mail", null));
@@ -174,11 +177,12 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
             "ls /mail /mail/outlook; ls /mail/outlook/folders/Inbox | wc -l; "
             + "duckdb -noheader -csv -c \"select count(distinct path) from '/mail/outlook/messages.parquet'\"; "
             + "duckdb -noheader -list -c \"select path from '/mail/outlook/messages.parquet' order by received limit 1\" "
-            + "| while read -r oldest; do stat -c '%F' \"$oldest\"; done",
+            + "| while read -r oldest; do stat -c '%F' \"$oldest\"; ls \"$oldest\"; grep -c 'text of m-50000' \"$oldest/message.md\"; done",
             call, cts.Token);
 
         Stdout(result).ShouldBe(
-            "/mail:\nREADME.md\noutlook\n\n/mail/outlook:\nfolders\nmessages.parquet\n200\n50000\ndirectory\n", result.ToString());
+            "/mail:\nREADME.md\noutlook\n\n/mail/outlook:\nfolders\nmessages.parquet\n200\n50000\ndirectory\n"
+            + "links.md\nmessage.md\nthread.md\n1\n", result.ToString());
     }
 
     [SkippableFact]

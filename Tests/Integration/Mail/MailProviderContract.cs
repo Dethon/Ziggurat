@@ -15,7 +15,8 @@ public abstract class MailProviderContract
         IMailProvider Provider { get; }
         string Inbox { get; }
         string Archive { get; }
-        string Receive(string subject, DateTimeOffset at);
+        string Receive(string subject, DateTimeOffset at, string text = "", string html = "");
+        bool IsRead(string id);
         void MarkRead(string id);
         void Move(string id, string folder);
         void Erase(string id);
@@ -50,7 +51,7 @@ public abstract class MailProviderContract
     public async Task FromNoCursor_AFolderIsReadWhole_NewestFirst()
     {
         var mailbox = await OpenAsync();
-        var ids = Enumerable.Range(0, 25).Select(i => mailbox.Receive($"message {i}", _noon.AddHours(-i))).ToList();
+        var ids = Enumerable.Range(0, 25).Select(i => mailbox.Receive($"message {i}", _noon.AddHours(-i), text: $"how message {i} begins")).ToList();
 
         var (pages, _) = await ReadAsync(mailbox, cursor: null);
 
@@ -66,6 +67,7 @@ public abstract class MailProviderContract
         first.Cc.ShouldBe([]);
         first.Categories.ShouldBe([]);
         first.ThreadId.ShouldNotBeNullOrEmpty();
+        first.Preview.ShouldBe("how message 0 begins");
     }
 
     [Fact]
@@ -143,6 +145,29 @@ public abstract class MailProviderContract
         answers[2].ShouldBeOfType<FolderAnswer.CursorLost>();
         answers[3].ShouldBeOfType<FolderAnswer.Changed>().Changes.Messages.ShouldBeEmpty();
         (await mailbox.Provider.ChangesAsync([], CancellationToken.None)).ShouldBeEmpty();
+    }
+
+    // One it was told of and is no longer there keeps nothing from the others.
+    [Fact]
+    public async Task WhatMessagesSay_IsReadInTheOrderAsked_AndMarksNoneRead()
+    {
+        var mailbox = await OpenAsync();
+        var plain = mailbox.Receive("plain", _noon, text: "Hola,\r\nnos vemos <mañana>");
+        var html = mailbox.Receive("html", _noon, html: "<p>Hola</p>");
+        var gone = mailbox.Receive("gone", _noon, text: "adiós");
+        mailbox.Erase(gone);
+
+        var bodies = await mailbox.Provider.BodiesAsync([html, gone, plain], CancellationToken.None);
+
+        bodies.Count.ShouldBe(3);
+        bodies[1].ShouldBeNull();
+        (bodies[0]!.Id, bodies[0]!.IsHtml, bodies[0]!.Content).ShouldBe((html, true, "<p>Hola</p>"));
+        (bodies[2]!.Id, bodies[2]!.IsHtml, bodies[2]!.Content).ShouldBe((plain, false, "Hola,\r\nnos vemos <mañana>"));
+        bodies[0]!.MessageId.ShouldNotBeNullOrEmpty();
+        bodies[0]!.MessageId.ShouldNotBe(bodies[2]!.MessageId);
+        (mailbox.IsRead(plain), mailbox.IsRead(html)).ShouldBe((false, false));
+        (await mailbox.Provider.BodiesAsync([gone], CancellationToken.None)).ShouldBe([null]);
+        (await mailbox.Provider.BodiesAsync([], CancellationToken.None)).ShouldBeEmpty();
     }
 
     [Fact]

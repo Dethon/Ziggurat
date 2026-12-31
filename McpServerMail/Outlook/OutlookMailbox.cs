@@ -40,6 +40,21 @@ public sealed class OutlookMailbox(GraphCalls graph, OutlookSettings settings) :
         return [.. asked.Zip(answers, AnswerFor)];
     }
 
+    public async Task<IReadOnlyList<MailBody?>> BodiesAsync(IReadOnlyList<string> ids, CancellationToken ct)
+    {
+        var answers = await graph.AskAsync(
+            [.. ids.Select(id => new GraphCall($"me/messages/{Uri.EscapeDataString(id)}?$select={GraphText.Fields}"))], ct);
+        return
+        [
+            .. ids.Zip(answers, (id, answer) => answer switch
+            {
+                { IsSuccess: true } => answer.As<GraphText>().AsBody(id),
+                { Status: (int)HttpStatusCode.NotFound } => null,
+                _ => throw Unavailable(answer)
+            })
+        ];
+    }
+
     private static string FromTheStart(string folderId) =>
         $"me/mailFolders/{Uri.EscapeDataString(folderId)}/messages/delta?$select={GraphMessage.Fields}&$orderby=receivedDateTime%20desc";
 

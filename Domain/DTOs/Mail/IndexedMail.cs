@@ -25,11 +25,13 @@ public sealed record IndexedFolder(
 }
 
 // Number is the message's own in its mailbox, never another's afterwards: its key is written from it (MailNames). FolderId
-// is null for a message that is no longer in the mailbox. To and Cc are written as a reader sees them.
+// is null for a message that is no longer in the mailbox. To and Cc are written as a reader sees them. Subject and Preview
+// have been judged (MailSecrets) already.
 [PublicAPI]
 public sealed record IndexedMessage
 {
     public required int Number { get; init; }
+    public required string ProviderId { get; init; }
     public required int? FolderId { get; init; }
     public required string ThreadId { get; init; }
     public required DateTimeOffset ReceivedAt { get; init; }
@@ -44,6 +46,7 @@ public sealed record IndexedMessage
     public required bool HasAttachments { get; init; }
     public required MailImportance Importance { get; init; }
     public required string Categories { get; init; }
+    public required string Preview { get; init; }
 
     public override string ToString() => $"{nameof(IndexedMessage)} {{ Number = {Number} }}";
 }

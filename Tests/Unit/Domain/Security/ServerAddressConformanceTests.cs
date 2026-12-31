@@ -26,6 +26,7 @@ public class ServerAddressConformanceTests
         Path.Combine("Infrastructure", "Clients", "Push") + Path.DirectorySeparatorChar,
         Path.Combine("Infrastructure", "Clients", "BraveSearchClient.cs"),
         Path.Combine("Domain", "Tools", "Web") + Path.DirectorySeparatorChar,
+        Path.Combine("Domain", "Tools", "Mail", "Reading", "MailLinks.cs"),
         Path.Combine("Domain", "Apps", "AppManifest.cs")
     ];
 

@@ -77,4 +77,5 @@ public sealed class Message
     public bool HasAttachments { get; set; }
     public MailImportance Importance { get; set; } = MailImportance.Normal;
     public string Categories { get; set; } = "";
+    public string Preview { get; set; } = "";
 }

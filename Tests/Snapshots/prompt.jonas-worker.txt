@@ -20,7 +20,7 @@
   sugary-log               Skill                 146 / 150    body 1094 / 1100, served by mcp-sugary
   glucose-watches          Skill                 127 / 130    body 1476 / 1600, served by mcp-sugary
   apps                     Skill                 130 / 130    body 6130 / 6140, served by mcp-apps
-  mail                     Skill                  71 / 100    body 308 / 500, served by mcp-mail
+  mail                     Skill                  71 / 100    body 419 / 500, served by mcp-mail
   obsidian-vault           Skill                 107 / 120    body 1552 / 1800, served by mcp-vault
   sandbox                  Skill                 123 / 130    body 1788 / 1800, served by mcp-sandbox
   blender-modeling         Skill                 123 / 125    body 2299 / 2350, served by mcp-sandbox

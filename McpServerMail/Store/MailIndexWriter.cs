@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Mail;
+using Domain.Tools.Mail.Reading;
 using Microsoft.EntityFrameworkCore;
 
 namespace McpServerMail.Store;
@@ -200,7 +201,9 @@ public sealed class MailIndexWriter(MailStore store, IDbContextFactory<MailDbCon
         message.FromAddress = envelope.From?.Address.ToLowerInvariant() ?? message.FromAddress;
         message.To = envelope.To is { } to ? Written(to) : message.To;
         message.Cc = envelope.Cc is { } cc ? Written(cc) : message.Cc;
-        message.Subject = envelope.Subject ?? message.Subject;
+        // Judged before they are written: neither the index nor a listing made from it ever holds a code.
+        message.Subject = envelope.Subject is { } subject ? MessageText.Line(subject, about: envelope.Preview ?? message.Preview) : message.Subject;
+        message.Preview = envelope.Preview is { } preview ? MessageText.Line(preview, about: message.Subject) : message.Preview;
         message.IsRead = envelope.IsRead ?? message.IsRead;
         message.IsFlagged = envelope.IsFlagged ?? message.IsFlagged;
         message.IsDraft = envelope.IsDraft ?? message.IsDraft;

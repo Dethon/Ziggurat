@@ -1,6 +1,6 @@
 # Messages and threads are read
 
-Status: ready-for-agent
+Status: done
 Blocked by: 05
 
 ## What
@@ -17,11 +17,11 @@ Both are in the message's own directory, with its links.
 
 ## Done when
 
-- [ ] HTML and plain messages, Spanish and English, read as text a person would recognise; a long newsletter is not
+- [x] HTML and plain messages, Spanish and English, read as text a person would recognise; a long newsletter is not
       mostly addresses.
-- [ ] A code and a reset link are withheld from `message.md`, `thread.md`, `links.md` and the preview. An invoice
+- [x] A code and a reset link are withheld from `message.md`, `thread.md`, `links.md` and the preview. An invoice
       number, an order number and a date are not.
-- [ ] The answer for a withheld code says to open it in Outlook.
-- [ ] White-on-white and zero-size text is marked hidden.
-- [ ] Reading a message leaves its read mark as it was.
-- [ ] Bodies are never written to the server's disk.
+- [x] The answer for a withheld code says to open it in Outlook.
+- [x] White-on-white and zero-size text is marked hidden.
+- [x] Reading a message leaves its read mark as it was.
+- [x] Bodies are never written to the server's disk.

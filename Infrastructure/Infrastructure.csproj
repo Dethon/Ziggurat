@@ -24,6 +24,8 @@
 
   <ItemGroup>
     <PackageReference Include="AngleSharp" Version="1.11.1" />
+    <!-- What a message hides by its styles (MailHtml). -->
+    <PackageReference Include="AngleSharp.Css" Version="1.6.2" />
     <PackageReference Include="Cronos" Version="0.13.0" />
     <PackageReference Include="Microsoft.Agents.AI" Version="1.29.0" />
     <PackageReference Include="Microsoft.Extensions.AI" Version="11.1.0" />

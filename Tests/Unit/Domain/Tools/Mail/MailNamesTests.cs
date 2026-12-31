@@ -95,8 +95,8 @@ public class MailNamesTests
 
     private static IndexedMessage Message(string subject) => new()
     {
-        Number = 7, FolderId = 1, ThreadId = "", ReceivedAt = new DateTimeOffset(2026, 12, 30, 23, 30, 0, TimeSpan.Zero),
+        Number = 7, ProviderId = "m-7", FolderId = 1, ThreadId = "", ReceivedAt = new DateTimeOffset(2026, 12, 30, 23, 30, 0, TimeSpan.Zero),
         FromName = "Iberdrola", FromAddress = "facturas@iberdrola.example", To = "", Cc = "", Subject = subject, IsRead = false,
-        IsFlagged = false, IsDraft = false, HasAttachments = false, Importance = MailImportance.Normal, Categories = ""
+        IsFlagged = false, IsDraft = false, HasAttachments = false, Importance = MailImportance.Normal, Categories = "", Preview = ""
     };
 }

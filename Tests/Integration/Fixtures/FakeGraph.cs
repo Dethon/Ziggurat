@@ -164,6 +164,7 @@ public sealed class FakeGraph : IAsyncDisposable
             _ => path.Split('/', StringSplitOptions.RemoveEmptyEntries)[1..] switch
             {
                 ["me", "mailFolders", "delta"] => Folders(mailbox),
+                ["me", "messages", var message] => Text(mailbox, Uri.UnescapeDataString(message)),
                 ["me", "mailFolders", var folder, "messages", "delta"] =>
                     Changes(mailbox, Uri.UnescapeDataString(folder), QueryHelpers.ParseQuery(query), prefer),
                 _ => Error(StatusCodes.Status400BadRequest, "BadRequest")
@@ -185,6 +186,15 @@ public sealed class FakeGraph : IAsyncDisposable
         }),
         ["@odata.deltaLink"] = $"{Url}me/mailFolders/delta?$deltatoken=folders"
     });
+
+    private static Answer Text(GraphMailbox mailbox, string id) => mailbox.TextOf(id) is { } text
+        ? new Answer(StatusCodes.Status200OK, new
+        {
+            id,
+            internetMessageId = text.MessageId,
+            body = new { contentType = text.IsHtml ? "html" : "text", content = text.Content }
+        })
+        : Error(StatusCodes.Status404NotFound, "ErrorItemNotFound");
 
     private Answer Changes(GraphMailbox mailbox, string folder, Dictionary<string, StringValues> asked, string prefer)
     {
@@ -299,7 +309,8 @@ public sealed class GraphMailbox
 
     public string Receive(
         string subject, DateTimeOffset at, string from = "Iberdrola <Facturas@iberdrola.example>", string folder = "f-inbox",
-        string to = "Ana <ana@outlook.example>", string thread = "", bool read = false, bool attachments = false)
+        string to = "Ana <ana@outlook.example>", string thread = "", bool read = false, bool attachments = false,
+        string text = "", string html = "", string? preview = null, string? messageId = null)
     {
         lock (_gate)
         {
@@ -319,10 +330,28 @@ public sealed class GraphMailbox
                 ["isDraft"] = folder == "f-drafts",
                 ["hasAttachments"] = attachments,
                 ["importance"] = "normal",
-                ["categories"] = Array.Empty<string>()
-            }, at);
+                ["categories"] = Array.Empty<string>(),
+                ["bodyPreview"] = preview ?? text[..Math.Min(text.Length, 255)]
+            }, at, new GraphWords(html.Length > 0 ? html : text, html.Length > 0, messageId ?? $"<{id}@mail.example>"));
             _log.Add((folder, id, null));
             return id;
+        }
+    }
+
+    internal GraphWords? TextOf(string id)
+    {
+        lock (_gate)
+        {
+            return _messages.GetValueOrDefault(id)?.Words;
+        }
+    }
+
+    // What its person sees of it in Outlook.
+    public bool IsRead(string id)
+    {
+        lock (_gate)
+        {
+            return (bool)_messages[id].Fields["isRead"]!;
         }
     }
 
@@ -420,5 +449,7 @@ public sealed class GraphMailbox
         ? new { emailAddress = new { name, address = address.TrimEnd('>') } }
         : new { emailAddress = new { name = "", address = written } };
 
-    private sealed record Kept(string Folder, Dictionary<string, object?> Fields, DateTimeOffset At);
+    private sealed record Kept(string Folder, Dictionary<string, object?> Fields, DateTimeOffset At, GraphWords Words);
 }
+
+internal sealed record GraphWords(string Content, bool IsHtml, string MessageId);

@@ -17,6 +17,9 @@ public interface IMailIndex
 
     // One that left the mailbox included.
     Task<IndexedMessage?> MessageAsync(Account owner, string mailboxId, int number, CancellationToken ct);
+
+    // A conversation oldest first, in whatever folders it is: what was sent and received of it, no draft.
+    Task<IReadOnlyList<IndexedMessage>> ThreadAsync(Account owner, string mailboxId, string threadId, CancellationToken ct);
 }
 
 // Asked before the index is read: brings the person's mailboxes up to what is linked now, and what they hold up to now.

@@ -14,7 +14,7 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231142539_Initial";
+    public override string LastMigrationId => "20261231145036_Initial";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -169,6 +169,10 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
                 b.Property<long?>("LeftAt")
                     .HasColumnType("INTEGER");
 
+                b.Property<string>("Preview")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("ProviderId")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -197,6 +201,8 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("MailboxId", "ProviderId")
                     .IsUnique();
+
+                b.HasIndex("MailboxId", "ThreadId");
 
                 b.ToTable("Messages");
             });

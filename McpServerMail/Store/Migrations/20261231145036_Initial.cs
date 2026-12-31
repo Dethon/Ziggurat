@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace McpServerMail.Store.Migrations;
 
 /// <inheritdoc />
-public partial class Initial : Migration
+public partial class _20261231145036_Initial : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -82,7 +82,8 @@ public partial class Initial : Migration
                 IsDraft = table.Column<bool>(type: "INTEGER", nullable: false),
                 HasAttachments = table.Column<bool>(type: "INTEGER", nullable: false),
                 Importance = table.Column<string>(type: "TEXT", nullable: false),
-                Categories = table.Column<string>(type: "TEXT", nullable: false)
+                Categories = table.Column<string>(type: "TEXT", nullable: false),
+                Preview = table.Column<string>(type: "TEXT", nullable: false)
             },
             constraints: table =>
             {
@@ -135,6 +136,11 @@ public partial class Initial : Migration
             table: "Messages",
             columns: new[] { "MailboxId", "ProviderId" },
             unique: true);
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Messages_MailboxId_ThreadId",
+            table: "Messages",
+            columns: new[] { "MailboxId", "ThreadId" });
     }
 
     /// <inheritdoc />

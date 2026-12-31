@@ -22,7 +22,8 @@ internal static class GlobReach
     {
         var plain = glob.TakeWhile(segment => !segment.Contains("**", StringComparison.Ordinal)).ToList();
         var recursive = plain.Count < glob.Length;
-        return (recursive ? plain.Count <= segments.Length + 1 : plain.Count == segments.Length + 1)
+        // A message in the directory, or a file of one.
+        return (recursive ? plain.Count <= segments.Length + 2 : plain.Count - segments.Length is 1 or 2)
                && plain.Zip(segments).All(pair => GlobRegex.CompileMatcher(pair.First)(pair.Second));
     }
 }

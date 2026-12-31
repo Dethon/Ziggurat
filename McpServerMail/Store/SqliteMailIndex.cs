@@ -44,9 +44,20 @@ public sealed class SqliteMailIndex(MailStore store) : IMailIndex
         return await Indexed(db.Messages.Where(m => m.Mailbox.LinkId == mailboxId && m.Number == number)).SingleOrDefaultAsync(ct);
     }
 
+    public async Task<IReadOnlyList<IndexedMessage>> ThreadAsync(
+        Account owner, string mailboxId, string threadId, CancellationToken ct)
+    {
+        await using var db = store.For(owner);
+        return await Indexed(db.Messages
+                .Where(m => m.Mailbox.LinkId == mailboxId && m.ThreadId == threadId && m.FolderId != null && !m.IsDraft)
+                .OrderBy(m => m.ReceivedAt).ThenBy(m => m.Number))
+            .ToListAsync(ct);
+    }
+
     private static IQueryable<IndexedMessage> Indexed(IQueryable<Message> messages) => messages.Select(m => new IndexedMessage
     {
         Number = m.Number,
+        ProviderId = m.ProviderId,
         FolderId = m.FolderId,
         ThreadId = m.ThreadId,
         ReceivedAt = m.ReceivedAt,
@@ -60,6 +71,7 @@ public sealed class SqliteMailIndex(MailStore store) : IMailIndex
         IsDraft = m.IsDraft,
         HasAttachments = m.HasAttachments,
         Importance = m.Importance,
-        Categories = m.Categories
+        Categories = m.Categories,
+        Preview = m.Preview
     });
 }

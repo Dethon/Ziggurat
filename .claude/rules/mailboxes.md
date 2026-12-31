@@ -25,6 +25,8 @@ paths:
 - **No path of `/mail` leads an app to mail**: `SharedServers.KeptFromApps` keeps the server out of `ViewerRegistries` and gives it no name an ask could declare.
 - **Nothing a person or a sender wrote reaches a log or a metric**: not a subject, an address, a folder's name or a statement. The mount says so of itself (`IsPersonal`), and the agent measures its failures by code alone.
 - **Outlook is called through `GraphCalls` alone**: it holds each mailbox to four requests at once, sends several calls as a batch whose calls run in turn, and asks again only what was put off.
+- **No text of a message leaves unjudged**: `MessageText` is the one way to a body, and a subject and a preview are judged before they reach the index (`MailSecrets`). A body is never written to disk or a log.
+- What a sender wrote is told between lines that hold the message's key, the one thing in the file no sender knows.
 - An answer older than it should be says so (`MailTrouble`, `RefreshedAt`); a provider that is away never fails a read.
 - An `IMailProvider` answers `MailProviderContract`. `FakeGraph` answers as the real one was seen to; what it is taught, try on the test account first.
 
@@ -33,4 +35,5 @@ paths:
 - It consents to an app nobody verified, and answers no lifetime for the refresh token. A replaced one still refreshes.
 - There is no address to end a sign-in at: only the person removes the app, on their Microsoft account.
 - An ended sign-in is `invalid_grant`; a wrong or expired app secret is `invalid_client`, which linking again does not mend.
+- A message erased for good still opens by its id: only its folder's changes say that it left.
 - Folder changes come newest first, 512 a page at most, and name only what changed; a message's size cannot be asked there. `/me/mailFolders/delta` answers every folder at any depth, with `wellKnownName`.

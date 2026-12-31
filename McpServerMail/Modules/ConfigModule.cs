@@ -1,7 +1,9 @@
 using Domain.Contracts;
 using Domain.Prompts;
+using Domain.Tools.Mail.Reading;
 using Domain.Tools.Mail.Vfs;
 using Infrastructure.Clients.Accounts;
+using Infrastructure.HtmlProcessing;
 using Infrastructure.Utils;
 using Mcp.Hosting;
 using Mcp.Tables;
@@ -30,8 +32,10 @@ public static class ConfigModule
             .AddHostedService<MailUpkeepLoop>()
             .AddSingleton<ITableEngine, DuckDbTableEngine>()
             .AddSingleton<IReadSnapshots>(sp => new ReadSnapshots(sp.GetRequiredService<TimeProvider>()))
+            .AddSingleton<IMailHtml, MailHtml>()
+            .AddSingleton<MailReader>()
             .AddSingleton(sp => new MailFileSystem(
-                sp.GetRequiredService<IMailIndex>(), sp.GetRequiredService<IMailUpkeep>(), TimeZoneInfo.Local,
+                sp.GetRequiredService<IMailIndex>(), sp.GetRequiredService<IMailUpkeep>(), sp.GetRequiredService<MailReader>(), TimeZoneInfo.Local,
                 sp.GetRequiredService<ITableEngine>(), sp.GetRequiredService<IReadSnapshots>()))
             // The calling household's zone, which its people's dates are read in.
             .AddHouseholdConfiguration(settings.Accounts, settings.Mcp.SharedSecret);

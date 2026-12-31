@@ -30,4 +30,10 @@ internal abstract record MailNode
     public sealed record Folder(IndexedMailbox Of, MailPlace Place) : MailNode;
 
     public sealed record Message(IndexedMailbox Of, MailPlace Place, IndexedMessage It) : MailNode;
+
+    // One of the files its directory holds of what it says (MailFiles).
+    public sealed record MessageFile(Message Holding, string Name) : MailNode
+    {
+        public override bool IsDirectory => false;
+    }
 }

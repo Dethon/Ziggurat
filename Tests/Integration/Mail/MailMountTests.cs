@@ -234,9 +234,10 @@ public class MailMountTests
 
         var statements = text.Split("```sql").Skip(1).Select(part => part.Split("```")[0]).ToList();
 
-        statements.Count.ShouldBe(2);
+        statements.Count.ShouldBe(3);
         (await server.RowsAsync(statements[0])).ShouldBe(["iberdrola.example | 2 | 1"]);
-        var unread = await server.RowsAsync(statements[1]);
+        (await server.RowsAsync(statements[1])).ShouldBeEmpty();
+        var unread = await server.RowsAsync(statements[2]);
         unread.Count.ShouldBe(2);
         unread[0].ShouldContain("| other | /mail/outlook/folders/Correo no deseado/");
         unread[1].ShouldContain("| one | /mail/outlook/folders/Bandeja de entrada/");

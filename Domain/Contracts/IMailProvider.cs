@@ -13,6 +13,10 @@ public interface IMailProvider
 
     // The next page of each of these folders, in the order they are asked in. An id is the same after a move.
     Task<IReadOnlyList<FolderAnswer>> ChangesAsync(IReadOnlyList<FolderCursor> asked, CancellationToken ct);
+
+    // What each of these messages says, in the order they are asked in; null for one that is not there any more. A message
+    // read is not marked read.
+    Task<IReadOnlyList<MailBody?>> BodiesAsync(IReadOnlyList<string> ids, CancellationToken ct);
 }
 
 public interface IMailProviders

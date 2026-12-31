@@ -44,6 +44,9 @@ public sealed record MailEnvelope(string Id)
     public MailImportance? Importance { get; init; }
     public IReadOnlyList<string>? Categories { get; init; }
 
+    // How its text begins, as the provider cuts it.
+    public string? Preview { get; init; }
+
     public bool IsWhole => ReceivedAt is not null;
 
     // Nothing of a message is ever logged.

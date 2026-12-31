@@ -242,7 +242,9 @@ public sealed class OutlookMailboxTests : MailProviderContract, IAsyncLifetime
         public IMailProvider Provider => provider;
         public string Inbox => "f-inbox";
         public string Archive => "f-archive";
-        public string Receive(string subject, DateTimeOffset at) => mailbox.Receive(subject, at);
+        public string Receive(string subject, DateTimeOffset at, string text, string html) =>
+            mailbox.Receive(subject, at, text: text, html: html);
+        public bool IsRead(string id) => mailbox.IsRead(id);
         public void MarkRead(string id) => mailbox.Mark(id, read: true);
         public void Move(string id, string folder) => mailbox.Move(id, folder);
         public void Erase(string id) => mailbox.Erase(id);
