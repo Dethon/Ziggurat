@@ -1,7 +1,11 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -13,10 +17,12 @@ namespace Tests.Integration.Fixtures;
 
 // Microsoft Graph's mail answered in process, as a personal account was seen to answer on 2026-12-31: changes newest first,
 // 512 to a page at most, a changed message as what changed alone, one that left as @removed, and an id that survives a move
-// only when the immutable one is asked for. Each mailbox is opened by the tokens it was given (Admit).
+// only when the immutable one is asked for. A search answers the newest 275 and says nothing of there being more, and the size
+// of an attachment counts more than its bytes. Each mailbox is opened by the tokens it was given (Admit).
 public sealed class FakeGraph : IAsyncDisposable
 {
     private const int MostAPage = 512;
+    private const int MostFound = 275;
 
     private readonly ConcurrentDictionary<string, GraphMailbox> _tokens = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<string> _asked = new();
@@ -132,7 +138,8 @@ public sealed class FakeGraph : IAsyncDisposable
                 headers = answer.RetryAfter is { } wait
                     ? new Dictionary<string, string> { ["Retry-After"] = wait.ToString(CultureInfo.InvariantCulture) }
                     : [],
-                body = answer.Body
+                // Bytes inside a batch are written as text.
+                body = answer.Body is byte[] bytes ? Convert.ToBase64String(bytes) : answer.Body
             });
         }
 
@@ -164,7 +171,13 @@ public sealed class FakeGraph : IAsyncDisposable
             _ => path.Split('/', StringSplitOptions.RemoveEmptyEntries)[1..] switch
             {
                 ["me", "mailFolders", "delta"] => Folders(mailbox),
-                ["me", "messages", var message] => Text(mailbox, Uri.UnescapeDataString(message)),
+                ["me", "messages"] => Found(mailbox, null, QueryHelpers.ParseQuery(query)),
+                ["me", "mailFolders", var folder, "messages"] =>
+                    Found(mailbox, Uri.UnescapeDataString(folder), QueryHelpers.ParseQuery(query)),
+                ["me", "messages", var message] =>
+                    Text(mailbox, Uri.UnescapeDataString(message), QueryHelpers.ParseQuery(query).ContainsKey("$expand")),
+                ["me", "messages", var message, "attachments", .. var attachment] =>
+                    Attached(mailbox, Uri.UnescapeDataString(message), [.. attachment.Select(Uri.UnescapeDataString)]),
                 ["me", "mailFolders", var folder, "messages", "delta"] =>
                     Changes(mailbox, Uri.UnescapeDataString(folder), QueryHelpers.ParseQuery(query), prefer),
                 _ => Error(StatusCodes.Status400BadRequest, "BadRequest")
@@ -187,14 +200,84 @@ public sealed class FakeGraph : IAsyncDisposable
         ["@odata.deltaLink"] = $"{Url}me/mailFolders/delta?$deltatoken=folders"
     });
 
-    private static Answer Text(GraphMailbox mailbox, string id) => mailbox.TextOf(id) is { } text
-        ? new Answer(StatusCodes.Status200OK, new
+    private static Answer Text(GraphMailbox mailbox, string id, bool withAttachments)
+    {
+        if (mailbox.TextOf(id) is not { } text)
         {
-            id,
-            internetMessageId = text.MessageId,
-            body = new { contentType = text.IsHtml ? "html" : "text", content = text.Content }
-        })
-        : Error(StatusCodes.Status404NotFound, "ErrorItemNotFound");
+            return Error(StatusCodes.Status404NotFound, "ErrorItemNotFound");
+        }
+
+        var body = new Dictionary<string, object?>
+        {
+            ["id"] = id,
+            ["internetMessageId"] = text.MessageId,
+            ["body"] = new { contentType = text.IsHtml ? "html" : "text", content = text.Content }
+        };
+        if (withAttachments)
+        {
+            body["attachments"] = text.Files.Select(Told);
+        }
+
+        return new Answer(StatusCodes.Status200OK, body);
+    }
+
+    private static Answer Attached(GraphMailbox mailbox, string id, string[] asked)
+    {
+        var files = mailbox.TextOf(id)?.Files;
+        var file = asked.Length == 0 ? null : files?.FirstOrDefault(one => one.Id == asked[0]);
+        return (files, asked, file) switch
+        {
+            (null, _, _) or (_, [_, ..], null) => Error(StatusCodes.Status404NotFound, "ErrorItemNotFound"),
+            (_, [], _) => new Answer(StatusCodes.Status200OK, new { value = files.Select(Told) }),
+            (_, [_, "$value"], { Bytes: { } bytes }) => new Answer(StatusCodes.Status200OK, bytes),
+            (_, [_], { Within: { } within }) => new Answer(StatusCodes.Status200OK, new Dictionary<string, object?>(Told(file))
+            {
+                ["item"] = new Dictionary<string, object?>
+                {
+                    ["@odata.type"] = "#microsoft.graph.message",
+                    ["id"] = "",
+                    ["subject"] = within.Subject,
+                    ["receivedDateTime"] = "2026-12-30T09:00:00Z",
+                    ["from"] = GraphMailbox.Address(within.From),
+                    ["hasAttachments"] = false,
+                    ["body"] = new { contentType = "html", content = within.Html }
+                }
+            }),
+            _ => Error(StatusCodes.Status400BadRequest, "BadRequest")
+        };
+    }
+
+    private static Dictionary<string, object?> Told(GraphFile file) => new()
+    {
+        ["@odata.type"] = file switch
+        {
+            { Within: not null } => "#microsoft.graph.itemAttachment",
+            { Bytes: null } => "#microsoft.graph.referenceAttachment",
+            _ => "#microsoft.graph.fileAttachment"
+        },
+        ["id"] = file.Id,
+        ["name"] = file.Name,
+        ["contentType"] = file.MediaType,
+        ["size"] = file.Size ?? (file.Bytes?.Length ?? 0) + 186,
+        ["isInline"] = file.IsInline
+    };
+
+    private static Answer Found(GraphMailbox mailbox, string? folder, Dictionary<string, StringValues> asked)
+    {
+        // Outlook takes neither beside a search.
+        if (!asked.TryGetValue("$search", out var search) || asked.ContainsKey("$orderby") || asked.ContainsKey("$filter")
+            || search.ToString() is not ['"', .. { Length: > 0 } words, '"'])
+        {
+            return Error(StatusCodes.Status400BadRequest, "BadRequest");
+        }
+
+        // A folder that is gone answers as an empty one.
+        var most = asked.TryGetValue("$top", out var top) ? int.Parse(top.ToString(), CultureInfo.InvariantCulture) : 10;
+        return new Answer(StatusCodes.Status200OK, new
+        {
+            value = mailbox.Search(words, folder).Take(Math.Min(most, MostFound)).Select(id => new { id })
+        });
+    }
 
     private Answer Changes(GraphMailbox mailbox, string folder, Dictionary<string, StringValues> asked, string prefer)
     {
@@ -235,7 +318,9 @@ public sealed class FakeGraph : IAsyncDisposable
             http.Response.Headers.RetryAfter = wait.ToString(CultureInfo.InvariantCulture);
         }
 
-        return Results.Json(answer.Body, statusCode: answer.Status);
+        return answer.Body is byte[] bytes
+            ? Results.Bytes(bytes, "application/octet-stream")
+            : Results.Json(answer.Body, statusCode: answer.Status);
     }
 
     private static Answer Error(int status, string code, int? retryAfter = null) =>
@@ -247,7 +332,7 @@ public sealed class FakeGraph : IAsyncDisposable
 public sealed record GraphFolder(string Id, string Name, string? ParentId, string? WellKnownName);
 
 // One mailbox, changed by a test as its person changes it in Outlook.
-public sealed class GraphMailbox
+public sealed partial class GraphMailbox
 {
     private readonly Lock _gate = new();
     private readonly List<GraphFolder> _folders =
@@ -310,7 +395,7 @@ public sealed class GraphMailbox
     public string Receive(
         string subject, DateTimeOffset at, string from = "Iberdrola <Facturas@iberdrola.example>", string folder = "f-inbox",
         string to = "Ana <ana@outlook.example>", string thread = "", bool read = false, bool attachments = false,
-        string text = "", string html = "", string? preview = null, string? messageId = null)
+        string text = "", string html = "", string? preview = null, string? messageId = null, IReadOnlyList<GraphFile>? files = null)
     {
         lock (_gate)
         {
@@ -328,11 +413,12 @@ public sealed class GraphMailbox
                 ["isRead"] = read,
                 ["flag"] = new { flagStatus = "notFlagged" },
                 ["isDraft"] = folder == "f-drafts",
-                ["hasAttachments"] = attachments,
+                ["hasAttachments"] = attachments || files?.Any(file => !file.IsInline) == true,
                 ["importance"] = "normal",
                 ["categories"] = Array.Empty<string>(),
                 ["bodyPreview"] = preview ?? text[..Math.Min(text.Length, 255)]
-            }, at, new GraphWords(html.Length > 0 ? html : text, html.Length > 0, messageId ?? $"<{id}@mail.example>"));
+            }, at, new GraphWords(html.Length > 0 ? html : text, html.Length > 0, messageId ?? $"<{id}@mail.example>",
+                [.. (files ?? []).Select((file, n) => file with { Id = $"a-{n + 1}/of={id}" })]));
             _log.Add((folder, id, null));
             return id;
         }
@@ -345,6 +431,65 @@ public sealed class GraphMailbox
             return _messages.GetValueOrDefault(id)?.Words;
         }
     }
+
+    // As Outlook reads what is searched for: a word quoted whole, any other by how it begins, whatever their case and
+    // accents, each somewhere in the message or in what came attached. AND, OR and NOT in capitals are operators.
+    internal IReadOnlyList<string> Search(string asked, string? folder)
+    {
+        var words = SearchWord().Matches(asked)
+            .Select(word => (Text: word.Value, Word: word.Groups["whole"] is { Success: true, Value: var whole } ? $" {Plain(whole)} " : $" {Plain(word.Value)}"))
+            .ToList();
+        var wanted = words.Index()
+            .Where(word => word.Item.Text is not ("AND" or "OR" or "NOT"))
+            .Select(word => (word.Item.Word, IsThere: word.Index == 0 || words[word.Index - 1].Text != "NOT"))
+            .ToList();
+        lock (_gate)
+        {
+            return
+            [
+                .. _messages.Values
+                    .Where(m => folder is null || m.Folder == folder)
+                    .Where(m => $" {Plain(SaidIn(m))} " is var said
+                                && wanted.All(word => said.Contains(word.Word, StringComparison.Ordinal) == word.IsThere))
+                    .OrderByDescending(m => m.At)
+                    .Select(m => (string)m.Fields["id"]!)
+            ];
+        }
+    }
+
+    // Something is put into a message, as into a draft being written.
+    public void Attach(string id, GraphFile file)
+    {
+        lock (_gate)
+        {
+            var kept = _messages[id];
+            _messages[id] = kept with
+            {
+                Words = kept.Words with { Files = [.. kept.Words.Files, file with { Id = $"a-{kept.Words.Files.Count + 1}/of={id}" }] }
+            };
+            kept.Fields["hasAttachments"] = true;
+            _log.Add((kept.Folder, id, "hasAttachments"));
+        }
+    }
+
+    private static readonly JsonSerializerOptions _asWritten = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private static string SaidIn(Kept message) => string.Join(' ', new[]
+    {
+        JsonSerializer.Serialize(new[] { message.Fields["subject"], message.Fields["from"], message.Fields["toRecipients"] }, _asWritten),
+        message.Words.Content
+    }.Concat(message.Words.Files.Select(file =>
+        $"{file.Name} {Encoding.UTF8.GetString(file.Bytes ?? [])} {file.Within?.Subject} {file.Within?.Html}")));
+
+    // Its words alone, in small letters and without accents.
+    private static string Plain(string text) => string.Join(' ', Word().Matches(string.Concat(text.Normalize(NormalizationForm.FormD)
+        .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)).ToLowerInvariant()).Select(word => word.Value));
+
+    [GeneratedRegex("""\\"(?<whole>[^"]*)\\"|\S+""")]
+    private static partial Regex SearchWord();
+
+    [GeneratedRegex(@"[\p{L}\p{N}]+")]
+    private static partial Regex Word();
 
     // What its person sees of it in Outlook.
     public bool IsRead(string id)
@@ -445,11 +590,23 @@ public sealed class GraphMailbox
         return ([.. entries.Take(size)], token, false);
     }
 
-    private static object Address(string written) => written.Split(" <") is [var name, var address]
+    internal static object Address(string written) => written.Split(" <") is [var name, var address]
         ? new { emailAddress = new { name, address = address.TrimEnd('>') } }
         : new { emailAddress = new { name = "", address = written } };
 
     private sealed record Kept(string Folder, Dictionary<string, object?> Fields, DateTimeOffset At, GraphWords Words);
 }
 
-internal sealed record GraphWords(string Content, bool IsHtml, string MessageId);
+internal sealed record GraphWords(string Content, bool IsHtml, string MessageId, IReadOnlyList<GraphFile> Files);
+
+// What comes attached to a message: bytes, another message, or, with neither, a link to a file kept elsewhere.
+public sealed record GraphFile(string Name, byte[]? Bytes = null)
+{
+    public string Id { get; init; } = "";
+    public string MediaType { get; init; } = "application/octet-stream";
+    public bool IsInline { get; init; }
+    public (string From, string Subject, string Html)? Within { get; init; }
+
+    // What Outlook says it is, where that is not what its bytes come to.
+    public long? Size { get; init; }
+}

@@ -53,7 +53,7 @@ fetches it.
 3. **`query` is the way into a mailbox**: DuckDB SQL over `messages`, `folders`, `contacts` and `rules`, across every linked
    mailbox, with a `mailbox` column. "Who fills my inbox" is one `GROUP BY`. The engine is `Mcp.Tables`, which
    Sugary and mail take and nothing shared does: its native library would otherwise be in every container.
-4. **`text_search` searches bodies at the provider** (`$search`: at most 1,000 results, newest first, held to one folder
+4. **`text_search` searches bodies at the provider** (`$search`: at most 275 results on a personal account, seen 2026-12-31, newest first, held to one folder
    where one is asked for). It takes no filter and no other order beside it, so a search with a condition is narrowed
    against the index afterwards. A regex is refused, pointing to `query`.
 5. **Sandbox commands reach `/mail` as they reach every other mount, with no limit of its own** (user's decision,

@@ -15,7 +15,7 @@ public abstract class MailProviderContract
         IMailProvider Provider { get; }
         string Inbox { get; }
         string Archive { get; }
-        string Receive(string subject, DateTimeOffset at, string text = "", string html = "");
+        string Receive(string subject, DateTimeOffset at, string text = "", string html = "", params IReadOnlyList<ProviderFile> files);
         bool IsRead(string id);
         void MarkRead(string id);
         void Move(string id, string folder);
@@ -26,6 +26,9 @@ public abstract class MailProviderContract
         void SignInEnds();
         void GoesAway();
     }
+
+    // Bytes, or another message by its subject and text.
+    protected sealed record ProviderFile(string Name, byte[]? Bytes, bool IsInline = false, string? Subject = null, string? Text = null);
 
     protected abstract Task<IMailbox> OpenAsync();
 
@@ -168,6 +171,101 @@ public abstract class MailProviderContract
         (mailbox.IsRead(plain), mailbox.IsRead(html)).ShouldBe((false, false));
         (await mailbox.Provider.BodiesAsync([gone], CancellationToken.None)).ShouldBe([null]);
         (await mailbox.Provider.BodiesAsync([], CancellationToken.None)).ShouldBeEmpty();
+    }
+
+    // The same list with the message and by itself, in an order that stays; each opened by what the list says of it.
+    [Fact]
+    public async Task WhatCameAttached_IsNamed_AndOpened()
+    {
+        var mailbox = await OpenAsync();
+        var bytes = Enumerable.Range(0, 100_000).Select(n => (byte)(n % 251)).ToArray();
+        var id = mailbox.Receive("Tu factura", _noon, text: "Hola", files:
+        [
+            new ProviderFile("factura.pdf", bytes), new ProviderFile("factura.pdf", [1, 0, 2]),
+            new ProviderFile("logo.png", [3], IsInline: true), new ProviderFile("Otro", null, Subject: "Dentro", Text: "<p>de dentro</p>")
+        ]);
+
+        var attachments = await mailbox.Provider.AttachmentsAsync(id, CancellationToken.None);
+
+        attachments.ShouldNotBeNull();
+        attachments.Select(a => (a.Name, a.Kind, a.IsInline)).ShouldBe(
+        [
+            ("factura.pdf", MailAttachmentKind.File, false), ("factura.pdf", MailAttachmentKind.File, false),
+            ("logo.png", MailAttachmentKind.File, true), ("Otro", MailAttachmentKind.Message, false)
+        ]);
+        attachments[0].Size.ShouldBeInRange(100_000, 101_000);
+        (await mailbox.Provider.BodiesAsync([id], CancellationToken.None))[0]!.Attachments.ShouldBe(attachments);
+        (await contentAsync(attachments[0])).ShouldBeOfType<AttachmentContent.File>().Bytes.ShouldBe(bytes);
+        (await contentAsync(attachments[1])).ShouldBeOfType<AttachmentContent.File>().Bytes.ShouldBe([1, 0, 2]);
+        var within = (await contentAsync(attachments[3])).ShouldBeOfType<AttachmentContent.Message>();
+        (within.Envelope.Subject, within.Body.Content, within.Body.IsHtml).ShouldBe(("Dentro", "<p>de dentro</p>", true));
+
+        mailbox.Erase(id);
+        (await mailbox.Provider.AttachmentsAsync(id, CancellationToken.None)).ShouldBeNull();
+        (await contentAsync(attachments[0])).ShouldBeNull();
+
+        Task<AttachmentContent?> contentAsync(MailAttachment one) => mailbox.Provider.OpenAsync(id, one, CancellationToken.None);
+    }
+
+    // Newest first, each message once; a word is found by how it begins, whatever its case and accents, and one that means
+    // something to a search is only a word.
+    [Theory]
+    [InlineData("fontanero", new[] { "second", "first" })]
+    [InlineData("fontan", new[] { "third", "second", "first" })]
+    [InlineData("FONTANERÍA", new[] { "third" })]
+    [InlineData("fontanero naranja", new[] { "first" })]
+    [InlineData("naranja fontanero", new[] { "first" })]
+    [InlineData("AND", new string[0])]
+    [InlineData("NOT fontanero", new string[0])]
+    [InlineData("subject:fontanero", new string[0])]
+    [InlineData("1.234,56", new[] { "second" })]
+    [InlineData("a\"b", new string[0])]
+    [InlineData("a\\b", new string[0])]
+    [InlineData("grifo", new[] { "third" })]
+    public async Task ASearch_FindsTheMessagesThatHoldEveryWord(string words, string[] found)
+    {
+        var mailbox = await OpenAsync();
+        mailbox.Receive("first", _noon.AddHours(-3), text: "el fontanero trae una naranja");
+        mailbox.Receive("second", _noon.AddHours(-2), text: "el fontanero pide 1.234,56 euros");
+        mailbox.Receive("third", _noon.AddHours(-1), text: "fontaneria", files: [new ProviderFile("precios.csv", "grifo;12"u8.ToArray())]);
+
+        var answer = await mailbox.Provider.SearchAsync(words.Split(' '), [], CancellationToken.None);
+
+        var subjects = (await ReadAsync(mailbox, cursor: null)).Pages.SelectMany(p => p.Messages).ToDictionary(m => m.Id, m => m.Subject!);
+        answer.Ids.Select(id => subjects[id]).ShouldBe(found);
+        answer.IsCut.ShouldBeFalse();
+    }
+
+    // One that went meanwhile holds nothing, and keeps nothing from the others.
+    [Fact]
+    public async Task ASearchHeldToFolders_AnswersFromThoseAlone()
+    {
+        var mailbox = await OpenAsync();
+        mailbox.AddFolder("Facturas", under: mailbox.Inbox);
+        var folder = (await mailbox.Provider.FoldersAsync(CancellationToken.None)).Single(f => f.Name == "Facturas").Id;
+        var kept = mailbox.Receive("one", _noon, text: "fontanero");
+        var moved = mailbox.Receive("two", _noon.AddHours(-1), text: "fontanero");
+        mailbox.Move(moved, mailbox.Archive);
+        mailbox.RemoveFolder(folder);
+
+        (await searchAsync(mailbox.Archive)).ShouldBe([moved]);
+        (await searchAsync(folder)).ShouldBeEmpty();
+        (await searchAsync(folder, mailbox.Inbox, mailbox.Archive)).ShouldBe([kept, moved], ignoreOrder: true);
+
+        async Task<IReadOnlyList<string>> searchAsync(params string[] folders) =>
+            (await mailbox.Provider.SearchAsync(["fontanero"], folders, CancellationToken.None)).Ids;
+    }
+
+    [Fact]
+    public async Task ASearchThatStopsShort_SaysSo()
+    {
+        var mailbox = await OpenAsync();
+        var ids = Enumerable.Range(0, 1_200).Select(n => mailbox.Receive($"n {n}", _noon.AddMinutes(-n), text: "fontanero")).ToList();
+
+        var found = await mailbox.Provider.SearchAsync(["fontanero"], [], CancellationToken.None);
+
+        found.IsCut.ShouldBeTrue();
+        found.Ids.ShouldBe(ids.Take(found.Ids.Count));
     }
 
     [Fact]

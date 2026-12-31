@@ -17,6 +17,16 @@ public interface IMailProvider
     // What each of these messages says, in the order they are asked in; null for one that is not there any more. A message
     // read is not marked read.
     Task<IReadOnlyList<MailBody?>> BodiesAsync(IReadOnlyList<string> ids, CancellationToken ct);
+
+    // What came attached to a message, in an order that stays; null where the message is not there any more.
+    Task<IReadOnlyList<MailAttachment>?> AttachmentsAsync(string id, CancellationToken ct);
+
+    // Null where it is not there any more, or is only a link.
+    Task<AttachmentContent?> OpenAsync(string id, MailAttachment attachment, CancellationToken ct);
+
+    // The messages that hold every one of these words, in what they say of themselves, their text or what came attached;
+    // in these folders alone, each for itself, or in the whole mailbox where none is named.
+    Task<MailFound> SearchAsync(IReadOnlyList<string> words, IReadOnlyList<string> folders, CancellationToken ct);
 }
 
 public interface IMailProviders

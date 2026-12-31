@@ -11,6 +11,10 @@ public sealed class OutlookMailbox(GraphCalls graph, OutlookSettings settings) :
     // The most messages a page holds where several folders are asked in one batch, which answers once all of them have.
     private const int PageInABatch = 100;
 
+    // A search of a personal mailbox answers this many, the newest, and says nothing of there being more (2026-12-31: of
+    // 4,000 that held the word, in one folder and in all of them).
+    private const int MostFound = 275;
+
     public async Task<IReadOnlyList<MailFolder>> FoldersAsync(CancellationToken ct)
     {
         var folders = new List<MailFolder>();
@@ -43,7 +47,7 @@ public sealed class OutlookMailbox(GraphCalls graph, OutlookSettings settings) :
     public async Task<IReadOnlyList<MailBody?>> BodiesAsync(IReadOnlyList<string> ids, CancellationToken ct)
     {
         var answers = await graph.AskAsync(
-            [.. ids.Select(id => new GraphCall($"me/messages/{Uri.EscapeDataString(id)}?$select={GraphText.Fields}"))], ct);
+            [.. ids.Select(id => new GraphCall($"{MessageAt(id)}?{GraphText.Asked}"))], ct);
         return
         [
             .. ids.Zip(answers, (id, answer) => answer switch
@@ -54,6 +58,59 @@ public sealed class OutlookMailbox(GraphCalls graph, OutlookSettings settings) :
             })
         ];
     }
+
+    public async Task<IReadOnlyList<MailAttachment>?> AttachmentsAsync(string id, CancellationToken ct)
+    {
+        var answer = await AskAsync($"{MessageAt(id)}/attachments?$select={GraphAttachment.Fields}", ct);
+        return answer.IsSuccess ? [.. (answer.As<GraphPage<GraphAttachment>>().Value ?? []).Select(a => a.AsAttachment())]
+            : answer.Status == (int)HttpStatusCode.NotFound ? null
+            : throw Unavailable(answer);
+    }
+
+    public async Task<AttachmentContent?> OpenAsync(string id, MailAttachment attachment, CancellationToken ct)
+    {
+        var at = $"{MessageAt(id)}/attachments/{Uri.EscapeDataString(attachment.Id)}";
+        var answer = attachment.Kind switch
+        {
+            MailAttachmentKind.File => (await graph.AskAsync([new GraphCall($"{at}/$value") { IsRaw = true }], ct))[0],
+            MailAttachmentKind.Message => await AskAsync($"{at}?$expand=microsoft.graph.itemAttachment/item", ct),
+            _ => null
+        };
+        return answer switch
+        {
+            null or { Status: (int)HttpStatusCode.NotFound } => null,
+            { IsSuccess: false } => throw Unavailable(answer),
+            { Bytes: { } bytes } => new AttachmentContent.File(bytes),
+            _ => answer.As<GraphAttachedItem>().AsMessage(attachment)
+        };
+    }
+
+    public async Task<MailFound> SearchAsync(IReadOnlyList<string> words, IReadOnlyList<string> folders, CancellationToken ct)
+    {
+        var asked = Uri.EscapeDataString($"\"{string.Join(' ', words.Select(AsKeyword))}\"");
+        var answers = await graph.AskAsync(
+            [
+                .. folders.Select(folder => $"me/mailFolders/{Uri.EscapeDataString(folder)}/messages")
+                    .DefaultIfEmpty("me/messages")
+                    .Select(at => new GraphCall($"{at}?$search={asked}&$select=id&$top={MostFound}"))
+            ], ct);
+        var found = answers
+            .Select(answer => answer.IsSuccess ? answer.As<GraphPage<GraphMessage>>() : throw Unavailable(answer))
+            .Select(page => page.Value ?? [])
+            .ToList();
+        return new MailFound(
+            [.. found.SelectMany(page => page.Select(message => message.Id)).Distinct()], IsCut: found.Any(page => page.Count >= MostFound));
+    }
+
+    // A word finds the ones it begins, and is only that: quoted, or in small letters, nothing in it is an operator or names
+    // a property.
+    private static string AsKeyword(string word) =>
+        word.All(char.IsLetterOrDigit) ? word.ToLowerInvariant() : $"\\\"{word.Replace("\"", "").Replace("\\", "")}\\\"";
+
+    private static string MessageAt(string id) => $"me/messages/{Uri.EscapeDataString(id)}";
+
+    private async Task<GraphAnswer> AskAsync(string address, CancellationToken ct) =>
+        (await graph.AskAsync([new GraphCall(address)], ct))[0];
 
     private static string FromTheStart(string folderId) =>
         $"me/mailFolders/{Uri.EscapeDataString(folderId)}/messages/delta?$select={GraphMessage.Fields}&$orderby=receivedDateTime%20desc";

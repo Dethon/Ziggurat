@@ -16,6 +16,8 @@ public static partial class MailNames
     // A directory entry holds 255 bytes; these and the date, the key and what joins them stay under it.
     private const int WhoBytes = 60;
     private const int SubjectBytes = 120;
+    private const int StemBytes = 200;
+    private const int EndingBytes = 20;
 
     [GeneratedRegex(@"(?:^|\s)~k([0-9a-z]{1,6})$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex KeyAtTheEnd();
@@ -69,6 +71,28 @@ public static partial class MailNames
         };
     }
 
+    // What came attached as the files of a message's attachments/, in the order it came: by the names it came with, a second
+    // of one name by its number, and a message as the text it is read as.
+    public static IReadOnlyList<AttachedFile> Attached(IReadOnlyList<MailAttachment> attachments)
+    {
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return
+        [
+            .. attachments.Select(attachment =>
+            {
+                var named = Plain(attachment.Name).Normalize() is var name && name.Any(c => c != '.') ? name : "attachment";
+                var (stem, ending) = attachment.Kind == MailAttachmentKind.Message
+                    ? (named, ".md")
+                    : (Path.GetFileNameWithoutExtension(named), Path.GetExtension(named));
+                return new AttachedFile(
+                    Enumerable.Range(1, attachments.Count)
+                        .Select(n => $"{Cut(stem, StemBytes)}{(n == 1 ? "" : $" ({n})")}{Cut(ending, EndingBytes)}")
+                        .First(taken.Add),
+                    attachment);
+            })
+        ];
+    }
+
     // Somebody else's words, made a stretch of a file name: nothing a path or a glob reads, nothing unseen that could turn
     // the rest round, and no `~`, which is the key's.
     private static string Plain(string words) => string.Join(' ', string.Concat(words.EnumerateRunes().Select(rune =>
@@ -100,4 +124,10 @@ public static partial class MailNames
 
         return kept.ToString().TrimEnd() + ellipsis;
     }
+}
+
+// Name is one segment of a path, and no two of a message's are the same.
+public sealed record AttachedFile(string Name, MailAttachment It)
+{
+    public override string ToString() => $"{nameof(AttachedFile)} {{ It = {It} }}";
 }

@@ -242,8 +242,15 @@ public sealed class OutlookMailboxTests : MailProviderContract, IAsyncLifetime
         public IMailProvider Provider => provider;
         public string Inbox => "f-inbox";
         public string Archive => "f-archive";
-        public string Receive(string subject, DateTimeOffset at, string text, string html) =>
-            mailbox.Receive(subject, at, text: text, html: html);
+        public string Receive(string subject, DateTimeOffset at, string text, string html, params IReadOnlyList<ProviderFile> files) =>
+            mailbox.Receive(subject, at, text: text, html: html, files:
+            [
+                .. files.Select(file => new GraphFile(file.Name, file.Bytes)
+                {
+                    IsInline = file.IsInline,
+                    Within = file.Subject is null ? null : ("Bruno <bruno@example.org>", file.Subject, file.Text ?? "")
+                })
+            ]);
         public bool IsRead(string id) => mailbox.IsRead(id);
         public void MarkRead(string id) => mailbox.Mark(id, read: true);
         public void Move(string id, string folder) => mailbox.Move(id, folder);

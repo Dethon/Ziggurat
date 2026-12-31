@@ -4,6 +4,8 @@ using System.Text.Json.Nodes;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Mail;
+using Domain.Tools.Mail.Vfs;
+using Infrastructure.Agents.Mcp;
 using Mcp.Hosting;
 using McpServerMail.Modules;
 using McpServerMail.Settings;
@@ -87,6 +89,9 @@ public sealed class MailServer : IAsyncDisposable
 
     public string Endpoint => _server.Endpoint;
 
+    // The mount as the agent holds it.
+    internal IFileSystemBackend Mount => new McpFileSystemBackend(_server.Client, MailFileSystem.Name, advertisedOperations: null);
+
     public T Service<T>() where T : notnull => _server.App.Services.GetRequiredService<T>();
 
     // Every mailbox linked now, copied to its end.
@@ -103,13 +108,22 @@ public sealed class MailServer : IAsyncDisposable
     // Every file of the server's own, as text.
     public async Task<IReadOnlyList<string>> KeptOnDiskAsync()
     {
-        var files = Directory.GetFiles(_directory, "*", SearchOption.AllDirectories);
-        return await Task.WhenAll(files.Select(async file =>
+        while (true)
         {
-            await using var open = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            using var reader = new StreamReader(open, Encoding.UTF8);
-            return await reader.ReadToEndAsync();
-        }));
+            try
+            {
+                return await Task.WhenAll(Directory.GetFiles(_directory, "*", SearchOption.AllDirectories).Select(async file =>
+                {
+                    await using var open = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using var reader = new StreamReader(open, Encoding.UTF8);
+                    return await reader.ReadToEndAsync();
+                }));
+            }
+            catch (FileNotFoundException)
+            {
+                // SQLite put its log into the database and removed it since the files were listed: that has it all now.
+            }
+        }
     }
 
     public Task<JsonNode> GlobAsync(string path, string pattern, Account? person = null) =>
@@ -142,6 +156,15 @@ public sealed class MailServer : IAsyncDisposable
 
     public Task<JsonNode> ReadAsync(string path, Account? person = null) =>
         CallAsync("fs_read", new() { ["path"] = path }, TurnOf(person ?? Ana));
+
+    public Task<JsonNode> SearchAsync(
+        string words, string? directory = null, string? file = null, bool regex = false, string? filePattern = null, int maxResults = 50,
+        bool filesOnly = false) =>
+        CallAsync("fs_search", new()
+        {
+            ["query"] = words, ["regex"] = regex, ["path"] = file, ["directoryPath"] = directory, ["filePattern"] = filePattern,
+            ["maxResults"] = maxResults, ["contextLines"] = 0, ["outputMode"] = filesOnly ? "FilesOnly" : "Content"
+        }, TurnOf(Ana));
 
     // The directory of the one message whose subject has these words.
     public async Task<string> DirectoryAsync(string subject)

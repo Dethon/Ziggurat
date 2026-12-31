@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Domain.DTOs.Mail;
@@ -79,10 +80,36 @@ internal sealed record GraphMessage(
 
 internal sealed record GraphBody(string? ContentType, string? Content);
 
-internal sealed record GraphText(string? InternetMessageId, GraphBody? Body)
+internal sealed record GraphText(string? InternetMessageId, GraphBody? Body, IReadOnlyList<GraphAttachment>? Attachments)
 {
-    public const string Fields = "internetMessageId,body";
+    public const string Asked = $"$select=internetMessageId,body&$expand=attachments($select={GraphAttachment.Fields})";
 
     public MailBody AsBody(string id) => new(
-        id, Body?.Content ?? "", IsHtml: "html".Equals(Body?.ContentType, StringComparison.OrdinalIgnoreCase), InternetMessageId ?? "");
+        id, Body?.Content ?? "", IsHtml: "html".Equals(Body?.ContentType, StringComparison.OrdinalIgnoreCase), InternetMessageId ?? "")
+    {
+        Attachments = [.. (Attachments ?? []).Select(attachment => attachment.AsAttachment())]
+    };
+}
+
+internal sealed record GraphAttachment(
+    string Id, string? Name, string? ContentType, long Size, bool IsInline, [property: JsonPropertyName("@odata.type")] string? Type)
+{
+    public const string Fields = "id,name,contentType,size,isInline";
+
+    public MailAttachment AsAttachment() => new(Id, Name ?? "", ContentType ?? "", Size, IsInline, Type switch
+    {
+        "#microsoft.graph.itemAttachment" => MailAttachmentKind.Message,
+        "#microsoft.graph.referenceAttachment" => MailAttachmentKind.Link,
+        _ => MailAttachmentKind.File
+    });
+}
+
+// A message inside a message, or an event or a contact, which have a subject and a text at most.
+internal sealed record GraphAttachedItem(JsonElement Item)
+{
+    public AttachmentContent.Message AsMessage(MailAttachment attachment)
+    {
+        var item = new GraphAnswer((int)HttpStatusCode.OK, Item);
+        return new AttachmentContent.Message(item.As<GraphMessage>().AsEnvelope(), item.As<GraphText>().AsBody(attachment.Id));
+    }
 }

@@ -29,7 +29,7 @@ public static class MailTables
         (new("is_read", ColumnType.Boolean), "whether it is marked read"),
         (new("is_flagged", ColumnType.Boolean), "whether it is flagged"),
         (new("is_draft", ColumnType.Boolean), "whether it is a draft, never sent"),
-        (new("has_attachments", ColumnType.Boolean), "whether files came with it"),
+        (new("has_attachments", ColumnType.Boolean), "whether files came with it; a picture its text shows is not counted"),
         (new("importance", ColumnType.Text), "`low`, `normal` or `high`, as its sender set it"),
         (new("categories", ColumnType.Text), "the categories it is in, separated by commas")
     ];

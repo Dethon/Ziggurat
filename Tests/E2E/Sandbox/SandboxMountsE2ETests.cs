@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Channels;
@@ -168,7 +170,7 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
         var newest = DateTimeOffset.Parse("2026-12-31T12:00:00Z");
         var index = new InMemoryMailIndex(messages, newest);
         var mail = new MailFileSystem(
-                index, new NoMailUpkeep(), new MailReader(index, new InMemoryMailbox(), new MailHtml()), TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid"),
+                index, new NoMailUpkeep(), new MailReader(index, new InMemoryMailbox(), new MailHtml(), TimeProvider.System), TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid"),
                 new DuckDbTableEngine(), new ReadSnapshots(TimeProvider.System))
             .For(new FileSystemCaller(MailServer.TurnOf(MailServer.Ana), Bridge: null));
         var call = Mint((mail, "/mail", null));
@@ -183,6 +185,94 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
         Stdout(result).ShouldBe(
             "/mail:\nREADME.md\noutlook\n\n/mail/outlook:\nfolders\nmessages.parquet\n200\n50000\ndirectory\n"
             + "links.md\nmessage.md\nthread.md\n1\n", result.ToString());
+    }
+
+    // What came with thirty messages and a spreadsheet, added up where it is. Both formats are read from their end, on a
+    // mount that says no size before a file is opened.
+    [SkippableFact]
+    public async Task WhatCameAttached_IsReadInPlace_ByOneCommand()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+        const int invoices = 30;
+        var index = new InMemoryMailIndex(messages: 40, DateTimeOffset.Parse("2026-12-31T12:00:00Z"), withFiles: invoices + 1);
+        var mailbox = new InMemoryMailbox(id => int.Parse(id[2..]) switch
+        {
+            <= invoices and var n => ("factura.pdf", Invoice(total: n)),
+            invoices + 1 => ("gastos.xlsx", Spreadsheet(1000, 2000)),
+            _ => null
+        });
+        var mail = new MailFileSystem(
+                index, new NoMailUpkeep(), new MailReader(index, mailbox, new MailHtml(), TimeProvider.System), TimeZoneInfo.Utc,
+                new DuckDbTableEngine(), new ReadSnapshots(TimeProvider.System))
+            .For(new FileSystemCaller(MailServer.TurnOf(MailServer.Ana), Bridge: null));
+
+        var result = await ExecAsync(client,
+            """
+            duckdb -noheader -list -c "select path from '/mail/outlook/messages.parquet' where has_attachments" | while read -r message; do
+              ls "$message/attachments" | grep -q pdf && pdftotext "$message/attachments/factura.pdf" -
+            done | awk '/Total/ { sum += $2 } END { print sum }'
+            python3 - <<'PY'
+            import glob, openpyxl
+            for path in glob.glob("/mail/outlook/folders/Inbox/*/attachments/*.xlsx"):
+                print(sum(row[0] for row in openpyxl.load_workbook(path).active.iter_rows(values_only=True)))
+            PY
+            """, Mint((mail, "/mail", null)), cts.Token);
+
+        Stdout(result).ShouldBe($"{invoices * (invoices + 1) / 2}\n3000\n", result.ToString());
+    }
+
+    private static byte[] Invoice(int total)
+    {
+        var text = $"BT /F1 12 Tf 20 100 Td (Total: {total}) Tj ET";
+        return Encoding.ASCII.GetBytes(
+            $"""
+             %PDF-1.4
+             1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj
+             2 0 obj <</Type /Pages /Kids [3 0 R] /Count 1>> endobj
+             3 0 obj <</Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources <</Font <</F1 5 0 R>>>>>> endobj
+             4 0 obj <</Length {text.Length}>> stream
+             {text}
+             endstream endobj
+             5 0 obj <</Type /Font /Subtype /Type1 /BaseFont /Helvetica>> endobj
+             trailer <</Root 1 0 R /Size 6>>
+             %%EOF
+             """);
+    }
+
+    private static byte[] Spreadsheet(params int[] cells)
+    {
+        const string relations = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        const string main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        const string package = "http://schemas.openxmlformats.org/package/2006";
+        const string kind = "application/vnd.openxmlformats-officedocument.spreadsheetml";
+        var parts = new (string Name, string Xml)[]
+        {
+            ("[Content_Types].xml",
+                $"<Types xmlns='{package}/content-types'><Default Extension='rels' ContentType='application/vnd.openxmlformats-package.relationships+xml'/>"
+                + $"<Override PartName='/xl/workbook.xml' ContentType='{kind}.sheet.main+xml'/>"
+                + $"<Override PartName='/xl/worksheets/sheet1.xml' ContentType='{kind}.worksheet+xml'/></Types>"),
+            ("_rels/.rels",
+                $"<Relationships xmlns='{package}/relationships'><Relationship Id='r1' Type='{relations}/officeDocument' Target='xl/workbook.xml'/></Relationships>"),
+            ("xl/workbook.xml",
+                $"<workbook xmlns='{main}' xmlns:r='{relations}'><sheets><sheet name='s' sheetId='1' r:id='r1'/></sheets></workbook>"),
+            ("xl/_rels/workbook.xml.rels",
+                $"<Relationships xmlns='{package}/relationships'><Relationship Id='r1' Type='{relations}/worksheet' Target='worksheets/sheet1.xml'/></Relationships>"),
+            ("xl/worksheets/sheet1.xml",
+                $"<worksheet xmlns='{main}'><sheetData>{string.Concat(cells.Select(cell => $"<row><c><v>{cell}</v></c></row>"))}</sheetData></worksheet>")
+        };
+        using var held = new MemoryStream();
+        using (var zip = new ZipArchive(held, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (name, xml) in parts)
+            {
+                using var part = new StreamWriter(zip.CreateEntry(name).Open());
+                part.Write(xml);
+            }
+        }
+
+        return held.ToArray();
     }
 
     [SkippableFact]

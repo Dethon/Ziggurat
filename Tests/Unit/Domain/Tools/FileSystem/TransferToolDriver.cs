@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
 using Domain.Tools.FileSystem;
+using Microsoft.Extensions.AI;
 using Moq;
 
 namespace Tests.Unit.Domain.Tools.FileSystem;
@@ -14,9 +15,9 @@ internal static class TransferToolDriver
     public static Task<JsonNode> CopyAsync(
         FileSystemResolution src, FileSystemResolution dst,
         string srcVirtual, string dstVirtual,
-        bool overwrite = false, bool createDirectories = true, CancellationToken ct = default) =>
+        bool overwrite = false, bool createDirectories = true, AIFunctionArguments? arguments = null, CancellationToken ct = default) =>
         new VfsCopyTool(Registry(src, dst, srcVirtual, dstVirtual))
-            .RunAsync(srcVirtual, dstVirtual, overwrite, createDirectories, cancellationToken: ct);
+            .RunAsync(srcVirtual, dstVirtual, overwrite, createDirectories, arguments, ct);
 
     public static Task<JsonNode> MoveAsync(
         FileSystemResolution src, FileSystemResolution dst,

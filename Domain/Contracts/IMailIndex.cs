@@ -18,6 +18,10 @@ public interface IMailIndex
     // One that left the mailbox included.
     Task<IndexedMessage?> MessageAsync(Account owner, string mailboxId, int number, CancellationToken ct);
 
+    // Those of these messages, by their provider's ids, that are in the mailbox, newest first.
+    Task<IReadOnlyList<IndexedMessage>> FindAsync(
+        Account owner, string mailboxId, IReadOnlyCollection<string> providerIds, CancellationToken ct);
+
     // A conversation oldest first, in whatever folders it is: what was sent and received of it, no draft.
     Task<IReadOnlyList<IndexedMessage>> ThreadAsync(Account owner, string mailboxId, string threadId, CancellationToken ct);
 }

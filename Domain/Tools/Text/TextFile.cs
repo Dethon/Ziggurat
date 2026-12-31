@@ -59,6 +59,18 @@ public static class TextFile
         }
     }
 
+    // Bytes already held, as Open would read them; null where they are no text.
+    public static string? Of(byte[] bytes)
+    {
+        if (HoldsBinary(bytes.AsSpan(0, Math.Min(bytes.Length, SniffedBytes))))
+        {
+            return null;
+        }
+
+        using var reader = new StreamReader(new MemoryStream(bytes));
+        return reader.ReadToEnd();
+    }
+
     public static bool HoldsText(string fullPath)
     {
         try

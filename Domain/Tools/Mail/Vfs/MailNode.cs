@@ -31,9 +31,19 @@ internal abstract record MailNode
 
     public sealed record Message(IndexedMailbox Of, MailPlace Place, IndexedMessage It) : MailNode;
 
-    // One of the files its directory holds of what it says (MailFiles).
-    public sealed record MessageFile(Message Holding, string Name) : MailNode
+    // `Within`: where it is in the message's directory.
+    public abstract record InAMessage(Message Holding, string Within) : MailNode
     {
         public override bool IsDirectory => false;
     }
+
+    // One of the files its directory holds of what it says.
+    public sealed record MessageFile(Message Holding, string Name) : InAMessage(Holding, Name);
+
+    public sealed record Attachments(Message Holding) : MailNode
+    {
+        public const string Name = "attachments";
+    }
+
+    public sealed record Attachment(Message Holding, AttachedFile File) : InAMessage(Holding, $"{Attachments.Name}/{File.Name}");
 }

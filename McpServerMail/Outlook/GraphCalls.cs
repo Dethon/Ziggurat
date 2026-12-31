@@ -43,7 +43,9 @@ public sealed class GraphCalls(
         IReadOnlyList<int> left = [.. Enumerable.Range(0, calls.Count)];
         for (var waited = TimeSpan.Zero; left.Count > 0;)
         {
-            await Task.WhenAll(left.Chunk(MostInABatch).Select(async batch =>
+            // A batch answers in JSON, so bytes are asked for alone.
+            var batches = left.ToLookup(at => within[at].IsRaw);
+            await Task.WhenAll(batches[false].Chunk(MostInABatch).Concat(batches[true].Chunk(1)).Select(async batch =>
             {
                 foreach (var (at, answer) in batch.Zip(await SendAsync([.. batch.Select(at => within[at])], ct)))
                 {
@@ -139,9 +141,11 @@ public sealed class GraphCalls(
         try
         {
             using var response = await http.SendAsync(request, ct);
+            var status = (int)response.StatusCode;
             // What a refusal says is not read: it need not be JSON, and its status says enough.
-            var body = response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<JsonElement>(ct) : default;
-            return new GraphAnswer((int)response.StatusCode, body, WaitOf((int)response.StatusCode, response.Headers.RetryAfter));
+            return !response.IsSuccessStatusCode ? new GraphAnswer(status, default, WaitOf(status, response.Headers.RetryAfter))
+                : calls is [{ IsRaw: true }] ? new GraphAnswer(status, default) { Bytes = await response.Content.ReadAsByteArrayAsync(ct) }
+                : new GraphAnswer(status, await response.Content.ReadFromJsonAsync<JsonElement>(ct));
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException || ex is TaskCanceledException && !ct.IsCancellationRequested)
         {
@@ -243,6 +247,9 @@ public sealed record GraphCall(string Address)
 {
     public int? PageSize { get; init; }
 
+    // Answered as it is, and not in JSON.
+    public bool IsRaw { get; init; }
+
     public string Prefer => PageSize is { } size
         ? string.Create(CultureInfo.InvariantCulture, $"IdType=\"ImmutableId\", odata.maxpagesize={size}")
         : "IdType=\"ImmutableId\"";
@@ -251,6 +258,9 @@ public sealed record GraphCall(string Address)
 // Wait: how long Outlook wants to be left alone before it is asked this again.
 public sealed record GraphAnswer(int Status, JsonElement Body, TimeSpan? Wait = null)
 {
+    // What a raw call was answered.
+    public byte[]? Bytes { get; init; }
+
     public bool IsSuccess => Status is >= 200 and < 300;
     public bool IsPutOff => Wait is not null;
 
