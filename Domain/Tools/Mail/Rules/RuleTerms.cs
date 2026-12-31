@@ -5,6 +5,9 @@ public enum RuleValue
     Words,
     People,
 
+    // Looked for in the address alone, whoever it is said to be.
+    PartsOfAddresses,
+
     // There or not: only true is said, since a rule is held to what is there.
     Flag,
     OneOf,
@@ -34,8 +37,8 @@ public static class RuleTerms
     [
         new("from", RuleValue.People, "it is from {0}"),
         new("to", RuleValue.People, "it is to {0}"),
-        new("from_contains", RuleValue.Words, "its sender has {0}"),
-        new("to_contains", RuleValue.Words, "one it is to has {0}"),
+        new("from_contains", RuleValue.PartsOfAddresses, "its sender's address has {0}"),
+        new("to_contains", RuleValue.PartsOfAddresses, "an address it is to has {0}"),
         new("subject_contains", RuleValue.Words, "its subject has {0}"),
         new("body_contains", RuleValue.Words, "its text has {0}"),
         new("subject_or_body_contains", RuleValue.Words, "its subject or its text has {0}"),

@@ -117,15 +117,11 @@ public class MailRulesTests
         server.Logs.Messages.ShouldAllBe(line => !line.Contains("iberdrola") && !line.Contains("Luz"));
     }
 
-    // Outlook does not say whether what a change leaves out stays as it was.
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task WhatARuleNoLongerHas_IsTakenFromIt(bool leavesTheRest)
+    [Fact]
+    public async Task WhatARuleNoLongerHas_IsTakenFromIt()
     {
         var (server, mailbox) = await StartAsync();
         await using var _ = server;
-        mailbox.LeavesTheRestOfARule = leavesTheRest;
         await CreateAsync(server, Yes(), Luz, _luz);
         var person = Yes();
 

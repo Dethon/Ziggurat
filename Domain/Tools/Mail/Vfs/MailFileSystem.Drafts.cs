@@ -45,20 +45,12 @@ public sealed partial class MailFileSystem
         if (IsUnderRules(path))
         {
             return (await ChangeRuleAsync(new AskedCall(FileSystemOperations.Create, path) { Content = content, Overwrite = overwrite }, ct))
-                .Map(rule => new FsCreateResult
-                {
-                    Status = overwrite ? "overwritten" : "created", FilePath = path, Size = MailPages.SizeOf(_utf8.GetByteCount(content)),
-                    Lines = content.Split('\n').Length, Note = rule.Note
-                });
+                .Map(rule => Created(path, content, new Written(rule.Note, rule.IsOver)));
         }
 
         if (IsUnder(path, ContactsName))
         {
-            return (await WriteContactAsync(path, content, overwrite, ct)).Map(note => new FsCreateResult
-            {
-                Status = overwrite ? "overwritten" : "created", FilePath = path, Size = MailPages.SizeOf(_utf8.GetByteCount(content)),
-                Lines = content.Split('\n').Length, Note = note
-            });
+            return (await WriteContactAsync(path, content, overwrite, ct)).Map(contact => Created(path, content, contact));
         }
 
         if (!(await SpotAsync(path, ct)).TryGetValue(out var spot, out var refused))
@@ -67,17 +59,22 @@ public sealed partial class MailFileSystem
         }
 
         return (spot.File is null
-                ? await WriteDraftAsync(spot, content, overwrite, ct)
+                ? (await WriteDraftAsync(spot, content, overwrite, ct)).Map(note => new Written(note, spot.IsThere))
                 : await AttachAsync(spot, _utf8.GetBytes(content), overwrite, ct))
-            .Map(note => new FsCreateResult
-            {
-                Status = spot.IsThere ? "overwritten" : "created",
-                FilePath = path,
-                Size = MailPages.SizeOf(_utf8.GetByteCount(content)),
-                Lines = content.Split('\n').Length,
-                Note = note
-            });
+            .Map(done => Created(path, content, done));
     }
+
+    // IsOver: there was one before it.
+    private sealed record Written(string Note, bool IsOver);
+
+    private static FsCreateResult Created(string path, string content, Written done) => new()
+    {
+        Status = done.IsOver ? "overwritten" : "created",
+        FilePath = path,
+        Size = MailPages.SizeOf(_utf8.GetByteCount(content)),
+        Lines = content.Split('\n').Length,
+        Note = done.Note
+    };
 
     public override async Task<FsResult<FsEditResult>> EditAsync(string path, IReadOnlyList<TextEdit> edits, CancellationToken ct)
     {
@@ -373,22 +370,22 @@ public sealed partial class MailFileSystem
         _ => ToolError.Result(ToolError.Codes.UnsupportedOperation, $"Outlook would not take '{spot.File ?? spot.Name}' as it is.")
     };
 
-    private async Task<FsResult<string>> AttachAsync(DraftSpot spot, byte[] bytes, bool overwrite, CancellationToken ct)
+    private async Task<FsResult<Written>> AttachAsync(DraftSpot spot, byte[] bytes, bool overwrite, CancellationToken ct)
     {
         if (TooLarge(spot, bytes.Length) is { } tooLarge)
         {
-            return new FsResult<string>.Err(tooLarge);
+            return new FsResult<Written>.Err(tooLarge);
         }
 
         if (!(await InstandingAsync(spot, overwrite, ct)).TryGetValue(out var standing, out var refused))
         {
-            return new FsResult<string>.Err(refused);
+            return new FsResult<Written>.Err(refused);
         }
 
-        return await AskedAsync<string>(spot.Of, $"Outlook could not be reached, so whether {spot.File} is attached is not known: list {MailNode.Attachments.Name}/.",
+        return await AskedAsync<Written>(spot.Of, $"Outlook could not be reached, so whether {spot.File} is attached is not known: list {MailNode.Attachments.Name}/.",
             async () => await drafts.AttachAsync(_reader!, spot.Of, spot.Draft!.Written!, spot.File!, bytes, standing.File, ct) is var end and not ChangeEnd.Done
-                ? new FsResult<string>.Err(WhyNotWritten(spot, end))
-                : new FsResult<string>.Ok($"It goes with the draft '{spot.Name}'."));
+                ? new FsResult<Written>.Err(WhyNotWritten(spot, end))
+                : new FsResult<Written>.Ok(new Written($"It goes with the draft '{spot.Name}'.", standing.File is not null)));
     }
 
     // The file of that name that goes with the draft already, or why it may not be put over.
@@ -461,7 +458,7 @@ public sealed partial class MailFileSystem
             }
 
             return (spot.File is null
-                    ? await mail.WriteDraftAsync(spot, TextFile.Of(bytes)!, part.Overwrite, ct)
+                    ? (await mail.WriteDraftAsync(spot, TextFile.Of(bytes)!, part.Overwrite, ct)).Map(note => new Written(note, spot.IsThere))
                     : await mail.AttachAsync(spot, bytes, part.Overwrite, ct)).TryGetValue(out _, out var refused)
                 ? null
                 : refused;

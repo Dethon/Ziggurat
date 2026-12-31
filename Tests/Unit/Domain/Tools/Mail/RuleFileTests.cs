@@ -24,6 +24,7 @@ public class RuleFileTests
         RuleValue.OneOf => [kind.Choices[0]],
         RuleValue.Folder => ["f-2"],
         RuleValue.People => ["ana@example.com"],
+        RuleValue.PartsOfAddresses => ["@iberdrola.es", "ana"],
         _ => ["uno", "a \"b\" é"]
     });
 
@@ -68,6 +69,8 @@ public class RuleFileTests
     [InlineData("""{ "when": ["x"] }""", "'when' is an object")]
     [InlineData("""{ "when": { "sender": "x" } }""", "There is no 'sender' in 'when'. There is from, to, from_contains")]
     [InlineData("""{ "when": { "from": "iberdrola.es" } }""", "'iberdrola.es' is none. For a part of one, as a domain, there are from_contains")]
+    [InlineData("""{ "when": { "from_contains": "Banco Ñandú" } }""", "looks at the address, and never at the name")]
+    [InlineData("""{ "unless": { "to_contains": ["ana", "ñandu"] } }""", "'ñandu' is in none")]
     [InlineData("""{ "when": { "has_attachments": false } }""", "put it in 'unless'")]
     [InlineData("""{ "when": { "importance": "urgent" } }""", "is one of low, normal, high")]
     [InlineData("""{ "when": { "min_size_kb": "10 MB" } }""", "whole number of KB")]
@@ -81,6 +84,26 @@ public class RuleFileTests
         Parse(content).TryGetValue(out _, out var error).ShouldBeFalse();
         error!.ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
         error.Message.ShouldContain(said);
+    }
+
+    // As Outlook has them, in capitals, they would not be found by whoever edits the file as they wrote it.
+    [Fact]
+    public void APartOfAnAddress_IsInSmallLetters()
+    {
+        Parse("""{ "when": { "from_contains": "@Iberdrola.ES" } }""").TryGetValue(out var read, out var error).ShouldBeTrue(error?.Message);
+
+        read!.Conditions!.Single().Values.ShouldBe(["@iberdrola.es"]);
+    }
+
+    // Its person's own, made in Outlook, which another change of the rule leaves as it is.
+    [Fact]
+    public void APartNoAddressHas_ThatTheRuleHadAlready_IsKept()
+    {
+        var rule = new MailRule("r-1", "Ana", 1, IsOn: true) { When = [new RuleTerm("from_contains", ["ana lópez"])], Do = [new RuleTerm("mark_read", ["true"])] };
+
+        Parse(Write(rule), rule).TryGetValue(out var read, out var error).ShouldBeTrue(error?.Message);
+
+        read!.Conditions!.Single().Values.ShouldBe(["ana lópez"]);
     }
 
     // One a folder of which is gone can be written back, to be turned off.

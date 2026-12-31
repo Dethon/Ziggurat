@@ -169,7 +169,7 @@ public sealed record RuleFile
 
             var given = value switch
             {
-                JsonArray several when kind.Takes is RuleValue.Words or RuleValue.People => several.ToList(),
+                JsonArray several when kind.Takes is RuleValue.Words or RuleValue.People or RuleValue.PartsOfAddresses => several.ToList(),
                 _ => [value]
             };
             var values = new List<string>();
@@ -214,6 +214,12 @@ public sealed record RuleFile
             RuleValue.People => AddressText.Of(text ?? "") is { } address
                 ? (address.Address, "")
                 : (null, $"is an address, or several: '{text}' is none. For a part of one, as a domain, there are from_contains and to_contains."),
+            // Outlook takes any other letter and keeps a question mark for it, which no address has.
+            RuleValue.PartsOfAddresses when text is { Length: > 0 } => text.ToLowerInvariant() is var part
+                && (part.All(letter => char.IsAscii(letter) && !char.IsWhiteSpace(letter))
+                    || had?.Any(term => term.Name == kind.Name && term.Values.Contains(part)) == true)
+                    ? (part, "")
+                    : (null, $"looks at the address, and never at the name: '{text}' is in none. Give an address they write from or a part of it, as @iberdrola.es."),
             RuleValue.Folder => text is null ? (null, "is a folder's path, as under folders/.")
                 : text == FolderGone && had?.FirstOrDefault(term => term.Name == kind.Name) is { } before ? (before.Values[0], "")
                 : folderAt(text) is { } folder ? (folder, "")

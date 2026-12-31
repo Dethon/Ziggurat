@@ -109,7 +109,7 @@ public sealed partial class MailFileSystem
             {
                 ["sent"] = name,
                 ["message"] = MailNames.KeyOf(draft.It.Number),
-                ["note"] = "It is among the sent items soon, by that key, and a draft no more."
+                ["note"] = "It is among the sent items soon, by that key, and a draft no more. If it cannot be delivered, a message 'Undeliverable' comes to the inbox."
             }),
             ChangeEnd.Changed => new Ran(1, "",
                 $"'{name}' was not sent: it was changed after its person was shown it, here or in Outlook, and they said yes to what it was. Read its "

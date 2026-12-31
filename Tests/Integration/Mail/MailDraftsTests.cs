@@ -85,6 +85,17 @@ public class MailDraftsTests
         made["note"]!.GetValue<string>().Contains("run its ./send last, with what this turn did written beside that call").ShouldBe(isReportFirst, made.ToJsonString());
     }
 
+    [Fact]
+    public async Task AFileWrittenIntoADraft_IsMade_AndThenWrittenOver()
+    {
+        var (server, _) = await StartAsync();
+        await using var __ = server;
+        await CreateAsync(server, $"{Jueves}/draft.md", Hello);
+
+        (await CreateAsync(server, $"{Jueves}/attachments/nota.txt", "uno"))["status"]!.GetValue<string>().ShouldBe("created");
+        (await CreateAsync(server, $"{Jueves}/attachments/nota.txt", "dos", overwrite: true))["status"]!.GetValue<string>().ShouldBe("overwritten");
+    }
+
     // A model that misspelt it threw the draft away to write it again.
     [Fact]
     public async Task ADraftsName_StaysAsItIs_AndThatDoesNoHarm()

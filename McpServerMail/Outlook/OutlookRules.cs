@@ -98,8 +98,8 @@ internal sealed record GraphRule(
         IsReadOnly = IsReadOnly ?? false
     };
 
-    // What of it is another than it was, or all of it. What a rule no longer has is said to be nothing, since a part left
-    // out may be read as left alone.
+    // What of it is another than it was, or all of it. Outlook takes a part whole in place of the one there was, an empty one
+    // for none, and refuses a rule that says something in it is nothing (2026-12-31).
     public static JsonObject Written(MailRule? was, MailRule rule)
     {
         var written = new JsonObject();
@@ -126,18 +126,10 @@ internal sealed record GraphRule(
                  })
         {
             var said = Written(now, names, kinds);
-            var had = Written(before ?? [], names, kinds);
-            if (JsonNode.DeepEquals(said, had))
+            if (!JsonNode.DeepEquals(said, Written(before ?? [], names, kinds)))
             {
-                continue;
+                written[part] = said;
             }
-
-            foreach (var gone in had.Select(one => one.Key).Where(name => !said.ContainsKey(name)).ToList())
-            {
-                said[gone] = null;
-            }
-
-            written[part] = said;
         }
 
         return written;
@@ -203,6 +195,8 @@ internal sealed record GraphRule(
     {
         RuleValue.Flag => ["true"],
         RuleValue.People => [.. value.EnumerateArray().Select(one => one.GetProperty("emailAddress").GetProperty("address").GetString() ?? "")],
+        // Outlook has it in capitals.
+        RuleValue.PartsOfAddresses => [.. value.EnumerateArray().Select(one => one.GetString()?.ToLowerInvariant() ?? "")],
         _ => value.ValueKind == JsonValueKind.Array ? [.. value.EnumerateArray().Select(one => one.GetString() ?? "")] : [value.GetString() ?? ""]
     };
 }

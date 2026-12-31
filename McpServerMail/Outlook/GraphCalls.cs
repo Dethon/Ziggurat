@@ -363,9 +363,10 @@ public sealed record GraphCall(string Address)
     // The version a change is made to, and to no other: 412 where it is another by now.
     public string? IfStill { get; init; }
 
-    // Any other answers that it was made, and not the whole message it was made to.
+    // Any other answers that it was made, and not the whole message it was made to. One that says nothing of its own, as a
+    // removal, has no such answer to make, and Outlook refuses it for being asked (ReturnPreferHeaderNotAllowed).
     public string Prefer => string.Create(CultureInfo.InvariantCulture,
-        $"IdType=\"ImmutableId\"{(PageSize is { } size ? $", odata.maxpagesize={size}" : "")}{(Method == HttpMethod.Get || Makes ? "" : ", return=minimal")}");
+        $"IdType=\"ImmutableId\"{(PageSize is { } size ? $", odata.maxpagesize={size}" : "")}{(Body is null || Makes ? "" : ", return=minimal")}");
 }
 
 // Wait: how long Outlook wants to be left alone before it is asked this again.

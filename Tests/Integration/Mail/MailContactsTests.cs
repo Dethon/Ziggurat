@@ -291,6 +291,31 @@ public class MailContactsTests
         mailbox.Contacts.ShouldBeEmpty();
     }
 
+    // "overwritten" would have somebody look for the contact they lost.
+    [Fact]
+    public async Task ANewOneWrittenWithOverwrite_IsSaidToBeMade()
+    {
+        var (server, _) = await StartAsync();
+        await using var __ = server;
+
+        (await CreateAsync(server, "Eva.json", """{ "name": "Eva" }""", overwrite: true))["status"]!.GetValue<string>().ShouldBe("created");
+        (await CreateAsync(server, (await PathOfAsync(server, "Eva")).Split('/')[^1], """{ "name": "Eva", "mobile": "1" }""", overwrite: true))["status"]!
+            .GetValue<string>().ShouldBe("overwritten");
+    }
+
+    [Fact]
+    public async Task MoreThanOutlookHolds_IsRefused_SayingHowManyItTakes()
+    {
+        var (server, mailbox) = await StartAsync();
+        await using var _ = server;
+        var before = mailbox.Contacts.Count;
+
+        var refused = await CreateAsync(server, "Eva.json", """{ "name": "Eva", "home_phones": ["1", "2", "3"] }""");
+
+        (Code(refused), Said(refused).Contains("2 home_phones")).ShouldBe(("unsupported_operation", true), refused.ToJsonString());
+        mailbox.Contacts.Count.ShouldBe(before);
+    }
+
     [Fact]
     public async Task WhatChangesNothing_IsSaid_AndNothingIsAsked()
     {

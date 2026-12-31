@@ -121,7 +121,8 @@ public static class MailReadme
           ```
 
           - `when`: all of it has to hold, and of several values any one is enough. Left out, the rule runs on every message.
-            `unless`: any of it keeps the rule off. Both look at {{Named(RuleTerms.Conditions)}}.
+            `unless`: any of it keeps the rule off. Both look at {{Named(RuleTerms.Conditions)}}. `from_contains` and
+            `to_contains` look at the address, and never at a name.
           - `do`: {{Named(RuleTerms.Actions)}}. A folder is its path under `folders/`, and is there before the rule. No rule here
             forwards or redirects mail, or deletes it for good.
           - `name`, `on` and `order` are there too: the rules run from the lowest `order` on, and `stop` lets none run after.

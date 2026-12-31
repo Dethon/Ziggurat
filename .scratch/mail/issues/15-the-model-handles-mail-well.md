@@ -33,5 +33,4 @@ pass had two that did not, and what it showed was mended:
 - A schedule's turn that wrote its report after sending, a rule written twice, a draft thrown away over a misspelt name: said where
   each is decided.
 
-What is left before the spec and tickets go: ticket 01's two looks by hand, and what each ticket lists as checked against the
-stand-in alone, once the test account opens again.
+What is left before the spec and tickets go: ticket 01's two looks by hand.

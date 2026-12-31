@@ -73,6 +73,8 @@ public class MailSendingTests
         mailbox.FolderOf(id).ShouldBe("f-sent");
         (await server.ListAsync("/outlook/drafts", "*")).ShouldBeEmpty();
         (await server.RowsAsync("select count(*) from messages where is_draft")).ShouldBe(["0"]);
+        // Outlook takes one it then will not deliver, and says so in a message of its own.
+        JsonNode.Parse(ran["stdout"]!.GetValue<string>())!["note"]!.GetValue<string>().ShouldContain("Undeliverable");
         // Found by the key it had, where Outlook keeps what was sent.
         server.Clock.Advance(TimeSpan.FromMinutes(2));
         var key = JsonNode.Parse(ran["stdout"]!.GetValue<string>())!["message"]!.GetValue<string>();

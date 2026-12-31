@@ -22,8 +22,10 @@ Blocked by: 07
 - [x] An address that is not one is refused when the draft is written, naming it.
 - [x] A draft finished or sent in Outlook meanwhile is not written over.
 
-## Checked against the stand-in alone
+## Seen on the real Outlook, 2026-12-31
 
-The test account was suspended by Microsoft on 2026-12-31, after a send to itself. Seen on the real one before that: a draft
-made, read and patched, its HTML kept, a stale version refused, and a file sent in parts. Not yet seen there: how a reply's
-HTML and recipients come, whether a reply brings inline pictures with it, a small file attached in one call, and detaching.
+- A reply to all goes to its sender and everybody else it went to, its person left out, with the copied ones copied. It keeps the
+  conversation, brings the inline pictures, and quotes under a rule of its own; its text is written, read back and changed as the
+  file has it, and the quote is not in the file.
+- A small file is attached in one call, listed and detached. **Detaching was refused** (`ReturnPreferHeaderNotAllowed`) until no
+  removal asked for a minimal answer, which Outlook gives of changes alone.

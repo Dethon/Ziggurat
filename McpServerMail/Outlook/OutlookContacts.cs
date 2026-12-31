@@ -46,7 +46,9 @@ public sealed class OutlookContacts(GraphCalls graph) : IMailContacts
     public Task<ContactAnswer> ChangeAsync(MailContact was, MailContact contact, CancellationToken ct) =>
         AskAsync(new GraphCall(AtOf(was.Id)) { Method = HttpMethod.Patch, Body = GraphContact.Written(was, contact), Makes = true }, ct);
 
-    public Task<ContactAnswer> RemoveAsync(string id, CancellationToken ct) => AskAsync(new GraphCall(AtOf(id)) { Method = HttpMethod.Delete }, ct);
+    // One removed is thrown away, and removed again is gone for good, where its person would look for it.
+    public Task<ContactAnswer> RemoveAsync(string id, CancellationToken ct) =>
+        AskAsync(new GraphCall(AtOf(id)) { Method = HttpMethod.Delete, Once = true }, ct);
 
     private static string AtOf(string id) => $"{At}/{Uri.EscapeDataString(id)}";
 

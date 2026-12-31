@@ -292,7 +292,8 @@ public sealed partial class MailFileSystem
             $"It is {MountPoint}/{plan.Of.Directory}/{RulesName}/{file ?? MailNames.Rules([now])[0].File}.",
             now.IsOn ? arrivingAlone : "It is off, and does nothing until it is turned on.",
             now.IsInError ? "Outlook marks it as in error, and does not run it." : null,
-            RuleFile.Write(now with { IsInError = false }, plan.FolderOf) == plan.After ? null : "Outlook has it otherwise than it was written: read it.")!, plan.Applied);
+            RuleFile.Write(now with { IsInError = false }, plan.FolderOf) == plan.After ? null : "Outlook has it otherwise than it was written: read it.")!, plan.Applied)
+        { IsOver = plan.Was is not null };
     }
 
     private FsResult<T> RuleStays<T>(string path) where T : class => Fail<T>(ToolError.Codes.UnsupportedOperation,
@@ -312,5 +313,9 @@ public sealed partial class MailFileSystem
             Encoding.UTF8.GetBytes(string.Join('\0', "rule", Of.Id, Was?.Id, Before, After))));
     }
 
-    private sealed record KeptRule(string Note, IReadOnlyList<FsEditDetail> Applied);
+    private sealed record KeptRule(string Note, IReadOnlyList<FsEditDetail> Applied)
+    {
+        // There was one before it.
+        public bool IsOver { get; init; }
+    }
 }

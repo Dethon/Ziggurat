@@ -284,6 +284,12 @@ public sealed class FakeGraph : IAsyncDisposable
 
     private Answer Change(GraphMailbox mailbox, string method, string[] path, string prefer, JsonObject? body, string version)
     {
+        // As Outlook was seen to, of whatever is removed.
+        if (method == "DELETE" && prefer.Contains("return=", StringComparison.Ordinal))
+        {
+            return Error(StatusCodes.Status400BadRequest, "ReturnPreferHeaderNotAllowed");
+        }
+
         if (path is ["me", "messages", ..] && ChangeDraft(mailbox, method, path[2..], body, version) is { } drafted)
         {
             return drafted;
@@ -338,8 +344,16 @@ public sealed class FakeGraph : IAsyncDisposable
             : new Answer(StatusCodes.Status200OK, new { id });
     }
 
+    // What Outlook was seen to take of each, and to refuse one more of (2026-12-31).
+    private static readonly IReadOnlyDictionary<string, int> _mostOfAContact = new Dictionary<string, int>(StringComparer.Ordinal)
+    {
+        ["emailAddresses"] = 3, ["homePhones"] = 2, ["businessPhones"] = 2, ["imAddresses"] = 3
+    };
+
     private static Answer ChangeContact(GraphMailbox mailbox, string method, string[] path, JsonObject? body) => (method, path) switch
     {
+        ("POST" or "PATCH", _) when _mostOfAContact.Any(most => (body![most.Key] as JsonArray)?.Count > most.Value) =>
+            Error(StatusCodes.Status400BadRequest, "ErrorInvalidProperty"),
         ("POST", []) => new Answer(StatusCodes.Status201Created, mailbox.AddContact(body!)),
         ("PATCH", [var id]) when mailbox.ChangeContact(id, body!) is { } changed => new Answer(StatusCodes.Status200OK, changed),
         ("DELETE", [var id]) when mailbox.RemoveContact(id) => new Answer(StatusCodes.Status204NoContent, null),
@@ -367,6 +381,9 @@ public sealed class FakeGraph : IAsyncDisposable
 
     private static Answer ChangeRule(GraphMailbox mailbox, string method, string[] path, JsonObject? body) => (method, path) switch
     {
+        // What a rule has not is left out, and never said to be nothing.
+        ("POST" or "PATCH", _) when body!.Any(part => part.Value is JsonObject terms && terms.Any(term => term.Value is null)) =>
+            Error(StatusCodes.Status400BadRequest, "RequestBodyRead"),
         ("POST", []) => new Answer(StatusCodes.Status201Created, mailbox.AddRule(body!)),
         ("PATCH", [var id]) when mailbox.ChangeRule(id, body!) is { } changed => new Answer(StatusCodes.Status200OK, changed),
         ("DELETE", [var id]) when mailbox.RemoveRule(id) => new Answer(StatusCodes.Status204NoContent, null),
@@ -794,9 +811,6 @@ public sealed partial class GraphMailbox
         }
     }
 
-    // Whether what a change leaves out of a rule's conditions stays, which Outlook's documentation does not say.
-    public bool LeavesTheRestOfARule { get; set; } = true;
-
     public JsonObject AddRule(JsonObject said)
     {
         lock (_gate)
@@ -830,22 +844,24 @@ public sealed partial class GraphMailbox
         }
     }
 
-    private void Say(JsonObject rule, JsonObject said)
+    // Its conditions, its exceptions and its actions are each taken whole, and one said to be nothing is left as it was. What
+    // is looked for in an address is kept in capitals, with no letter an address has not (2026-12-31).
+    private static void Say(JsonObject rule, JsonObject said)
     {
-        foreach (var (name, value) in said)
+        foreach (var (name, value) in said.Where(part => part.Value is not null))
         {
-            var parts = value as JsonObject;
-            var kept = parts is not null && LeavesTheRestOfARule && rule[name] is JsonObject before ? before.DeepClone().AsObject() : [];
-            foreach (var (part, what) in parts ?? [])
+            var kept = value!.DeepClone();
+            foreach (var term in new[] { "senderContains", "recipientContains" })
             {
-                kept.Remove(part);
-                if (what is not null)
+                if (kept is JsonObject terms && terms[term] is JsonArray words)
                 {
-                    kept[part] = what.DeepClone();
+                    terms[term] = new JsonArray([
+                        .. words.Select(word => (JsonNode)string.Concat(word!.GetValue<string>().Select(letter => char.IsAscii(letter) ? char.ToUpperInvariant(letter) : '?')))
+                    ]);
                 }
             }
 
-            rule[name] = parts is null ? value?.DeepClone() : kept;
+            rule[name] = kept;
         }
     }
 

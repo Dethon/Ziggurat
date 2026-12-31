@@ -25,7 +25,11 @@ Blocked by: 03, 11
 - [x] Refused or unanswered, nothing is sent and the draft is where it was.
 - [x] Sent once: an answer lost on the way is reported as unknown, never tried again unasked.
 
-## Checked against the stand-in alone
+## Seen on the real Outlook, 2026-12-31
 
-Sending was not seen on the real Outlook, since the test account is suspended (ticket 11). To look at once it is back: that a
-draft sent keeps its id among the sent items, what a refused send answers, and how long after the answer it is a draft no more.
+- A draft sent keeps its id, is a draft no more within the second, and is among the sent items by the same key.
+- One to nobody is refused with `ErrorMissingRecipients`, a message that is no draft with `ErrorSendAsDenied`.
+- Outlook takes a message it then will not deliver: the test account's own, being new, came back as `Undeliverable` from
+  postmaster (`5.7.520`, taken for spam). The answer to `./send` says where that shows.
+
+Not seen: one arriving, since Outlook's filter stopped all but one of what the test account sent, and suspended it after four.

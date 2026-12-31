@@ -18,9 +18,9 @@ Blocked by: 09
 - [x] Undoing a removal gives the contact back with every field this mount shows.
 - [x] Two contacts of one name are two files.
 
-## Checked against the stand-in alone
+## Seen on the real Outlook, 2026-12-31
 
-The test account is suspended (ticket 11). Seen on the real Outlook before that: where a removed contact goes, and that no move
-brings it back, so an undo makes it again. To look at once it is back: every part written and read back as it was, a birthday's
-day, how many addresses and phones of a kind it takes, that 250 to a page is taken, and whether its own folder of contacts is
-listed among the folders.
+- Every part is read back as it was written, a birthday's day too (1890 and 1990), and changing or clearing some leaves the rest.
+- It takes 3 emails, 3 chat addresses, 2 phones at home and 2 at work, and refuses one more (`ErrorInvalidProperty`).
+- **Removing one was refused** as detaching a file was (ticket 11). Removed, it goes to the deleted items; an undo makes it again.
+- 250 to a page is taken.

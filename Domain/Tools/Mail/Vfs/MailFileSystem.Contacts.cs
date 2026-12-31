@@ -76,22 +76,22 @@ public sealed partial class MailFileSystem
     }
 
     // One written whole: another where its path has no key, and in place of the one its key names.
-    private async Task<FsResult<string>> WriteContactAsync(string path, string content, bool overwrite, CancellationToken ct)
+    private async Task<FsResult<Written>> WriteContactAsync(string path, string content, bool overwrite, CancellationToken ct)
     {
         if (!(await ContactSpotAsync(path, ct)).TryGetValue(out var spot, out var nowhere))
         {
-            return new FsResult<string>.Err(nowhere);
+            return new FsResult<Written>.Err(nowhere);
         }
 
         if (spot.It is { } standing && !overwrite)
         {
-            return Fail<string>(ToolError.Codes.AlreadyExists, $"{MountPoint}/{PathOf(spot.Of, standing)} is there already.",
+            return Fail<Written>(ToolError.Codes.AlreadyExists, $"{MountPoint}/{PathOf(spot.Of, standing)} is there already.",
                 "Edit it, or write it whole with overwrite, which takes from it what is left out.");
         }
 
         return ContactFile.Parse(content).TryGetValue(out var contact, out var wrong)
-            ? await PutContactAsync(spot, contact, ct)
-            : new FsResult<string>.Err(wrong);
+            ? (await PutContactAsync(spot, contact, ct)).Map(note => new Written(note, spot.It is not null))
+            : new FsResult<Written>.Err(wrong);
     }
 
     private async Task<FsResult<FsEditResult>> EditContactAsync(string path, IReadOnlyList<TextEdit> edits, CancellationToken ct)
@@ -190,7 +190,7 @@ public sealed partial class MailFileSystem
                 $"Outlook could not be reached, so it did not {what} the contact '{label}'."),
             _ when operation.Of(MailStepState.Refused) == 1 => Fail<ContactDone>(ToolError.Codes.UnsupportedOperation,
                 $"Outlook will not have the contact '{label}' so. Nothing was changed.",
-                "It holds a few addresses and phones of each kind: leave some out, or put them in notes."),
+                "It holds 3 emails, 3 chat_addresses, 2 home_phones and 2 work_phones at most: put the rest in notes."),
             _ => Fail<ContactDone>(ToolError.Codes.NotFound, $"The contact '{label}' was changed or removed by somebody meanwhile, and is left so.",
                 "Read it again.")
         };

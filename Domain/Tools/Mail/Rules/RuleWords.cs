@@ -28,7 +28,7 @@ public sealed record RuleWords(string When, string? Unless, string Does)
         select kind.Says.Replace("{0}", string.Join(between, term.Values.Select(value => kind.Takes switch
         {
             RuleValue.Folder => folderOf(value),
-            RuleValue.Words => $"\"{MessageText.OneLine(value)}\"",
+            RuleValue.Words or RuleValue.PartsOfAddresses => $"\"{MessageText.OneLine(value)}\"",
             _ => MessageText.OneLine(value)
         })), StringComparison.Ordinal);
 }

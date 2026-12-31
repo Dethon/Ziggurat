@@ -22,9 +22,12 @@ Blocked by: 03, 05
 - [x] A folder renamed since is shown by its new path; a rule to a folder that does not exist is refused.
 - [x] The card says in words what the rule will do.
 
-## Checked against the stand-in alone
+## Seen on the real Outlook, 2026-12-31
 
-The test account is suspended (ticket 11). Seen on the real Outlook before that: a rule made, changed, turned off and removed,
-and 18 conditions, six actions and an exception read back as written. To look at once it is back: whether a changed
-`conditions` is merged or put in place of the old one (both are written for), and what a rule in error or a read-only one
-answers.
+- A changed `conditions`, `exceptions` or `actions` is **put in place of the old one**; `{}` empties it, `null` leaves it as it
+  was, and a `null` inside one is refused (`RequestBodyRead`), as every change that took a condition away was until then.
+- **Removing a rule was refused** as detaching a file was (ticket 11).
+- `from_contains` and `to_contains` are kept in capitals, with `?` for any letter that is not plain: `Banco Ñandú` would never have
+  matched. They look at the address, so only what an address can have is taken. The other conditions keep every letter.
+- A rule whose folder was thrown away or erased is not marked in error. One to a folder that never was is refused
+  (`MessageRuleValidationError`). No rule in error, nor a read-only one, was met.
