@@ -24,9 +24,11 @@ fetches it.
 /mail/README.md                                the tables, the paths, the actions
 /mail/outlook/                                 one directory per linked mailbox
   folders/Inbox/                               the mailbox's own folder tree
-  folders/Inbox/2026-12-31T0914 Iberdrola - Su factura ~k3f9.md
-  threads/~k3f9.md                             the whole conversation that message is in
-  attachments/~k3f9/factura.pdf
+  folders/Inbox/2026-12-31T0914 Iberdrola - Su factura ~k3f9/     one directory per message
+    message.md
+    thread.md                                  the whole conversation it is in
+    links.md                                   its long links, whole
+    attachments/factura.pdf
   drafts/<name>/draft.md                       and drafts/<name>/attachments/
   contacts/Ana García ~c41.json
   rules/facturas.json
@@ -37,11 +39,16 @@ fetches it.
 
 ### Paths and large folders
 
-1. **A message's key (`~k3f9`) is its address.** It is short, unique in the mailbox and survives a move (Graph's immutable
-   id is behind it). The words before it are for the reader: `folders/Inbox/~k3f9.md` opens the same message. Asked for in
-   a folder it has left, the answer is `not_found`, naming where it is now.
+1. **A message is a directory** holding all that is its own: its text, its thread, its links and its attachments (user's
+   correction, 2026-12-31), as a draft is. Moving, removing or copying the directory takes the whole message; one of its
+   files alone is never moved or removed.
+   **Its key (`~k3f9`) is its address**: short, unique in the mailbox, and the same after a move (Graph's immutable id is
+   behind it). The words before it are for the reader: `folders/Inbox/~k3f9/` is the same message. Asked for in a folder it
+   has left, the answer is `not_found`, naming where it is now.
 2. **Names start with the date**, so a glob narrows inside the index: `folders/Inbox/2026-12-3*`. A listing is newest first
-   and stops at the glob cap (200), saying how many there are and to use `query`. No listing asks the provider.
+   and stops at the glob cap (200), saying how many there are and to use `query`.
+   A listing of a mail folder, a recursive one too, stops at the messages and never asks the provider; only a message's own
+   directory does, for the names of its attachments.
 3. **`query` is the way into a mailbox**: DuckDB SQL over `messages`, `folders`, `contacts` and `rules`, across every linked
    mailbox, with a `mailbox` column. "Who fills my inbox" is one `GROUP BY`. `DuckDbTableEngine` moves from
    `McpServerSugary` to `Infrastructure` and both servers use it.
@@ -53,14 +60,14 @@ fetches it.
 
 ### Reading
 
-6. A message reads as headers, then its text as Markdown. Quoted history is folded, since the thread file holds it. Text the
-   message hides is kept and marked `[hidden: …]`, as on web pages. No remote picture is ever loaded.
-7. A link over 120 characters shows its host and a number, and the message's `~k3f9.links.md` holds them whole: tracking
+6. `message.md` is headers, the names of its attachments, then its text as Markdown. Quoted history is folded, since
+   `thread.md` holds it. Text the message hides is kept and marked `[hidden: …]`, as on web pages. No remote picture is ever loaded.
+7. A link over 120 characters shows its host and a number, and `links.md` holds them whole: tracking
    addresses would otherwise be most of the text.
-8. Attachments are files, so PDFs, pictures and recordings are read as everywhere else.
+8. Attachments are files in their message's directory, so PDFs, pictures and recordings are read as everywhere else.
 9. **Security codes and password-reset links are withheld** (user's decision, 2026-12-31): with both mail and a browser, a
    message that fools the agent could have it reset one of the person's passwords. They read as `[code withheld: open it in
-   Outlook]` wherever a message's text comes out: the message, its thread, its links file, a search result, and the preview
+   Outlook]` wherever a message's text comes out: `message.md`, `thread.md`, `links.md`, a search result, and the preview
    before it is written to the index. They are told by pattern, in the household's languages, so some are missed and
    "what's my code?" is answered with where to look.
 10. **Mail is somebody else's words.** The read marks where the message begins and ends, and the skill says nothing in it is an
