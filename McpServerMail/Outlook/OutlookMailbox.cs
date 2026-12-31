@@ -29,6 +29,8 @@ public sealed class OutlookMailbox(GraphCalls graph, OutlookSettings settings) :
 
     public IMailRules Rules { get; } = new OutlookRules(graph);
 
+    public IMailContacts Contacts { get; } = new OutlookContacts(graph);
+
     public async Task<IReadOnlyList<MailFolder>> FoldersAsync(CancellationToken ct)
     {
         var folders = new List<MailFolder>();

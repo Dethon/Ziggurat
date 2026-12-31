@@ -60,6 +60,13 @@ internal abstract record MailNode
         public override bool IsDirectory => false;
     }
 
+    public sealed record Contacts(IndexedMailbox Of) : MailNode;
+
+    public sealed record Contact(IndexedMailbox Of, IndexedContact It) : MailNode
+    {
+        public override bool IsDirectory => false;
+    }
+
     // A draft's own action file.
     public sealed record Send(Message Holding) : MailNode
     {

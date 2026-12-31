@@ -17,7 +17,8 @@ namespace McpServerMail.Sync;
 //
 // A log line here names a mailbox by its link and counts, as MailUpkeep's do.
 public sealed class MailFiling(
-    MailOperations operations, IMailIndex index, MailUpkeep upkeep, FilingSettings settings, TimeProvider clock, ILogger<MailFiling> logger)
+    MailOperations operations, IMailIndex index, MailUpkeep upkeep, MailContactBook contacts, FilingSettings settings, TimeProvider clock,
+    ILogger<MailFiling> logger)
     : IMailFiling, IHostedService, IDisposable
 {
     // Longer than an instant is kept to, so that what is read next is known to come after what was asked.
@@ -33,7 +34,7 @@ public sealed class MailFiling(
     public Task<MailOperation?> BeginAsync(
         Account owner, string mailboxId, string what, IReadOnlyList<MailStep> steps, TimeSpan? within, CancellationToken ct) =>
         BeginAsync(owner, mailboxId, what, steps,
-            (number, course, until) => UntilItEndsAsync(owner, mailboxId, number, course, until), within, ct);
+            (number, course, until) => UntilItEndsAsync(owner, mailboxId, number, steps, course, until), within, ct);
 
     public Task<MailOperation?> MakeFoldersAsync(
         Account owner, string mailboxId, string what, int under, IReadOnlyList<string> names, TimeSpan? within, CancellationToken ct) =>
@@ -63,6 +64,16 @@ public sealed class MailFiling(
 
         var newestFirst = operationNumbers.OrderDescending().ToList();
         var done = await Task.WhenAll(newestFirst.Select(number => operations.StepsAsync(owner, mailboxId, number, ct)));
+        if (done.Any(steps => steps.Any(step => step.Contact is not null)))
+        {
+            if (!await contacts.ReadAnewAsync(owner, mailboxId, ct))
+            {
+                return new MailUndoing.NotRead();
+            }
+
+            done = await Task.WhenAll(newestFirst.Select(number => operations.StepsAsync(owner, mailboxId, number, ct)));
+        }
+
         if (done.Any(steps => steps.Any(step => step.State == MailStepState.Asked)))
         {
             return new MailUndoing.NotRead();
@@ -166,7 +177,8 @@ public sealed class MailFiling(
     }
 
     // Null once nothing is left to ask.
-    private async Task<MailStop?> UntilItEndsAsync(Account owner, string mailboxId, int operation, Course course, CancellationToken ct)
+    private async Task<MailStop?> UntilItEndsAsync(
+        Account owner, string mailboxId, int operation, IReadOnlyList<MailStep> steps, Course course, CancellationToken ct)
     {
         for (var inVain = 0; inVain <= settings.Tries;)
         {
@@ -207,7 +219,9 @@ public sealed class MailFiling(
             // Whether what was asked for was made, the mailbox itself says.
             inVain++;
             await Task.Delay(_aMoment, clock, ct);
-            await upkeep.ReadAnewAsync(owner, mailboxId, ct);
+            await (steps.Any(step => step.Contact is not null)
+                ? contacts.ReadAnewAsync(owner, mailboxId, ct)
+                : upkeep.ReadAnewAsync(owner, mailboxId, ct));
         }
 
         return MailStop.ProviderAway;
@@ -282,7 +296,13 @@ public sealed class MailFiling(
         await upkeep.InTurnAsync(owner, mailboxId, async (mailbox, provider) =>
         {
             var claimed = await operations.ClaimAsync(mailbox, operation, settings.AtOnce, ct);
-            if (claimed.Count > 0)
+            if (claimed is [{ Change: MailChange.OfContact change } step])
+            {
+                var answer = await ChangeAsync(provider.Contacts!, change, ct);
+                await operations.KeepAsync(mailbox, operation, step, answer, ct);
+                answers = [answer.End == ChangeEnd.NotNow ? MailChanged.NotYet : MailChanged.Done];
+            }
+            else if (claimed.Count > 0)
             {
                 answers = await provider.ChangeAsync([.. claimed.Select(step => step.Change)], ct);
                 await operations.KeepAsync(mailbox, operation, claimed, answers, ct);
@@ -290,6 +310,13 @@ public sealed class MailFiling(
         }, ct);
         return answers;
     }
+
+    private static Task<ContactAnswer> ChangeAsync(IMailContacts contacts, MailChange.OfContact change, CancellationToken ct) => change switch
+    {
+        { Becomes: null } => contacts.RemoveAsync(change.Id, ct),
+        { Was: { } was } => contacts.ChangeAsync(was, change.Becomes, ct),
+        _ => contacts.MakeAsync(change.Becomes, ct)
+    };
 
     private sealed class Course
     {

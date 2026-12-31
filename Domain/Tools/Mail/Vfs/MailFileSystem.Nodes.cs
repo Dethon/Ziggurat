@@ -41,6 +41,9 @@ public sealed partial class MailFileSystem
                 [RulesName, ..] when !rules.AreKept(_reader, mailbox) => HasNoRules<MailNode>(mailbox),
                 [RulesName] => Found(new MailNode.Rules(mailbox)),
                 [RulesName, var name] => await RuleAtAsync(mailbox, path!, name, ct),
+                [ContactsName, ..] when !contacts.AreKept(_reader, mailbox) => HasNoContacts<MailNode>(mailbox),
+                [ContactsName] => Found(new MailNode.Contacts(mailbox)),
+                [ContactsName, var name] => await ContactAtAsync(mailbox, path!, name, ct),
                 [DraftsName] => Found(new MailNode.Drafts(mailbox)),
                 [DraftsName, var name, .. var within] => await DraftNamedAsync(mailbox, name, ct) is { } draft
                     ? await InAMessageAsync(draft, path!, within, ct)

@@ -1,10 +1,11 @@
 using Domain.DTOs.Channel;
 using Domain.DTOs.Mail;
+using Domain.Tools.Mail.Contacts;
 using Microsoft.EntityFrameworkCore;
 
 namespace McpServerMail.Store;
 
-// What is done to a mailbox's messages and folders from here: what was where, and how far it got. A step is written as asked before its
+// What is done to a mailbox's messages, folders and contacts from here: what was where, and how far it got. A step is written as asked before its
 // provider is, and as done, on the message or the folder too, once it says so. Everything that writes is called where the mailbox's turn
 // is held (MailUpkeep), so no page of what its provider says happened is laid over a change it was read before.
 public sealed class MailOperations(MailStore store, IDbContextFactory<MailDbContext> contexts, TimeProvider clock)
@@ -26,7 +27,8 @@ public sealed class MailOperations(MailStore store, IDbContextFactory<MailDbCont
     }
 
     // The next of its steps to ask for, in their order: messages many at once, a folder by itself, since what comes after it
-    // may stand on it. One that is not as the step has it is left alone, and asked for by nobody. Empty once none waits.
+    // may stand on it, and a contact too, which is asked for in another way. One that is not as the step has it is left alone,
+    // and asked for by nobody. Empty once none waits.
     public async Task<IReadOnlyList<ClaimedStep>> ClaimAsync(Mailbox mailbox, int operation, int most, CancellationToken ct)
     {
         await using var db = For(mailbox);
@@ -42,7 +44,7 @@ public sealed class MailOperations(MailStore store, IDbContextFactory<MailDbCont
                 return [];
             }
 
-            var steps = IsOfAFolder(waiting[0]) ? waiting[..1] : waiting.TakeWhile(step => !IsOfAFolder(step)).ToList();
+            var steps = GoesAlone(waiting[0]) ? waiting[..1] : waiting.TakeWhile(step => !GoesAlone(step)).ToList();
             var held = await HeldAsync(db, mailbox, steps, ct);
             // Each row's own state, with nothing to select.
             foreach (var step in steps)
@@ -105,6 +107,41 @@ public sealed class MailOperations(MailStore store, IDbContextFactory<MailDbCont
         await db.SaveChangesAsync(ct);
     }
 
+    // What came of the one step of a contact that was asked for, and the contact as whoever keeps it has it since.
+    public async Task KeepAsync(Mailbox mailbox, int operation, ClaimedStep asked, ContactAnswer answer, CancellationToken ct)
+    {
+        await using var db = For(mailbox);
+        var step = await db.Steps.SingleAsync(s => s.MailboxId == mailbox.Id && s.OperationNumber == operation && s.Place == asked.Place, ct);
+        var kept = await db.Contacts.SingleOrDefaultAsync(c => c.MailboxId == mailbox.Id && c.Number == step.Number, ct);
+        step.State = answer.End switch
+        {
+            ChangeEnd.Done => MailStepState.Done,
+            ChangeEnd.Gone => MailStepState.Gone,
+            ChangeEnd.Changed => MailStepState.ChangedSince,
+            ChangeEnd.NotNow => MailStepState.Waiting,
+            ChangeEnd.Refused => MailStepState.Refused,
+            _ => MailStepState.Asked
+        };
+        if (answer is { End: ChangeEnd.Done, Contact: { } now })
+        {
+            if (kept is null)
+            {
+                step.Number = step.Number > 0 ? step.Number : ++(await db.Mailboxes.SingleAsync(m => m.Id == mailbox.Id, ct)).LastNumber;
+                kept = db.Contacts.Add(new Contact { MailboxId = mailbox.Id, Number = step.Number, ProviderId = now.Id }).Entity;
+            }
+
+            (kept.ProviderId, kept.Text, kept.LeftAt) = (now.Id, ContactFile.Write(now), null);
+            // As it was taken, which an undo is held to.
+            step.TextBecomes = kept.Text;
+        }
+        else if (kept is not null && answer.End is ChangeEnd.Done or ChangeEnd.Gone)
+        {
+            kept.LeftAt = clock.GetUtcNow();
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
+
     // A folder its provider has just made, and that it was: the number it has here. There is nothing in it, so there is no
     // first copy to wait for.
     public async Task<int> MadeAsync(Mailbox mailbox, int operation, MailFolder made, int under, CancellationToken ct)
@@ -138,11 +175,17 @@ public sealed class MailOperations(MailStore store, IDbContextFactory<MailDbCont
     }
 
     // The mailbox is, as of that moment, as it is here: what was asked for before it, and never answered, was made or was not.
-    public async Task SettleAsync(Mailbox mailbox, DateTimeOffset asOf, CancellationToken ct)
+    // Its contacts are read apart from the rest.
+    public Task SettleAsync(Mailbox mailbox, DateTimeOffset asOf, CancellationToken ct) => SettleAsync(mailbox, asOf, contacts: false, ct);
+
+    public Task SettleContactsAsync(Mailbox mailbox, DateTimeOffset asOf, CancellationToken ct) => SettleAsync(mailbox, asOf, contacts: true, ct);
+
+    private async Task SettleAsync(Mailbox mailbox, DateTimeOffset asOf, bool contacts, CancellationToken ct)
     {
         await using var db = For(mailbox);
         var steps = await db.Steps
-            .Where(s => s.MailboxId == mailbox.Id && s.State == MailStepState.Asked && s.Operation.AskedAt < asOf)
+            .Where(s => s.MailboxId == mailbox.Id && s.State == MailStepState.Asked && s.Operation.AskedAt < asOf
+                        && s.Of == MailAspect.Contact == contacts)
             .ToListAsync(ct);
         if (steps.Count == 0)
         {
@@ -153,6 +196,10 @@ public sealed class MailOperations(MailStore store, IDbContextFactory<MailDbCont
         foreach (var step in steps)
         {
             step.State = held.StandingOf(step);
+            if (step.State == MailStepState.Done && held.MadeBy(step) is { } made)
+            {
+                (step.Number, step.TextBecomes) = (made.Number, made.Text);
+            }
         }
 
         await db.SaveChangesAsync(ct);
@@ -200,18 +247,22 @@ public sealed class MailOperations(MailStore store, IDbContextFactory<MailDbCont
             .OrderBy(s => s.Place)
             .Select(s => new MailStep(s.Number, s.Of, s.Was, s.Becomes)
             {
-                Names = s.NameWas != null && s.NameBecomes != null ? new MailRenaming(s.NameWas, s.NameBecomes) : null, State = s.State
+                Names = s.Of == MailAspect.Name ? new MailRenaming(s.TextWas!, s.TextBecomes!) : null,
+                Contact = s.Of == MailAspect.Contact ? new ContactChange(s.TextWas, s.TextBecomes) : null,
+                State = s.State
             })
             .ToListAsync(ct);
     }
 
     private static OperationStep Kept(MailStep step, int place) => new()
     {
-        Place = place, Number = step.Number, Of = step.Of, Was = step.Was, Becomes = step.Becomes, NameWas = step.Names?.Was,
-        NameBecomes = step.Names?.Becomes, State = step.State
+        Place = place, Number = step.Number, Of = step.Of, Was = step.Was, Becomes = step.Becomes,
+        TextWas = step.Names?.Was ?? step.Contact?.Was, TextBecomes = step.Names?.Becomes ?? step.Contact?.Becomes, State = step.State
     };
 
     private static bool IsOfAFolder(OperationStep step) => step.Of is MailAspect.Parent or MailAspect.Name;
+
+    private static bool GoesAlone(OperationStep step) => IsOfAFolder(step) || step.Of == MailAspect.Contact;
 
     // One not read to its end yet may hold what nobody here knows of.
     private static async Task<bool> HoldsSomethingAsync(MailDbContext db, Folder folder, CancellationToken ct) =>
@@ -221,34 +272,62 @@ public sealed class MailOperations(MailStore store, IDbContextFactory<MailDbCont
 
     private static async Task<Held> HeldAsync(MailDbContext db, Mailbox mailbox, IReadOnlyCollection<OperationStep> steps, CancellationToken ct)
     {
-        var numbers = steps.Where(step => !IsOfAFolder(step)).Select(step => step.Number).Distinct().ToList();
+        var numbers = steps.Where(step => !GoesAlone(step)).Select(step => step.Number).Distinct().ToList();
+        var ofContacts = steps.Where(step => step.Of == MailAspect.Contact).ToList();
+        var contacts = ofContacts.Select(step => step.Number).ToList();
+        // Numbers only grow, so a contact learnt of since one of them was asked for has a higher one.
+        var since = ofContacts.Count == 0 ? int.MaxValue : ofContacts.Min(step => step.OperationNumber);
         return new Held(
             await db.Folders.Where(f => f.MailboxId == mailbox.Id).ToDictionaryAsync(f => f.Id, ct),
             numbers.Count == 0
                 ? []
-                : await db.Messages.Where(m => m.MailboxId == mailbox.Id && numbers.Contains(m.Number)).ToDictionaryAsync(m => m.Number, ct));
+                : await db.Messages.Where(m => m.MailboxId == mailbox.Id && numbers.Contains(m.Number)).ToDictionaryAsync(m => m.Number, ct),
+            ofContacts.Count == 0
+                ? []
+                : await db.Contacts
+                    .Where(c => c.MailboxId == mailbox.Id && c.LeftAt == null && (contacts.Contains(c.Number) || c.Number > since))
+                    .ToDictionaryAsync(c => c.Number, ct));
     }
 
     private MailDbContext For(Mailbox mailbox) => store.For(new Account(mailbox.TenantId, mailbox.UserId));
 
     // The mailbox as it is kept, for what some steps are about.
-    private sealed record Held(IReadOnlyDictionary<int, Folder> Folders, IReadOnlyDictionary<int, Message> Messages)
+    private sealed record Held(
+        IReadOnlyDictionary<int, Folder> Folders, IReadOnlyDictionary<int, Message> Messages, IReadOnlyDictionary<int, Contact> Contacts)
     {
         private Folder? Deleted => Folders.Values.FirstOrDefault(folder => folder.Role == MailFolderRole.Deleted);
 
         // As it is now: still to be made, made, or neither.
         public MailStepState StandingOf(OperationStep step)
         {
+            if (step.Of == MailAspect.Contact)
+            {
+                var now = Contacts.GetValueOrDefault(step.Number)?.Text;
+                return MadeBy(step) is not null ? MailStepState.Done
+                    : now == step.TextWas ? MailStepState.Waiting
+                    : now == step.TextBecomes ? MailStepState.Done
+                    : now is null ? MailStepState.Gone
+                    : MailStepState.ChangedSince;
+            }
+
             if (!IsHere(step))
             {
                 return MailStepState.Gone;
             }
 
             var (isAsItWas, isMade) = step.Of == MailAspect.Name
-                ? (Folders[step.Number].Name == step.NameWas, Folders[step.Number].Name == step.NameBecomes)
+                ? (Folders[step.Number].Name == step.TextWas, Folders[step.Number].Name == step.TextBecomes)
                 : (ValueOf(step) == step.Was, ValueOf(step) == step.Becomes);
             return isAsItWas ? MailStepState.Waiting : isMade ? MailStepState.Done : MailStepState.ChangedSince;
         }
+
+        // The contact a step that makes one made, where nobody said that it did: one of that name learnt of since, whatever
+        // Outlook made of the rest of it.
+        public Contact? MadeBy(OperationStep step) =>
+            step is { Of: MailAspect.Contact, TextWas: null, TextBecomes: { } text }
+                ? Contacts.Values.FirstOrDefault(contact =>
+                    contact.Number > step.OperationNumber && ContactParts.LabelOf(ContactFile.Kept(contact.Text)) == ContactParts.LabelOf(ContactFile.Kept(text)))
+                : null;
 
         public bool IsWithoutADestination(OperationStep step) =>
             step.Of is MailAspect.Folder or MailAspect.Parent
@@ -260,8 +339,12 @@ public sealed class MailOperations(MailStore store, IDbContextFactory<MailDbCont
             MailAspect.Read => new MailChange.Mark(Messages[step.Number].ProviderId, IsRead: step.Becomes != 0, IsFlagged: null),
             MailAspect.Flagged => new MailChange.Mark(Messages[step.Number].ProviderId, IsRead: null, IsFlagged: step.Becomes != 0),
             MailAspect.Parent => new MailChange.MoveFolder(Folders[step.Number].ProviderId, ParentOf(step)),
-            _ => new MailChange.RenameFolder(Folders[step.Number].ProviderId, step.NameBecomes!)
+            MailAspect.Contact => ChangeOf(step, Contacts.GetValueOrDefault(step.Number)?.ProviderId ?? ""),
+            _ => new MailChange.RenameFolder(Folders[step.Number].ProviderId, step.TextBecomes!)
         };
+
+        private static MailChange.OfContact ChangeOf(OperationStep step, string id) => new(
+            id, step.TextWas is { } was ? ContactFile.Kept(was, id) : null, step.TextBecomes is { } becomes ? ContactFile.Kept(becomes, id) : null);
 
         public void Lay(OperationStep step)
         {
@@ -286,7 +369,7 @@ public sealed class MailOperations(MailStore store, IDbContextFactory<MailDbCont
                     Folders[step.Number].ParentId = ParentOf(step);
                     break;
                 case MailAspect.Name:
-                    Folders[step.Number].Name = step.NameBecomes!;
+                    Folders[step.Number].Name = step.TextBecomes!;
                     break;
             }
         }

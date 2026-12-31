@@ -14,12 +14,39 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231171635_Initial";
+    public override string LastMigrationId => "20261231175843_Initial";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder.HasAnnotation("ProductVersion", "11.0.1");
+
+        modelBuilder.Entity("McpServerMail.Store.Contact", b =>
+            {
+                b.Property<int>("MailboxId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Number")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("LeftAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("ProviderId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("MailboxId", "Number");
+
+                b.HasIndex("MailboxId", "ProviderId")
+                    .IsUnique();
+
+                b.ToTable("Contacts");
+            });
 
         modelBuilder.Entity("McpServerMail.Store.Draft", b =>
             {
@@ -105,6 +132,9 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<long?>("BegunAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("ContactsReadAt")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("Directory")
@@ -280,12 +310,6 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Becomes")
                     .HasColumnType("INTEGER");
 
-                b.Property<string>("NameBecomes")
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("NameWas")
-                    .HasColumnType("TEXT");
-
                 b.Property<int>("Number")
                     .HasColumnType("INTEGER");
 
@@ -295,12 +319,29 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("State")
                     .HasColumnType("INTEGER");
 
+                b.Property<string>("TextBecomes")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("TextWas")
+                    .HasColumnType("TEXT");
+
                 b.Property<int>("Was")
                     .HasColumnType("INTEGER");
 
                 b.HasKey("MailboxId", "OperationNumber", "Place");
 
                 b.ToTable("Steps");
+            });
+
+        modelBuilder.Entity("McpServerMail.Store.Contact", b =>
+            {
+                b.HasOne("McpServerMail.Store.Mailbox", "Mailbox")
+                    .WithMany()
+                    .HasForeignKey("MailboxId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Mailbox");
             });
 
         modelBuilder.Entity("McpServerMail.Store.Draft", b =>

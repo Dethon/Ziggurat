@@ -33,6 +33,9 @@ paths:
 - An operation's step is kept as asked before the provider is; one never answered is settled by the next whole reading of the mailbox, not asked again blindly. A restart ends what was going on.
 - **A draft is its person's to finish in Outlook**: nothing here writes over what they changed there. A draft is written only where what it says is what was last written here (a digest is kept, never its text), and only as the version that was looked at (`If-Match`).
 - **No rule that forwards, redirects or deletes for good is written or turned on here** (decided 2026-12-31), nor one with something `RuleTerms` has no name for. Made in Outlook, it can be turned off or removed.
+- **Contacts are read whole, and only when somebody asks about them**: Graph documents their changes by the folder alone and says nothing of how one removed is told. `me/contacts` holds Outlook's own folder of them; those a person made are listed by themselves.
+- A contact is kept whole in the index, notes included, unlike a message's text: it is its person's own words, and `./undo` puts it back for 30 days even where the deleted items were emptied. **One text is one contact** (`ContactFile`): it is what is kept, compared and undone.
+- A contact made whose answer was lost is one of its name with a higher number than the operation: numbers only grow. A part added to `ContactParts` needs its provider's name (`GraphContact`).
 - A rule is written with `create` and `edit` alone, sealed as a send is: by the rule as it was and as it would be. The rules are the provider's to answer and in no index.
 - A term added to `RuleTerms` needs its provider's name (`GraphRule`), or it would be a condition nobody applies.
 - **Nothing is sent without the seal of what its person was shown** (`DraftToSend.Seal`): judged in the mailbox's turn against the draft as Outlook has it then. A send with none is refused, whoever asks.

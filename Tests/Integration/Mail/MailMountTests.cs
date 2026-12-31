@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.Tools;
@@ -29,7 +30,7 @@ public class MailMountTests
         (await server.ListAsync("/", "*")).ShouldBe(["/README.md", "/outlook/"]);
         (await server.ListAsync("/outlook", "*")).ShouldBe(
         [
-            "/outlook/messages.parquet", "/outlook/drafts/", "/outlook/operations/", "/outlook/folders/", "/outlook/rules/", "/outlook/move", "/outlook/mark", "/outlook/new_folder", "/outlook/undo"
+            "/outlook/messages.parquet", "/outlook/drafts/", "/outlook/operations/", "/outlook/folders/", "/outlook/rules/", "/outlook/contacts/", "/outlook/move", "/outlook/mark", "/outlook/new_folder", "/outlook/undo"
         ]);
         (await server.ListAsync("/outlook/folders", "*")).ShouldBe(
         [
@@ -248,6 +249,7 @@ public class MailMountTests
         mailbox.Receive("one", DateTimeOffset.UtcNow.AddHours(-2));
         mailbox.Receive("two", DateTimeOffset.UtcNow.AddHours(-1), read: true);
         mailbox.Receive("other", DateTimeOffset.UtcNow, from: "news@shop.example", folder: "f-junk");
+        mailbox.AddContact(new JsonObject { ["displayName"] = "Ana García", ["mobilePhone"] = "+34 600" });
         await server.CopyAsync();
         var readme = (await server.CallAsync("fs_read", new() { ["path"] = "/README.md" }, MailServer.TurnOf(MailServer.Ana)))["content"]!
             .GetValue<string>();
@@ -256,10 +258,11 @@ public class MailMountTests
 
         var statements = text.Split("```sql").Skip(1).Select(part => part.Split("```")[0]).ToList();
 
-        statements.Count.ShouldBe(3);
+        statements.Count.ShouldBe(4);
         (await server.RowsAsync(statements[0])).ShouldBe(["iberdrola.example | 2 | 1"]);
         (await server.RowsAsync(statements[1])).ShouldBeEmpty();
-        var unread = await server.RowsAsync(statements[2]);
+        (await server.RowsAsync(statements[2])).ShouldHaveSingleItem().ShouldStartWith("Ana García |  | +34 600 |");
+        var unread = await server.RowsAsync(statements[3]);
         unread.Count.ShouldBe(2);
         unread[0].ShouldContain("| other | /mail/outlook/folders/Correo no deseado/");
         unread[1].ShouldContain("| one | /mail/outlook/folders/Bandeja de entrada/");

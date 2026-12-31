@@ -19,6 +19,7 @@ public sealed class MailDbContext(DbContextOptions<MailDbContext> options) : DbC
     public DbSet<Folder> Folders => Set<Folder>();
     public DbSet<Message> Messages => Set<Message>();
     public DbSet<Draft> Drafts => Set<Draft>();
+    public DbSet<Contact> Contacts => Set<Contact>();
     public DbSet<Operation> Operations => Set<Operation>();
     public DbSet<OperationStep> Steps => Set<OperationStep>();
 
@@ -49,6 +50,11 @@ public sealed class MailDbContext(DbContextOptions<MailDbContext> options) : DbC
         draft.HasKey(d => new { d.MailboxId, d.Number });
         draft.HasOne(d => d.Message).WithOne().HasForeignKey<Draft>(d => new { d.MailboxId, d.Number });
         draft.HasQueryFilter(d => d.Message.Mailbox.UserId == OwnerUserId && d.Message.Mailbox.TenantId == OwnerTenantId);
+
+        var contact = modelBuilder.Entity<Contact>();
+        contact.HasKey(c => new { c.MailboxId, c.Number });
+        contact.HasIndex(c => new { c.MailboxId, c.ProviderId }).IsUnique();
+        contact.HasQueryFilter(c => c.Mailbox.UserId == OwnerUserId && c.Mailbox.TenantId == OwnerTenantId);
 
         var operation = modelBuilder.Entity<Operation>();
         operation.HasKey(o => new { o.MailboxId, o.Number });

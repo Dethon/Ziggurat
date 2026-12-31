@@ -100,6 +100,15 @@ internal sealed class InMemoryMailbox(Func<string, (string Name, byte[] Bytes)?>
     public Task<DraftSending> SendAsync(string id, CancellationToken ct) => throw new NotSupportedException();
 
     public IMailRules? Rules => null;
+
+    public IMailContacts? Contacts => null;
+}
+
+internal sealed class NoContacts : IMailContactBook
+{
+    public bool AreKept(Account owner, IndexedMailbox mailbox) => false;
+
+    public Task<KnownContacts> AllAsync(Account owner, IndexedMailbox mailbox, bool anew, CancellationToken ct) => throw new NotSupportedException();
 }
 
 // Keeps the drafts it is given, as they were written, and the files that go with them.

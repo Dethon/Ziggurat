@@ -28,10 +28,11 @@ public sealed partial class MailFileSystem
         + "leave to, cc and subject out, and they are as Outlook has them. It is a draft in the person's own mailbox, where they "
         + "can finish it. Nothing is sent by writing it. A file goes with it by being copied into the draft's attachments/. Or a rule "
         + "Outlook runs on what arrives in the inbox: <mailbox>/rules/<a name for it>.json, with when, unless and do, as README.md "
-        + "explains. The person is shown it and asked each time.";
+        + "explains. The person is shown it and asked each time. Or a contact, <mailbox>/contacts/<their name>.json: name, emails, mobile and "
+        + "the other parts README.md names.";
 
     public override string DescribeEdit =>
-        "Change a draft written here: its draft.md. Or a rule, its rules/<name>.json: to turn it off, reorder it, or have it do "
+        "Change a draft written here: its draft.md. Or a contact, its contacts/<name>.json: what you leave as it is stays. Or a rule, its rules/<name>.json: to turn it off, reorder it, or have it do "
         + "otherwise; the person is asked each time. The rest of the mail is never written over, nor is a draft its person began or "
         + "changed in Outlook.";
 
@@ -49,6 +50,15 @@ public sealed partial class MailFileSystem
                     Status = overwrite ? "overwritten" : "created", FilePath = path, Size = MailPages.SizeOf(_utf8.GetByteCount(content)),
                     Lines = content.Split('\n').Length, Note = rule.Note
                 });
+        }
+
+        if (IsUnder(path, ContactsName))
+        {
+            return (await WriteContactAsync(path, content, overwrite, ct)).Map(note => new FsCreateResult
+            {
+                Status = overwrite ? "overwritten" : "created", FilePath = path, Size = MailPages.SizeOf(_utf8.GetByteCount(content)),
+                Lines = content.Split('\n').Length, Note = note
+            });
         }
 
         if (!(await SpotAsync(path, ct)).TryGetValue(out var spot, out var refused))
@@ -77,6 +87,11 @@ public sealed partial class MailFileSystem
             {
                 Status = "success", FilePath = path, TotalOccurrencesReplaced = rule.Applied.Sum(edit => edit.OccurrencesReplaced), Edits = rule.Applied, Note = rule.Note
             });
+        }
+
+        if (IsUnder(path, ContactsName))
+        {
+            return await EditContactAsync(path, edits, ct);
         }
 
         if (!(await SpotAsync(path, ct)).TryGetValue(out var spot, out var refused))
@@ -131,6 +146,7 @@ public sealed partial class MailFileSystem
 
     public override async Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct) =>
         IsUnderRules(part.Path) ? RuleStays<FsBlobWriteResult>(part.Path)
+        : IsUnder(part.Path, ContactsName) ? await arriving.TakeAsync(part, new ContactPlace(this, part.Path), ct)
         : (await SpotAsync(part.Path, ct)).TryGetValue(out var spot, out var refused)
             ? await arriving.TakeAsync(part, new DraftPlace(this, spot), ct)
             : new FsResult<FsBlobWriteResult>.Err(refused);
@@ -142,6 +158,11 @@ public sealed partial class MailFileSystem
         if (IsUnderRules(destinationPath))
         {
             return RuleStays<FsCopyResult>(destinationPath);
+        }
+
+        if (IsUnder(destinationPath, ContactsName))
+        {
+            return Invalid<FsCopyResult>($"A contact is written, not copied: create {destinationPath} with what it says.");
         }
 
         if (!(await ResolveAsync(sourcePath, ct)).TryGetValue(out var node, out var refused))

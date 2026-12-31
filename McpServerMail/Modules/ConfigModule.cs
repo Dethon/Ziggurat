@@ -32,6 +32,9 @@ public static class ConfigModule
             .AddSingleton<MailOperations>()
             .AddSingleton<MailUpkeep>()
             .AddSingleton<IMailUpkeep>(sp => sp.GetRequiredService<MailUpkeep>())
+            .AddSingleton<MailContactStore>()
+            .AddSingleton<MailContactBook>()
+            .AddSingleton<IMailContactBook>(sp => sp.GetRequiredService<MailContactBook>())
             .AddSingleton(settings.Filing)
             .AddSingleton<MailFiling>()
             .AddSingleton<IMailFiling>(sp => sp.GetRequiredService<MailFiling>())
@@ -49,6 +52,7 @@ public static class ConfigModule
             .AddSingleton(sp => new MailFileSystem(
                 sp.GetRequiredService<IMailIndex>(), sp.GetRequiredService<IMailUpkeep>(), sp.GetRequiredService<MailReader>(),
                 sp.GetRequiredService<IMailFiling>(), sp.GetRequiredService<IMailDrafts>(), sp.GetRequiredService<MailRuleBook>(),
+                sp.GetRequiredService<IMailContactBook>(),
                 // In memory, as the compose file mounts it: what goes with a message is on no disk of this server's.
                 new ArrivingFiles(beside: null, sp.GetRequiredService<TimeProvider>()), TimeZoneInfo.Local,
                 sp.GetRequiredService<ITableEngine>(), sp.GetRequiredService<IReadSnapshots>()))

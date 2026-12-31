@@ -64,6 +64,11 @@ public sealed partial class MailFileSystem
             return await DetachAsync(attachment, path, ct);
         }
 
+        if (node is MailNode.Contact)
+        {
+            return await RemoveContactAsync(path, ct);
+        }
+
         if (node is MailNode.Rule rule)
         {
             var said = await RuleTextAsync(rule, ct);
@@ -231,7 +236,9 @@ public sealed partial class MailFileSystem
     private string UndoOf(IndexedMailbox mailbox, MailOperation operation) =>
         $"Undo it with ./{MailAction.UndoName} {MailNames.OperationOf(operation.Number)} in {MountPoint}/{mailbox.Directory}.";
 
-    private FsResult<string> GoingOn(IndexedMailbox mailbox, MailOperation operation) => Fail<string>(ToolError.Codes.Timeout,
+    private FsResult<string> GoingOn(IndexedMailbox mailbox, MailOperation operation) => new FsResult<string>.Err(GoingOnWith(mailbox, operation));
+
+    private ToolErrorResult GoingOnWith(IndexedMailbox mailbox, MailOperation operation) => ToolError.Result(ToolError.Codes.Timeout,
         $"Outlook puts it off, and {MailNames.OperationOf(operation.Number)} goes on trying: it says when it is done.",
         $"See {MountPoint}/{mailbox.Directory}/{MailNames.OperationsName}/{MailNames.OperationOf(operation.Number)}{OperationEnding}.");
 
@@ -275,6 +282,8 @@ public sealed partial class MailFileSystem
             $"'{path}' is one of the mailbox's own folders, which are never renamed, moved or removed.", "What is in it can be moved, and folders made in it."),
         MailNode.Action action => ExecutableOnly<T>(path, action.Name),
         MailNode.Send => ExecutableOnly<T>(path, MailNode.Send.Name),
+        MailNode.Contact => Fail<T>(ToolError.Codes.UnsupportedOperation, $"'{path}' is a contact, and stays among them.",
+            "They are called otherwise by their 'name', which edit changes; what it says is copied by reading it."),
         MailNode.Rule => Fail<T>(ToolError.Codes.UnsupportedOperation, $"'{path}' is a rule of the mailbox, and stays in it.",
             "It is called otherwise by its 'name', which edit changes; what it says is copied by reading it."),
         _ when MessageOf(node) is { Written: { } draft } => Fail<T>(ToolError.Codes.UnsupportedOperation,

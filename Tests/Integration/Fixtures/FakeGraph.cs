@@ -57,6 +57,9 @@ public sealed class FakeGraph : IAsyncDisposable
     // Whatever is asked to be changed is not, and answered so.
     public HttpStatusCode? FailingChanges { get; set; }
 
+    // The next change to an address with this in it is made, and answered as if nobody knew.
+    public string? LosingAnswersTo { get; set; }
+
     // The next requests that change something do change it, and their answers are lost on the way.
     public int LosingAnswers { get; set; }
 
@@ -228,6 +231,13 @@ public sealed class FakeGraph : IAsyncDisposable
     private Answer Serve(GraphMailbox? mailbox, string method, string address, string prefer, JsonObject? body, string version)
     {
         _asked.Enqueue(address);
+        if (LosingAnswersTo is { } lost && method != "GET" && address.Contains(lost, StringComparison.Ordinal))
+        {
+            LosingAnswersTo = null;
+            Serve(mailbox, method, address, prefer, body, version);
+            return Error(StatusCodes.Status504GatewayTimeout, "Lost");
+        }
+
         if (Failing is { Times: > 0 } failing)
         {
             if (failing.After > 0)
@@ -253,6 +263,10 @@ public sealed class FakeGraph : IAsyncDisposable
             _ => path.Split('/', StringSplitOptions.RemoveEmptyEntries)[1..] switch
             {
                 ["me", "mailFolders", "delta"] => Folders(mailbox),
+                ["me", "contacts"] => ContactsOf(mailbox, folder: null, QueryHelpers.ParseQuery(query)),
+                ["me", "contactFolders"] => ContactFolders(mailbox, parent: null),
+                ["me", "contactFolders", var folder, "contacts"] => ContactsOf(mailbox, Uri.UnescapeDataString(folder), QueryHelpers.ParseQuery(query)),
+                ["me", "contactFolders", var folder, "childFolders"] => ContactFolders(mailbox, Uri.UnescapeDataString(folder)),
                 ["me", "mailFolders", "inbox", "messageRules"] => new Answer(StatusCodes.Status200OK, new { value = mailbox.Rules }),
                 ["me", "messages"] => Found(mailbox, null, QueryHelpers.ParseQuery(query)),
                 ["me", "mailFolders", var folder, "messages"] =>
@@ -273,6 +287,11 @@ public sealed class FakeGraph : IAsyncDisposable
         if (path is ["me", "messages", ..] && ChangeDraft(mailbox, method, path[2..], body, version) is { } drafted)
         {
             return drafted;
+        }
+
+        if (path is ["me", "contacts", .. var contact])
+        {
+            return ChangeContact(mailbox, method, contact, body);
         }
 
         if (path is ["me", "mailFolders", "inbox", "messageRules", .. var rule])
@@ -318,6 +337,33 @@ public sealed class FakeGraph : IAsyncDisposable
             ? new Answer(StatusCodes.Status204NoContent, null)
             : new Answer(StatusCodes.Status200OK, new { id });
     }
+
+    private static Answer ChangeContact(GraphMailbox mailbox, string method, string[] path, JsonObject? body) => (method, path) switch
+    {
+        ("POST", []) => new Answer(StatusCodes.Status201Created, mailbox.AddContact(body!)),
+        ("PATCH", [var id]) when mailbox.ChangeContact(id, body!) is { } changed => new Answer(StatusCodes.Status200OK, changed),
+        ("DELETE", [var id]) when mailbox.RemoveContact(id) => new Answer(StatusCodes.Status204NoContent, null),
+        _ => Error(StatusCodes.Status404NotFound, "ErrorItemNotFound")
+    };
+
+    // Two to a page, so that there is always another. Its own folder of contacts is among the folders too, as documented.
+    private Answer ContactsOf(GraphMailbox mailbox, string? folder, IReadOnlyDictionary<string, StringValues> query)
+    {
+        const int page = 2;
+        var all = mailbox.Contacts.Where(contact => contact.Folder == (folder ?? GraphMailbox.OwnContacts)).Select(contact => contact.It).ToList();
+        var skip = query.TryGetValue("$skip", out var said) ? int.Parse(said!, CultureInfo.InvariantCulture) : 0;
+        var at = folder is null ? "me/contacts" : $"me/contactFolders/{folder}/contacts";
+        return new Answer(StatusCodes.Status200OK, new Dictionary<string, object?>
+        {
+            ["value"] = all.Skip(skip).Take(page),
+            ["@odata.nextLink"] = all.Count > skip + page ? $"{Url}{at}?$skip={skip + page}" : null
+        });
+    }
+
+    private static Answer ContactFolders(GraphMailbox mailbox, string? parent) => new(StatusCodes.Status200OK, new
+    {
+        value = mailbox.ContactFolders.Where(folder => folder.Parent == parent).Select(folder => new { id = folder.Id })
+    });
 
     private static Answer ChangeRule(GraphMailbox mailbox, string method, string[] path, JsonObject? body) => (method, path) switch
     {
@@ -611,6 +657,7 @@ public sealed partial class GraphMailbox
     ];
     private readonly Dictionary<string, Kept> _messages = new(StringComparer.Ordinal);
     private readonly List<JsonObject> _rules = [];
+    private readonly List<(string Folder, JsonObject It)> _contacts = [];
     private readonly List<(string Folder, string Id, string? Field)> _log = [];
     private readonly Dictionary<string, (IReadOnlyList<Dictionary<string, object?>> Left, int Since)> _pages = new(StringComparer.Ordinal);
     private int _epoch;
@@ -648,6 +695,76 @@ public sealed partial class GraphMailbox
             var folder = new GraphFolder($"f-made-{++_made}", name, parent, wellKnownName);
             _folders.Add(folder);
             return folder.Id;
+        }
+    }
+
+    public const string OwnContacts = "cf-own";
+
+    public List<(string Id, string? Parent)> ContactFolders { get; } = [(OwnContacts, null)];
+
+    public IReadOnlyList<(string Folder, JsonObject It)> Contacts
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _contacts.Select(contact => (contact.Folder, contact.It.DeepClone().AsObject()))];
+            }
+        }
+    }
+
+    public JsonObject AddContact(JsonObject said, string folder = OwnContacts)
+    {
+        lock (_gate)
+        {
+            var contact = new JsonObject
+            {
+                ["id"] = $"c-{++_made}", ["displayName"] = said["givenName"]?.DeepClone() ?? "", ["emailAddresses"] = new JsonArray(),
+                ["homePhones"] = new JsonArray(), ["personalNotes"] = "", ["homeAddress"] = new JsonObject(), ["birthday"] = null
+            };
+            Lay(contact, said);
+            _contacts.Add((folder, contact));
+            return contact.DeepClone().AsObject();
+        }
+    }
+
+    public JsonObject? ChangeContact(string id, JsonObject said)
+    {
+        lock (_gate)
+        {
+            if (_contacts.FirstOrDefault(contact => contact.It["id"]!.GetValue<string>() == id).It is not { } kept)
+            {
+                return null;
+            }
+
+            // Of a change that does not say what they are called, it makes that up itself.
+            if (!said.ContainsKey("displayName"))
+            {
+                kept["displayName"] = "made up";
+            }
+
+            Lay(kept, said);
+            return kept.DeepClone().AsObject();
+        }
+    }
+
+    public bool RemoveContact(string id)
+    {
+        lock (_gate)
+        {
+            return _contacts.RemoveAll(contact => contact.It["id"]!.GetValue<string>() == id) > 0;
+        }
+    }
+
+    // What it makes of a text it is given for a contact.
+    public Func<string, string>? WritesAs { get; set; }
+
+    // A part of it that has parts is taken whole.
+    private void Lay(JsonObject contact, JsonObject said)
+    {
+        foreach (var (name, value) in said)
+        {
+            contact[name] = WritesAs is { } written && value?.GetValueKind() == JsonValueKind.String ? written(value.GetValue<string>()) : value?.DeepClone();
         }
     }
 

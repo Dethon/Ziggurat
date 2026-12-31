@@ -63,6 +63,8 @@ public interface IMailProvider
 
     // Null for a provider that has none.
     IMailRules? Rules { get; }
+
+    IMailContacts? Contacts { get; }
 }
 
 public interface IMailProviders

@@ -26,7 +26,10 @@ public sealed class Mailbox
     public DateTimeOffset? BegunAt { get; set; }
     public DateTimeOffset? RefreshedAt { get; set; }
 
-    // The last number a message or an operation of it was given. It only grows, so a key never comes to name another.
+    // When its contacts were last as they are here; null until they are first asked about.
+    public DateTimeOffset? ContactsReadAt { get; set; }
+
+    // The last number a message, a contact or an operation of it was given. It only grows, so a key never comes to name another.
     public int LastNumber { get; set; }
 }
 
@@ -99,6 +102,23 @@ public sealed class Draft
     public DateTimeOffset? TriedAt { get; set; }
 }
 
+// One of the mailbox's contacts.
+public sealed class Contact
+{
+    public int MailboxId { get; init; }
+    public Mailbox Mailbox { get; init; } = null!;
+    public int Number { get; init; }
+
+    // Another once it was removed and made again.
+    public required string ProviderId { get; set; }
+
+    // All of it, as its file holds it (ContactFile).
+    public string Text { get; set; } = "";
+
+    // The row stays for a while, so that one put back is found by the key it had.
+    public DateTimeOffset? LeftAt { get; set; }
+}
+
 // Changes made here as one: what was where, kept for a while so that it can be put back.
 public sealed class Operation
 {
@@ -122,11 +142,15 @@ public sealed class OperationStep
     public int OperationNumber { get; set; }
     public Operation Operation { get; init; } = null!;
     public int Place { get; init; }
-    public int Number { get; init; }
+
+    // Of a contact that is made, 0 until it is.
+    public int Number { get; set; }
     public MailAspect Of { get; init; }
     public int Was { get; init; }
     public int Becomes { get; init; }
-    public string? NameWas { get; init; }
-    public string? NameBecomes { get; init; }
+
+    // MailRenaming, or ContactChange.
+    public string? TextWas { get; init; }
+    public string? TextBecomes { get; set; }
     public MailStepState State { get; set; }
 }

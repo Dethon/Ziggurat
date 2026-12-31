@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.RegularExpressions;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.FileSystem;
@@ -19,10 +18,7 @@ public sealed partial class MailFileSystem
     private const string RulesName = MailNames.RulesName;
     private const int MostRuleName = 100;
 
-    [GeneratedRegex(@"\brules\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex SaysRules();
-
-    private static bool IsUnderRules(string path) => path.Split('/', StringSplitOptions.RemoveEmptyEntries) is [_, RulesName, ..];
+    private static bool IsUnderRules(string path) => IsUnder(path, RulesName);
 
     // Those of a mailbox, in the order they run. `anew`: as they are now, not a moment ago.
     private Task<FsResult<IReadOnlyList<MailNode.Rule>>> RulesOfAsync(IndexedMailbox mailbox, bool anew, CancellationToken ct) =>
@@ -62,7 +58,7 @@ public sealed partial class MailFileSystem
     private async Task<(IReadOnlyList<RuleRow> Rows, string? Note)> RuleRowsAsync(
         string sql, IReadOnlyList<MailboxContents> contents, CancellationToken ct)
     {
-        if (!SaysRules().IsMatch(sql))
+        if (!Names(sql, MailTables.RulesName))
         {
             return ([], null);
         }

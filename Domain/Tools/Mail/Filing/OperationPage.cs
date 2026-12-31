@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.DTOs.Mail;
+using Domain.Tools.Mail.Contacts;
 
 namespace Domain.Tools.Mail.Filing;
 
@@ -104,6 +105,7 @@ public static class OperationPage
             MailAspect.Parent when step.Becomes == MailStep.NotMade =>
                 new JsonObject { ["folder"] = at(step.Number), ["from"] = at(step.Was), ["to"] = "the deleted items" },
             MailAspect.Parent => new JsonObject { ["folder"] = at(step.Number), ["from"] = at(step.Was), ["to"] = at(step.Becomes) },
+            MailAspect.Contact => OfContact(step),
             MailAspect.Name => new JsonObject { ["folder"] = at(step.Number), ["named"] = step.Names?.Was, ["renamed"] = step.Names?.Becomes },
             _ => new JsonObject
             {
@@ -113,6 +115,30 @@ public static class OperationPage
         };
         told["state"] = _states.First(one => one.State == step.State).Name;
         return told;
+    }
+
+    private static JsonObject OfContact(MailStep step)
+    {
+        var (was, becomes) = (kept(step.Contact?.Was), kept(step.Contact?.Becomes));
+        var told = new JsonObject
+        {
+            ["contact"] = step.Number == 0 ? null : MailNames.ContactKeyOf(step.Number), ["name"] = ContactParts.LabelOf(becomes ?? was!)
+        };
+        if (was is not null && becomes is not null)
+        {
+            told["changed"] = new JsonArray(
+            [
+                .. ContactParts.All.Select(kind => kind.Name).Where(name => !was.Of(name).SequenceEqual(becomes.Of(name))).Select(name => (JsonNode)name)
+            ]);
+        }
+        else
+        {
+            told[was is null ? "made" : "removed"] = true;
+        }
+
+        return told;
+
+        static MailContact? kept(string? text) => text is null ? null : ContactFile.Kept(text);
     }
 
     private static string? WhyOf(MailOperation operation, string at, string id) => operation switch

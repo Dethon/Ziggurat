@@ -57,6 +57,19 @@ public class MailUndoTests
         MailUndo.Of([[new MailStep(7, MailAspect.Read, 0, 1) { State = MailStepState.Done }], [Moved(7, Inbox, Bills)]], _tree)
             .ShouldBe([new MailStep(7, MailAspect.Read, 1, 0), Moved(7, Bills, Inbox) with { State = default }], ignoreOrder: true);
 
+    // Made, changed twice and removed since: what is put back is what was there before the first.
+    [Fact]
+    public void SeveralOfOneContact_AreOneStep()
+    {
+        static MailStep done(int contact, string? was, string? becomes) => MailStep.OfContact(contact, was, becomes) with { State = MailStepState.Done };
+
+        MailUndo.Of([[done(4, "c", null)], [done(4, "b", "c")], [done(4, "a", "b")]], _tree).ShouldBe([MailStep.OfContact(4, null, "a")]);
+        MailUndo.Of([[done(4, "b", null)], [done(4, null, "b")]], _tree).ShouldBeEmpty();
+        // Changed by its person between them, it goes back no further than that.
+        MailUndo.Of([[done(4, "z", "c")], [done(4, "a", "b")]], _tree).ShouldBe([MailStep.OfContact(4, "c", "z")]);
+        MailUndo.Of([[done(4, "a", "b"), done(5, "a", "b")]], _tree).Count.ShouldBe(2);
+    }
+
     // Each step of a folder in turn, the last first: what comes after one stood on it.
     [Fact]
     public void AFoldersSteps_AreTurnedRound() =>

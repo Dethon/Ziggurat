@@ -10,14 +10,41 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace McpServerMail.Store.Migrations;
 
 [DbContext(typeof(MailDbContext))]
-[Migration("20261231171635_Initial")]
-partial class _20261231171635_Initial
+[Migration("20261231175843_Initial")]
+partial class _20261231175843_Initial
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder.HasAnnotation("ProductVersion", "11.0.1");
+
+        modelBuilder.Entity("McpServerMail.Store.Contact", b =>
+            {
+                b.Property<int>("MailboxId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Number")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("LeftAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("ProviderId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("MailboxId", "Number");
+
+                b.HasIndex("MailboxId", "ProviderId")
+                    .IsUnique();
+
+                b.ToTable("Contacts");
+            });
 
         modelBuilder.Entity("McpServerMail.Store.Draft", b =>
             {
@@ -103,6 +130,9 @@ partial class _20261231171635_Initial
                     .HasColumnType("TEXT");
 
                 b.Property<long?>("BegunAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("ContactsReadAt")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("Directory")
@@ -278,12 +308,6 @@ partial class _20261231171635_Initial
                 b.Property<int>("Becomes")
                     .HasColumnType("INTEGER");
 
-                b.Property<string>("NameBecomes")
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("NameWas")
-                    .HasColumnType("TEXT");
-
                 b.Property<int>("Number")
                     .HasColumnType("INTEGER");
 
@@ -293,12 +317,29 @@ partial class _20261231171635_Initial
                 b.Property<int>("State")
                     .HasColumnType("INTEGER");
 
+                b.Property<string>("TextBecomes")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("TextWas")
+                    .HasColumnType("TEXT");
+
                 b.Property<int>("Was")
                     .HasColumnType("INTEGER");
 
                 b.HasKey("MailboxId", "OperationNumber", "Place");
 
                 b.ToTable("Steps");
+            });
+
+        modelBuilder.Entity("McpServerMail.Store.Contact", b =>
+            {
+                b.HasOne("McpServerMail.Store.Mailbox", "Mailbox")
+                    .WithMany()
+                    .HasForeignKey("MailboxId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Mailbox");
             });
 
         modelBuilder.Entity("McpServerMail.Store.Draft", b =>

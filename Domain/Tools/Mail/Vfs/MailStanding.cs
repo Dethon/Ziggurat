@@ -44,7 +44,7 @@ internal static class MailStanding
              + "not all."
     };
 
-    private static string Written(DateTimeOffset at, TimeZoneInfo zone) =>
+    public static string Written(DateTimeOffset at, TimeZoneInfo zone) =>
         TimeZoneInfo.ConvertTime(at, zone).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
 
     public static string? Joined(params IReadOnlyList<string?> notes) =>

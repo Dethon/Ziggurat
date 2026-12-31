@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.DTOs.Mail;
+using Domain.Tools.Mail.Contacts;
 using Domain.Tools.Mail.Rules;
 using Shouldly;
 
@@ -357,6 +358,47 @@ public abstract class MailProviderContract
         }
 
         static IEnumerable<string> written(IEnumerable<RuleTerm> terms) => terms.Select(term => $"{term.Name}: {string.Join('|', term.Values)}");
+    }
+
+    [SkippableFact]
+    public async Task AContact_IsMade_ChangedInOnePart_AndRemoved()
+    {
+        var mailbox = await OpenAsync();
+        Skip.If(mailbox.Provider.Contacts is null, "it has no contacts");
+        var contacts = mailbox.Provider.Contacts!;
+        var whole = new MailContact("") { Parts = [.. ContactParts.All.Select(said)] };
+
+        var made = (await contacts.MakeAsync(whole, CancellationToken.None)).Contact!;
+
+        ContactFile.Write(made).ShouldBe(ContactFile.Write(whole));
+        ContactFile.Write((await contacts.AllAsync(CancellationToken.None)).ShouldHaveSingleItem()).ShouldBe(ContactFile.Write(whole));
+
+        // One part another, one gone, and one of an address: the rest is as it was, its name included.
+        var less = made with
+        {
+            Parts =
+            [
+                .. made.Parts.Where(part => part.Name is not ("mobile" or "notes" or "home_phones" or "birthday" or "home_address" or "other_address")),
+                new ContactPart("mobile", ["+34 611"]), new ContactPart("home_address", ["Calle Mayor 2", "", "Madrid", "", ""])
+            ]
+        };
+        var changed = await contacts.ChangeAsync(made, less, CancellationToken.None);
+        changed.End.ShouldBe(ChangeEnd.Done);
+        ContactFile.Write(changed.Contact!).ShouldBe(ContactFile.Write(less));
+        ContactFile.Write((await contacts.AllAsync(CancellationToken.None)).ShouldHaveSingleItem()).ShouldBe(ContactFile.Write(less));
+
+        (await contacts.RemoveAsync(made.Id, CancellationToken.None)).End.ShouldBe(ChangeEnd.Done);
+        (await contacts.AllAsync(CancellationToken.None)).ShouldBeEmpty();
+        (await contacts.RemoveAsync(made.Id, CancellationToken.None)).End.ShouldBe(ChangeEnd.Gone);
+
+        static ContactPart said(ContactPartKind kind) => new(kind.Name, kind.Takes switch
+        {
+            ContactValue.Address => ["Calle Mayor 1", "28013", "Madrid", "Madrid", "España"],
+            ContactValue.Day => ["1990-05-01"],
+            ContactValue.Emails => ["ana@example.com", "ana@example.org"],
+            ContactValue.Several => ["uno", "dos"],
+            _ => [$"{kind.Name} é\nx"]
+        });
     }
 
     [Fact]

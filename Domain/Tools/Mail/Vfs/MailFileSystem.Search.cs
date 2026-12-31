@@ -3,6 +3,7 @@ using Domain.DTOs;
 using Domain.DTOs.FileSystem;
 using Domain.DTOs.Mail;
 using Domain.Tools.FileSystem;
+using Domain.Tools.Mail.Contacts;
 using Domain.Tools.Mail.Drafting;
 using Domain.Tools.Mail.Reading;
 using Domain.Tools.Text;
@@ -45,6 +46,12 @@ public sealed partial class MailFileSystem
                 (await DraftsInAsync(at.Of, await TreeAsync(at.Of, ct), ct)).Select(draft => new MailNode.MessageFile(draft, DraftFile.Name)),
                 async (file, c) => ($"/{DraftPathOf(file.Holding)}/{file.Name}", (await WrittenAsync(file, c)).TryGetValue(out var said, out _) ? TextFile.Of(said) : null),
                 scan, ct),
+            MailNode.Contact contact => await SearchNodesAsync(
+                [scan.Path], (file, _) => ValueTask.FromResult((file, (string?)ContactFile.Write(contact.It.It))), scan, ct),
+            MailNode.Contacts at => (await ContactsOfAsync(at.Of, anew: false, ct)).TryGetValue(out var here, out var unread)
+                ? (await SearchNodesAsync(here.All, (contact, _) => ValueTask.FromResult(($"/{PathOf(at.Of, contact)}", (string?)ContactFile.Write(contact.It))), scan, ct))
+                    .Map(found => found with { Note = here.Note })
+                : new FsResult<FsSearchResult>.Err(unread),
             MailNode.Rule rule => await SearchNodesAsync([scan.Path], async (file, c) => (file, await RuleTextAsync(rule, c)), scan, ct),
             MailNode.Rules at => (await RulesOfAsync(at.Of, anew: false, ct)).TryGetValue(out var all, out var unasked)
                 ? await SearchNodesAsync(all, async (rule, c) => ($"/{at.Of.Directory}/{RulesName}/{rule.Name}", await RuleTextAsync(rule, c)), scan, ct)

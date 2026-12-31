@@ -13,6 +13,8 @@ public static partial class MailNames
     public const string OperationsName = "operations";
     public const string RulesName = "rules";
     public const string RuleEnding = ".json";
+    public const string ContactsName = "contacts";
+    public const string ContactEnding = ".json";
 
     private const string Digits = "0123456789abcdefghijklmnopqrstuvwxyz";
     private const string DateFormat = "yyyy-MM-dd'T'HHmm";
@@ -26,6 +28,9 @@ public static partial class MailNames
     [GeneratedRegex(@"(?:^|\s)~k([0-9a-z]{1,6})$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex KeyAtTheEnd();
 
+    [GeneratedRegex(@"(?:^|\s)~c([0-9a-z]{1,6})(?:\.json)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ContactKeyAtTheEnd();
+
     [GeneratedRegex("%(?=[0-9A-Fa-f]{2})", RegexOptions.CultureInvariant)]
     private static partial Regex ReadAsAnEscape();
 
@@ -36,6 +41,15 @@ public static partial class MailNames
 
     // The number a segment's key names; null for a segment that is no message's.
     public static int? NumberIn(string segment) => NumberOf(KeyAtTheEnd().Match(segment));
+
+    // A contact's, and the number its file's name has. Null for a name with none.
+    public static string ContactKeyOf(int number) => $"~c{DigitsOf(number)}";
+
+    public static int? ContactIn(string segment) => NumberOf(ContactKeyAtTheEnd().Match(segment));
+
+    // A contact's file: what it is called, for the reader, and its key, which alone finds it.
+    public static string ContactSegment(int number, string label) =>
+        $"{(Cut(Plain(label), WhoBytes) is { Length: > 0 } words ? $"{words} " : "")}{ContactKeyOf(number)}{ContactEnding}";
 
     // An operation's id, and the number one names. No tilde: it is no part of a path a sender's words are in.
     public static string OperationOf(int number) => $"o{DigitsOf(number)}";

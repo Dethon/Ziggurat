@@ -1,4 +1,5 @@
 using Domain.DTOs.Tables;
+using Domain.Tools.Mail.Contacts;
 using Domain.Tools.Mail.Drafting;
 using Domain.Tools.Mail.Filing;
 using Domain.Tools.Mail.Rules;
@@ -24,6 +25,7 @@ public static class MailReadme
             - `links.md` — its long links, whole, by the number the text gives them.
             - `attachments/` — the files that came with it, by the names `message.md` gives them.
           - `<mailbox>/drafts/<name>/` — a draft written here: `draft.md`, in `attachments/` the files that go with it, and `send`.
+          - `<mailbox>/contacts/<name> ~<key>.json` — somebody its person knows. The key alone finds them: `contacts/~c41f.json`.
           - `<mailbox>/rules/<name>.json` — a rule Outlook runs on what arrives in the inbox.
           - `<mailbox>/messages.parquet` — every message of the mailbox, one row each, for a script.
           - `<mailbox>/{{string.Join("`, `", actions.Select(action => action.Name))}}` — what changes many messages at once, makes a folder and undoes any of it.
@@ -94,6 +96,21 @@ public static class MailReadme
             goes to, and asked each time; one changed between that and their yes is not sent. A script cannot run it. What was sent
             keeps its key and is among the sent items.
 
+          ## Contacts
+
+          Whoever the person noted in Outlook, one file each and one row of the table `contacts`. To note somebody, create
+          `<mailbox>/contacts/<their name>.json`, as
+
+          ```json
+          {{ContactFile.Example.ReplaceLineEndings("\n          ")}}
+          ```
+
+          - The parts are the table's columns below. `emails`, phones, `children` and `categories` are lists there, and an address
+            an object of {{string.Join(", ", ContactParts.OfAnAddress.Select(part => $"`{part}`"))}}. What a contact has nothing in is left out.
+          - The answer says the file it became, by its key. An edit changes what it says alone; written whole with overwrite, it
+            has nothing else. Its `name` is what it is called by.
+          - Each change, a removal too, answers an operation that `./undo` puts back.
+
           ## Rules
 
           A rule is what Outlook does by itself with each message as it arrives in the inbox, never with what is there already:
@@ -123,6 +140,10 @@ public static class MailReadme
 
           {{Listed(MailTables.FolderColumns)}}
 
+          ## `contacts`
+
+          {{Listed(MailTables.ContactColumns)}}
+
           ## `rules`
 
           {{Listed(MailTables.RuleColumns)}}
@@ -142,6 +163,13 @@ public static class MailReadme
           ```sql
           select received_local, from_name, subject, preview, path from messages
           where thread = (select thread from messages where key = '~k3f9') order by received
+          ```
+
+          Who somebody is, and how to reach them:
+
+          ```sql
+          select name, emails, mobile, home_phones, work_phones, company, path from contacts
+          where strip_accents(name) ilike '%garcia%' or company ilike '%fontaner%'
           ```
 
           Unread this week, newest first:

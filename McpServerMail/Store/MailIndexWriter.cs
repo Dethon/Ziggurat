@@ -205,6 +205,7 @@ public sealed class MailIndexWriter(MailStore store, IDbContextFactory<MailDbCon
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
         await db.Messages.IgnoreQueryFilters().Where(m => m.LeftAt != null && m.LeftAt < before).ExecuteDeleteAsync(ct);
+        await db.Contacts.IgnoreQueryFilters().Where(c => c.LeftAt != null && c.LeftAt < before).ExecuteDeleteAsync(ct);
     }
 
     private async Task LeaveAsync(IQueryable<Message> messages, CancellationToken ct)

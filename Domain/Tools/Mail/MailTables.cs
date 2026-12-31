@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Domain.DTOs.Mail;
 using Domain.DTOs.Tables;
+using Domain.Tools.Mail.Contacts;
 using Domain.Tools.Mail.Rules;
 
 namespace Domain.Tools.Mail;
@@ -12,6 +13,7 @@ public static class MailTables
     public const string MessagesName = "messages";
     public const string FoldersName = "folders";
     public const string RulesName = "rules";
+    public const string ContactsName = "contacts";
 
     public static IReadOnlyList<(TableColumn Column, string Means)> MessageColumns { get; } =
     [
@@ -46,6 +48,19 @@ public static class MailTables
         (new("messages", ColumnType.Integer), "how many messages it holds itself"),
         (new("unread", ColumnType.Integer), "how many of them are not marked read"),
         (new("is_copied", ColumnType.Boolean), "false while its older messages are still being copied here")
+    ];
+
+    public static IReadOnlyList<(TableColumn Column, string Means)> ContactColumns { get; } =
+    [
+        (new("mailbox", ColumnType.Text), "the mailbox's directory under `/mail`"),
+        (new("key", ColumnType.Text), "what names the contact, as `~c41f`"),
+        (new("path", ColumnType.Text), "its file"),
+        .. ContactParts.All.Select(kind => (new TableColumn(kind.Name, kind.Column), kind.Says + (kind.Takes switch
+        {
+            ContactValue.Several or ContactValue.Emails => ", joined by `; `",
+            ContactValue.Address => ", in one line",
+            _ => ""
+        })))
     ];
 
     public static IReadOnlyList<(TableColumn Column, string Means)> RuleColumns { get; } =
@@ -95,6 +110,16 @@ public static class MailTables
             ]
         ]);
 
+    public static Table Contacts(IEnumerable<ContactRow> contacts, string mountPoint) =>
+        new(ContactsName, [.. ContactColumns.Select(c => c.Column)],
+        [
+            .. contacts.Select(row => (IReadOnlyList<object?>)
+            [
+                row.Directory, MailNames.ContactKeyOf(row.Contact.Number), $"{mountPoint}/{row.Path}",
+                .. ContactParts.All.Select(kind => ContactParts.Cell(kind, row.Contact.It))
+            ])
+        ]);
+
     public static Table Rules(IEnumerable<RuleRow> rules, string mountPoint) =>
         new(RulesName, [.. RuleColumns.Select(c => c.Column)],
         [
@@ -108,6 +133,12 @@ public static class MailTables
     // A provider's own name for a conversation runs past a hundred characters, which every answer would pay for.
     private static string ThreadOf(string threadId) =>
         threadId.Length == 0 ? "" : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(threadId)).AsSpan(0, 6));
+}
+
+// Path: under the mount.
+public sealed record ContactRow(string Directory, string Path, IndexedContact Contact)
+{
+    public override string ToString() => nameof(ContactRow);
 }
 
 // File: its name under rules/.

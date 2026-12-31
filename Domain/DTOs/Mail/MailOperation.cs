@@ -16,6 +16,9 @@ public abstract record MailChange(string Id)
     // Null leaves a mark as it is.
     public sealed record Mark(string Id, bool? IsRead, bool? IsFlagged) : MailChange(Id);
 
+    // Null for one that is not there: made then, or removed. Asked one at a time, of the provider's own (IMailContacts).
+    public sealed record OfContact(string Id, MailContact? Was, MailContact? Becomes) : MailChange(Id);
+
     public sealed override string ToString() => GetType().Name;
 }
 
@@ -47,11 +50,15 @@ public enum MailAspect
 
     // Of a folder.
     Parent,
-    Name
+    Name,
+
+    // All of one.
+    Contact
 }
 
-// One thing of a message or of a folder as it was and as it becomes. Number is the message's, or the index's own of the
-// folder; so is a folder one is put in, and a mark is 0 or 1. Turned round it is its undoing.
+// One thing of a message, of a folder or of a contact as it was and as it becomes. Number is the message's or the contact's,
+// 0 for a contact not made yet, or the index's own of the folder; so is a folder one is put in, and a mark is 0 or 1. Turned
+// round it is its undoing.
 [PublicAPI]
 public sealed record MailStep(int Number, MailAspect Of, int Was, int Becomes)
 {
@@ -64,11 +71,21 @@ public sealed record MailStep(int Number, MailAspect Of, int Was, int Becomes)
     // Of a name alone.
     public MailRenaming? Names { get; init; }
 
+    // Of a contact alone.
+    public ContactChange? Contact { get; init; }
+
     public MailStepState State { get; init; }
 
     public bool IsOfAFolder => Of is MailAspect.Parent or MailAspect.Name;
 
-    public MailStep Undoing => new(Number, Of, Becomes, Was) { Names = Names is { } names ? new MailRenaming(names.Becomes, names.Was) : null };
+    public MailStep Undoing => new(Number, Of, Becomes, Was)
+    {
+        Names = Names is { } names ? new MailRenaming(names.Becomes, names.Was) : null,
+        Contact = Contact is { } contact ? new ContactChange(contact.Becomes, contact.Was) : null
+    };
+
+    public static MailStep OfContact(int contact, string? was, string? becomes) =>
+        new(contact, MailAspect.Contact, 0, 0) { Contact = new ContactChange(was, becomes) };
 
     public static MailStep Rename(int folder, string was, string becomes) =>
         new(folder, MailAspect.Name, 0, 0) { Names = new MailRenaming(was, becomes) };
@@ -80,6 +97,13 @@ public sealed record MailStep(int Number, MailAspect Of, int Was, int Becomes)
 public sealed record MailRenaming(string Was, string Becomes)
 {
     public override string ToString() => nameof(MailRenaming);
+}
+
+// A contact as its file holds it (ContactFile); null where it is not there.
+[PublicAPI]
+public sealed record ContactChange(string? Was, string? Becomes)
+{
+    public override string ToString() => nameof(ContactChange);
 }
 
 public enum MailStepState
