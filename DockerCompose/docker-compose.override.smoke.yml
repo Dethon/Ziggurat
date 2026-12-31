@@ -44,6 +44,10 @@ services:
     volumes: ["./volumes/smoke/sugary:/data"]
   mcp-sugary:
     volumes: ["./volumes/smoke/sugary:/data"]
+  mcp-mail-volume:
+    volumes: ["./volumes/smoke/mail:/data"]
+  mcp-mail:
+    volumes: ["./volumes/smoke/mail:/data"]
   mcp-apps-volume:
     volumes: ["./volumes/smoke/apps:/data"]
   # Apps under .localhost: loopback by name, and on plain http a secure context in Chromium (the app

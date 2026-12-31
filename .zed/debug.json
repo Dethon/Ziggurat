@@ -305,5 +305,26 @@
       "command": "dotnet",
       "args": ["build", "$ZED_WORKTREE_ROOT/McpServerTimers/McpServerTimers.csproj", "-c", "Debug"]
     }
+  },
+  {
+    "label": "Local: MCP Mail",
+    "adapter": "netcoredbg",
+    "request": "launch",
+    "program": "$ZED_WORKTREE_ROOT/McpServerMail/bin/Debug/net11.0/McpServerMail.dll",
+    "cwd": "$ZED_WORKTREE_ROOT/McpServerMail",
+    "env": {
+      "DOTNET_ENVIRONMENT": "Local",
+      "MCP__SHAREDSECRET": "local-mcp-secret",
+      "MCP__SECRETS__localhost": "local-mcp-secret",
+      "MCP__AUDIENCE": "localhost",
+      "MCP__AGENTKEYSURL": "http://localhost:5000/internal/jwks",
+      "ASPNETCORE_URLS": "http://localhost:6020",
+      "Accounts__BaseUrl": "http://localhost:5004",
+      "DatabasePath": "$ZED_WORKTREE_ROOT/McpServerMail/.data/mail.db"
+    },
+    "build": {
+      "command": "dotnet",
+      "args": ["build", "$ZED_WORKTREE_ROOT/McpServerMail/McpServerMail.csproj", "-c", "Debug"]
+    }
   }
 ]

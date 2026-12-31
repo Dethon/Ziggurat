@@ -1,0 +1,56 @@
+using Domain.DTOs.Channel;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+
+namespace McpServerMail.Store;
+
+// What is kept of every linked mailbox. A context is opened for one person (MailStore.For) and its query filters keep to
+// their mailboxes in every read, update and delete, so no query has a predicate to forget.
+public sealed class MailDbContext(DbContextOptions<MailDbContext> options) : DbContext(options)
+{
+    // Null is nobody's: the factory's own context, which must say IgnoreQueryFilters to read anything.
+    public Account? Owner { get; init; }
+
+    private string? OwnerUserId => Owner?.UserId;
+    private string? OwnerTenantId => Owner?.TenantId;
+
+    public DbSet<Mailbox> Mailboxes => Set<Mailbox>();
+    public DbSet<Folder> Folders => Set<Folder>();
+    public DbSet<Message> Messages => Set<Message>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        var mailbox = modelBuilder.Entity<Mailbox>();
+        mailbox.HasIndex(m => m.LinkId).IsUnique();
+        mailbox.HasIndex(m => new { m.TenantId, m.UserId, m.Directory }).IsUnique();
+        mailbox.HasQueryFilter(m => m.UserId == OwnerUserId && m.TenantId == OwnerTenantId);
+
+        var folder = modelBuilder.Entity<Folder>();
+        folder.HasIndex(f => new { f.MailboxId, f.ProviderId }).IsUnique();
+        folder.Property(f => f.Role).HasConversion<string>();
+        folder.HasQueryFilter(f => f.Mailbox.UserId == OwnerUserId && f.Mailbox.TenantId == OwnerTenantId);
+
+        var message = modelBuilder.Entity<Message>();
+        message.HasKey(m => new { m.MailboxId, m.Number });
+        message.HasIndex(m => new { m.MailboxId, m.ProviderId }).IsUnique();
+        message.HasIndex(m => new { m.FolderId, m.ReceivedAt });
+        message.Property(m => m.Importance).HasConversion<string>();
+        message.HasOne(m => m.Folder).WithMany().HasForeignKey(m => m.FolderId).OnDelete(DeleteBehavior.SetNull);
+        message.HasQueryFilter(m => m.Mailbox.UserId == OwnerUserId && m.Mailbox.TenantId == OwnerTenantId);
+    }
+
+    // SQLite has no instant of its own and EF will not order by its text form: seconds sort, and mail is timed to one.
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
+        configurationBuilder.Properties<DateTimeOffset>().HaveConversion<InSeconds>();
+
+    private sealed class InSeconds() : ValueConverter<DateTimeOffset, long>(
+        value => value.ToUnixTimeSeconds(), stored => DateTimeOffset.FromUnixTimeSeconds(stored));
+}
+
+// What `dotnet ef migrations add` builds the model from, so the tool never has to boot the server.
+public sealed class MailDesignTimeContextFactory : IDesignTimeDbContextFactory<MailDbContext>
+{
+    public MailDbContext CreateDbContext(string[] args) =>
+        new(new DbContextOptionsBuilder<MailDbContext>().UseSqlite("Data Source=mail.db").Options);
+}

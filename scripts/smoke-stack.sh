@@ -68,8 +68,8 @@ fi
 
 # Every shared server an agent dials at a URL is here, since a session whose configured URL does not
 # answer fails to build; a household's server it names is offline instead, never fatal.
-SERVICES=(redis accounts-volume agent-volume mcp-sugary-volume mcp-apps-volume accounts mcp-idealista
-          mcp-channel-signalr mcp-scheduling mcp-timers mcp-sugary mcp-apps apps-browser apps-runner agent webui observability
+SERVICES=(redis accounts-volume agent-volume mcp-sugary-volume mcp-apps-volume mcp-mail-volume accounts mcp-idealista
+          mcp-channel-signalr mcp-scheduling mcp-timers mcp-sugary mcp-apps mcp-mail apps-browser apps-runner agent webui observability
           caddy)
 
 # Local values for every secret the started servers ask for. The real ones come from the project's
@@ -264,7 +264,7 @@ start_speech() {
 
 case "${1:-}" in
   up)
-    mkdir -p DockerCompose/volumes/smoke/{redis,accounts,agent-keys,sugary,voices,household-migration,caddy_data,caddy_config}
+    mkdir -p DockerCompose/volumes/smoke/{redis,accounts,agent-keys,sugary,mail,voices,household-migration,caddy_data,caddy_config}
     "${DC[@]}" build base-sdk
     "${DC[@]}" build "${SERVICES[@]}"
     if [[ ! -s "$MASTER_KEY" ]]; then

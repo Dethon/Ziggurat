@@ -1,4 +1,5 @@
 using Domain.DTOs;
+using Domain.DTOs.Household;
 using Shouldly;
 
 namespace Tests.Unit.Domain.DTOs;
@@ -14,7 +15,8 @@ public class SharedServersTests
         Timers = "http://mcp-timers:8080/mcp",
         Sugary = "http://mcp-sugary:8080/mcp",
         Idealista = "http://mcp-idealista:8080/mcp",
-        Apps = "http://mcp-apps:8080/mcp"
+        Apps = "http://mcp-apps:8080/mcp",
+        Mail = "http://mcp-mail:8080/mcp"
     };
 
     [Theory]
@@ -43,11 +45,30 @@ public class SharedServersTests
     // or not this deployment runs that shared server.
     [Theory]
     [InlineData("sugary")]
+    [InlineData("mail")]
     public void AnOwnServerNamedAsASharedOne_HasNoName(string endpoint)
     {
         _shared.NameOf(endpoint).ShouldBeNull();
         new SharedServers().NameOf(endpoint).ShouldBeNull();
     }
+
+    // A page a household shares would read each viewer's mail as them, so no name an app could declare reaches it.
+    [Fact]
+    public void TheMailServer_IsKeptFromApps_AndHasNoNameToDeclareItBy()
+    {
+        _shared.KeptFromApps.ShouldBe(["http://mcp-mail:8080/mcp"]);
+        _shared.NameOf("http://mcp-mail:8080/mcp").ShouldBeNull();
+        new SharedServers().KeptFromApps.ShouldBeEmpty();
+    }
+
+    // Each person links their own mailbox or does not: no household feature stands for that.
+    [Fact]
+    public void TheMailServer_IsWithheldByNoFeature() =>
+        _shared.WithheldBy(new FeaturesSection
+        {
+            Scheduling = false, Timers = false, Sugary = false, Idealista = false, Apps = false
+        })
+            .ShouldBe(_shared.All.Except([_shared.Mail!]), ignoreOrder: true);
 
     [Fact]
     public void ASharedServerTheDeploymentDoesNotRun_NamesNothing() =>

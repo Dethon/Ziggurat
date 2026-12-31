@@ -97,6 +97,7 @@ public partial class DeploymentConformanceTests
     [InlineData("mcp-scheduling")]
     [InlineData("mcp-sugary")]
     [InlineData("mcp-apps")]
+    [InlineData("mcp-mail")]
     public void TheAccountsServicesCallers_PresentTheirOwnMcpCredential(string caller)
     {
         var compose = DeploymentFiles.Compose();
@@ -131,7 +132,7 @@ public partial class DeploymentConformanceTests
                 [
                     InternalCallers.SignalR, InternalCallers.Telegram, InternalCallers.Agent,
                     InternalCallers.Idealista, InternalCallers.Scheduling, InternalCallers.Sugary, InternalCallers.Timers,
-                    InternalCallers.Apps
+                    InternalCallers.Apps, InternalCallers.Mail
                 ],
                 ignoreOrder: true);
     }

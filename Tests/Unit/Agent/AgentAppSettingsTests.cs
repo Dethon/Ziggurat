@@ -273,13 +273,14 @@ public class AgentAppSettingsTests
     }
 
     // A built app's manifest declares a shared server by its key here (`asks`: `sugary`, `apps`, …), so each
-    // server's name is the key it is configured under, never its host and port.
+    // server's name is the key it is configured under, never its host and port. One kept from apps has none.
     [Fact]
     public void ASharedServersName_IsItsKeyInTheSettings()
     {
         var shared = BoundConfig().GetSection("sharedServers").Get<SharedServers>()!;
-        var configured = Root()["sharedServers"]!.AsObject().ToList();
+        var configured = Root()["sharedServers"]!.AsObject().Where(s => s.Key != "mail").ToList();
 
+        shared.KeptFromApps.ShouldBe([Root()["sharedServers"]!["mail"]!.GetValue<string>()]);
         configured.Select(s => shared.NameOf(s.Value!.GetValue<string>())).ShouldBe(configured.Select(s => s.Key));
     }
 

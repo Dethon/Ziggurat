@@ -1,0 +1,103 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using Domain.DTOs.Mail;
+
+namespace Domain.Tools.Mail;
+
+// How a message and a mail folder are spelled as one segment of a path. A message's is its date, who and subject for the
+// reader, and its key, which alone finds it. A folder's is its name, percent-encoded only where a path or a glob would
+// read it as something else, so it is never taken for a message's.
+public static partial class MailNames
+{
+    private const string Digits = "0123456789abcdefghijklmnopqrstuvwxyz";
+    private const string DateFormat = "yyyy-MM-dd'T'HHmm";
+
+    // A directory entry holds 255 bytes; these and the date, the key and what joins them stay under it.
+    private const int WhoBytes = 60;
+    private const int SubjectBytes = 120;
+
+    [GeneratedRegex(@"(?:^|\s)~k([0-9a-z]{1,6})$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex KeyAtTheEnd();
+
+    [GeneratedRegex("%(?=[0-9A-Fa-f]{2})", RegexOptions.CultureInvariant)]
+    private static partial Regex ReadAsAnEscape();
+
+    public static string KeyOf(int number)
+    {
+        var digits = new StringBuilder();
+        for (var left = number; left > 0; left /= Digits.Length)
+        {
+            digits.Insert(0, Digits[left % Digits.Length]);
+        }
+
+        return $"~k{digits}";
+    }
+
+    // The number a segment's key names; null for a segment that is no message's.
+    public static int? NumberIn(string segment)
+    {
+        var key = KeyAtTheEnd().Match(segment);
+        var number = key.Success
+            ? key.Groups[1].Value.ToLowerInvariant().Aggregate(0L, (sum, digit) => sum * Digits.Length + Digits.IndexOf(digit))
+            : 0;
+        return number is > 0 and <= int.MaxValue ? (int)number : null;
+    }
+
+    // `sent`: a message in Sent or Drafts is told by whom it is to, since every one is from the mailbox's own person.
+    public static string MessageSegment(IndexedMessage message, TimeZoneInfo zone, bool sent = false)
+    {
+        var date = TimeZoneInfo.ConvertTime(message.ReceivedAt, zone).ToString(DateFormat, CultureInfo.InvariantCulture);
+        var who = sent
+            ? message.To.Length == 0 ? "" : $"To {message.To}"
+            : message.FromName.Length > 0 ? message.FromName : message.FromAddress;
+        var words = string.Join(" - ", new[] { Cut(Plain(who), WhoBytes), Cut(Plain(message.Subject), SubjectBytes) }
+            .Where(part => part.Length > 0));
+        return words.Length == 0 ? $"{date} {KeyOf(message.Number)}" : $"{date} {words} {KeyOf(message.Number)}";
+    }
+
+    public static string FolderSegment(string name)
+    {
+        var escaped = string.Concat(ReadAsAnEscape().Replace(name, "%25").Select(c =>
+            c is '/' or '*' or '?' or '{' or '}' || char.IsControl(c) ? $"%{(int)c:X2}" : c.ToString()));
+        return escaped switch
+        {
+            "" => "%20",
+            "." or ".." => escaped.Replace(".", "%2E", StringComparison.Ordinal),
+            _ when KeyAtTheEnd().IsMatch(escaped) => $"{escaped[..escaped.LastIndexOf('~')]}%7E{escaped[(escaped.LastIndexOf('~') + 1)..]}",
+            _ => escaped
+        };
+    }
+
+    // Somebody else's words, made a stretch of a file name: nothing a path or a glob reads, nothing unseen that could turn
+    // the rest round, and no `~`, which is the key's.
+    private static string Plain(string words) => string.Join(' ', string.Concat(words.EnumerateRunes().Select(rune =>
+            rune.Value is '/' or '\\' or '*' or '?' or '{' or '}' or '~'
+            || Rune.IsControl(rune) || Rune.IsWhiteSpace(rune) ? " "
+            : Rune.GetUnicodeCategory(rune) is UnicodeCategory.Format or UnicodeCategory.OtherNotAssigned ? ""
+            : rune.ToString()))
+        .Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+    private static string Cut(string words, int bytes)
+    {
+        if (Encoding.UTF8.GetByteCount(words) <= bytes)
+        {
+            return words;
+        }
+
+        const string ellipsis = "…";
+        var room = bytes - Encoding.UTF8.GetByteCount(ellipsis);
+        var kept = new StringBuilder();
+        foreach (var rune in words.EnumerateRunes())
+        {
+            if ((room -= rune.Utf8SequenceLength) < 0)
+            {
+                break;
+            }
+
+            kept.Append(rune);
+        }
+
+        return kept.ToString().TrimEnd() + ellipsis;
+    }
+}

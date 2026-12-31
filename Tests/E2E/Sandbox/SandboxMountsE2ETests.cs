@@ -1,12 +1,14 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Channels;
+using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
 using Domain.DTOs.Sugary;
 using Domain.Security;
 using Domain.Tools.FileSystem.Bridge;
+using Domain.Tools.Mail.Vfs;
 using Domain.Tools.Sugary.Vfs;
 using Domain.Tools.Web.Vfs;
 using Infrastructure.Clients;
@@ -22,6 +24,7 @@ using Tests.Integration.Fixtures;
 using Tests.Integration.McpServers;
 using Tests.Unit.Domain.Sugary;
 using Tests.Unit.Domain.Tools.FileSystem.Bridge;
+using Tests.Unit.Domain.Tools.Mail;
 
 namespace Tests.E2E.Sandbox;
 
@@ -149,6 +152,33 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
             call, cts.Token);
 
         Stdout(result).ShouldBe("100.0\npaella then toast\n2\n190.0\nv2.0.1\n", result.ToString());
+    }
+
+    // A mailbox of fifty thousand messages: the whole index is one table a script reads, whose paths the mount opens.
+    // Listed as a directory it is the newest 200, as everywhere.
+    [SkippableFact]
+    public async Task AMailboxsTable_NamesEveryMessagesPath_ToACommand()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+        const int messages = 50_000;
+        var newest = DateTimeOffset.Parse("2026-12-31T12:00:00Z");
+        var mail = new MailFileSystem(
+                new InMemoryMailIndex(messages, newest), new NoMailUpkeep(), TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid"),
+                new DuckDbTableEngine(), new ReadSnapshots(TimeProvider.System))
+            .For(new FileSystemCaller(MailServer.TurnOf(MailServer.Ana), Bridge: null));
+        var call = Mint((mail, "/mail", null));
+
+        var result = await ExecAsync(client,
+            "ls /mail /mail/outlook; ls /mail/outlook/folders/Inbox | wc -l; "
+            + "duckdb -noheader -csv -c \"select count(distinct path) from '/mail/outlook/messages.parquet'\"; "
+            + "duckdb -noheader -list -c \"select path from '/mail/outlook/messages.parquet' order by received limit 1\" "
+            + "| while read -r oldest; do stat -c '%F' \"$oldest\"; done",
+            call, cts.Token);
+
+        Stdout(result).ShouldBe(
+            "/mail:\nREADME.md\noutlook\n\n/mail/outlook:\nfolders\nmessages.parquet\n200\n50000\ndirectory\n", result.ToString());
     }
 
     [SkippableFact]

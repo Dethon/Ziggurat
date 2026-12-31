@@ -3,9 +3,12 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.RegularExpressions;
 using Accounts.Settings;
+using Domain.Contracts;
 using Domain.DTOs.Mail;
+using Domain.Exceptions;
 using Domain.Security;
 using Domain.Security.Sealing;
+using Infrastructure.Clients.Accounts;
 using Microsoft.AspNetCore.WebUtilities;
 using Shouldly;
 using Tests.Integration.Fixtures;
@@ -175,6 +178,25 @@ public partial class LinkedMailboxTests : IAsyncLifetime
     }
 
     // Each refresh replaces the refresh token, so two at once could leave the spent one stored.
+    // The client the mail server asks with: what it is lent, why it is not, and an outage told from both.
+    [Fact]
+    public async Task TheMailServersClient_TellsATokenFromARefusal_AndFromAnOutage()
+    {
+        await using var server = await StartAsync();
+        var (mailbox, ana) = await LinkAsync(server);
+        var client = new LinkedMailboxesClient(new HttpClient { BaseAddress = server.Address }, MailCredential);
+
+        (await client.AllAsync(CancellationToken.None)).ShouldBe([mailbox]);
+        (await client.AccessAsync(Query(mailbox), CancellationToken.None)).Token.ShouldBe(new MailboxToken("outlook-access-1", 3599));
+
+        _outlook.Revoke();
+        var ended = await Should.ThrowAsync<MailboxRefusedException>(() => client.AccessAsync(
+            Query(mailbox, MailboxToken.FingerprintOf("outlook-access-1")), CancellationToken.None));
+        ended.Reason.ShouldBe(MailboxRefusal.Ended);
+        await Should.ThrowAsync<AccountsUnavailableException>(() =>
+            new LinkedMailboxesClient(new HttpClient { BaseAddress = server.Address }, "wrong").AllAsync(CancellationToken.None));
+    }
+
     [Fact]
     public async Task ManyAskingAtOnce_RefreshOnce()
     {

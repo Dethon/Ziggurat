@@ -38,7 +38,7 @@ SERVICES=(
   "agent|Agent|5000|yes|no||--chat Web --reasoning"
   "webui|WebChat|5001|yes|no||"
   "observability|Observability|5003|yes|no||"
-  "accounts|Accounts|5004|yes|no|CALLERS__mcp-apps=$MCP_SECRET|"
+  "accounts|Accounts|5004|yes|no|CALLERS__mcp-apps=$MCP_SECRET;CALLERS__mcp-mail=$MCP_SECRET|"
   "library|McpServerLibrary|6001|no|no||"
   "vault|McpServerVault|6002|no|no||"
   "websearch|McpServerWebSearch|6003|no|no|ASPNETCORE_URLS=|"
@@ -52,6 +52,7 @@ SERVICES=(
   "voice|McpChannelVoice|6015|yes|yes|RedisConnectionString=localhost:6379,password=local-redis-password;Satellites__kitchen-01__Identity=household;Satellites__kitchen-01__Room=Kitchen;Satellites__kitchen-01__WakeWord=hey_jarvis;Satellites__kitchen-01__Address=tcp://127.0.0.1:10800|"
   "timers|McpServerTimers|6016|no|yes|VoiceHub__BaseUrl=http://localhost:6015;Agent__BaseUrl=http://localhost:5000|"
   "apps|McpServerApps|6018|no|no|ASPNETCORE_URLS=;StoragePath=$ROOT/McpServerApps/.data;AppsDomain=apps.localhost|"
+  "mail|McpServerMail|6020|no|no|DatabasePath=$ROOT/McpServerMail/.data/mail.db;Accounts__BaseUrl=http://localhost:5004|"
 )
 
 # Reads the kernel socket table rather than dialling the port. A connect probe

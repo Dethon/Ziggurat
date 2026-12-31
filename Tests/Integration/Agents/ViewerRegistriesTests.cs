@@ -64,6 +64,25 @@ public sealed class ViewerRegistriesTests
         read.Offline.ShouldBe(offline);
     }
 
+    // Whatever the agent that built it reads: a page the household shares would read each viewer's mail as them.
+    [Fact]
+    public async Task ARegistry_LeavesOutWhatIsKeptFromApps()
+    {
+        await using var notes = await FileSystemServerAsync("notes");
+        await using var mail = await FileSystemServerAsync("mail");
+        await using var model = await FakeOpenRouter.StartAsync();
+        var households = new FakeHouseholds();
+        households.Add(Household, Agents(Jonas(notes.Endpoint, mail.Endpoint)));
+        var shared = new SharedServers { Mail = mail.Endpoint };
+
+        await TurnAsync(households, shared, new Dictionary<string, string>(), model);
+        await using var read = await Registries(households, shared).BuildAsync(Viewer(_fran), "jonas", CancellationToken.None);
+
+        model.Requests[^1].SystemPrompt.ShouldNotBeNull().ShouldContain("- `/mail` —");
+        Mounts(read).ShouldBe(["/notes"]);
+        (await read.IsStaleAsync(CancellationToken.None)).ShouldBeFalse();
+    }
+
     // The household changing the agent since the build — a feature turned off, the agent removed — makes
     // the registry stale as it makes an open conversation's agent; a change to another agent does not.
     [Fact]

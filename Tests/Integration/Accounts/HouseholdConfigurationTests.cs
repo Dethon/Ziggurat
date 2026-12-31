@@ -35,6 +35,7 @@ public partial class HouseholdConfigurationTests(RedisFixture redis) : IClassFix
     private const string Sugary = "sugary-credential";
     private const string Timers = "timers-credential";
     private const string Apps = "apps-credential";
+    private const string Mail = "mail-credential";
 
     private const string OpenRouterKey = "sk-or-v1-household-openrouter-key";
     private const string IdealistaKey = "idealista-api-key-of-the-household";
@@ -64,7 +65,8 @@ public partial class HouseholdConfigurationTests(RedisFixture redis) : IClassFix
                 ["mcp-channel-telegram"] = Telegram,
                 ["mcp-sugary"] = Sugary,
                 ["mcp-timers"] = Timers,
-                ["mcp-apps"] = Apps
+                ["mcp-apps"] = Apps,
+                ["mcp-mail"] = Mail
             },
             Redis = new() { ConnectionString = redis.ConnectionString },
             AgentKeysUrl = agentKeysUrl ?? s.AgentKeysUrl,

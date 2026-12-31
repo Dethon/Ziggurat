@@ -49,17 +49,19 @@ public partial class HouseholdConfigurationTests
         bots.ShouldNotContain(IdealistaKey);
     }
 
-    // A timer fires on the calling household's clock.
-    [Fact]
-    public async Task TheTimersServer_ReadsTheSettingsOfTheHouseholdItsCallTokenNames()
+    // A timer fires on the calling household's clock, and a message is dated on it.
+    [Theory]
+    [InlineData(Timers, "mcp-timers")]
+    [InlineData(Mail, "mcp-mail")]
+    public async Task AServerThatNeedsTheZone_ReadsTheSettingsOfTheHouseholdItsCallTokenNames(string credential, string name)
     {
         await using var server = await StartAsync();
         var (household, person) = await server.SeedHouseholdAsync("Casa", "Ana");
         await SetAsync(server, household, HouseholdSections.Settings, """{ "name": "Casa", "timeZone": "America/New_York" }""");
 
-        var answered = await AskAsync<HouseholdConfigAnswer<HouseholdSettings>>(server, Timers, HouseholdConfigProtocol.SettingsView,
-            new HouseholdConfigQuery(CallToken: CallToken("mcp-timers", household, person)));
-        var anotherServers = await PostAsync(server, Timers, HouseholdConfigProtocol.SettingsView,
+        var answered = await AskAsync<HouseholdConfigAnswer<HouseholdSettings>>(server, credential, HouseholdConfigProtocol.SettingsView,
+            new HouseholdConfigQuery(CallToken: CallToken(name, household, person)));
+        var anotherServers = await PostAsync(server, credential, HouseholdConfigProtocol.SettingsView,
             new HouseholdConfigQuery(CallToken: CallToken("mcp-scheduling", household, person)));
 
         answered.Section.TimeZone.ShouldBe("America/New_York");

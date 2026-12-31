@@ -1,6 +1,6 @@
 # A linked mailbox is listed and queried
 
-Status: ready-for-agent
+Status: done
 Blocked by: 02, 04
 
 ## What
@@ -19,16 +19,16 @@ the person whose turn it is, with one directory per linked mailbox.
 
 ## Done when
 
-- [ ] A folder of 50,000 messages: a listing holds 200, newest first, with the total and a pointer to `query`; a date
+- [x] A folder of 50,000 messages: a listing holds 200, newest first, with the total and a pointer to `query`; a date
       glob narrows it; no listing calls the provider.
-- [ ] A `GROUP BY` over 50,000 messages answers inside the engine's time bound.
-- [ ] A key opens its message whatever words stand before it; in a folder it has left, the answer names where it is.
-- [ ] A recursive listing stops at the messages. A mail folder whose name looks like a message's, or holds a `/`, is still
+- [x] A `GROUP BY` over 50,000 messages answers inside the engine's time bound.
+- [x] A key opens its message whatever words stand before it; in a folder it has left, the answer names where it is.
+- [x] A recursive listing stops at the messages. A mail folder whose name looks like a message's, or holds a `/`, is still
       told apart and reached.
-- [ ] Nobody signed in is `permission_denied`; with no mailbox linked, the answer says where to link one. Neither looks
+- [x] Nobody signed in is `permission_denied`; with no mailbox linked, the answer says where to link one. Neither looks
       like an empty mailbox.
-- [ ] One person's call never reaches another's rows, in the same household or not.
-- [ ] A sandbox command lists `/mail`, and reads from `messages.parquet` the paths of all 50,000. A built app does not see
+- [x] One person's call never reaches another's rows, in the same household or not.
+- [x] A sandbox command lists `/mail`, and reads from `messages.parquet` the paths of all 50,000. A built app does not see
       `/mail`.
-- [ ] No log line or metric holds a subject, an address, a statement or a file name.
-- [ ] Unlinking removes that mailbox's index.
+- [x] No log line or metric holds a subject, an address, a statement or a file name.
+- [x] Unlinking removes that mailbox's index.

@@ -1,0 +1,72 @@
+using Domain.DTOs.Mail;
+
+namespace McpServerMail.Store;
+
+// A mailbox its person linked. LinkId is the accounts service's own id of the link: linked anew after an unlinking, it is
+// another mailbox here.
+public sealed class Mailbox
+{
+    public int Id { get; set; }
+    public required string LinkId { get; init; }
+    public required string TenantId { get; init; }
+    public required string UserId { get; init; }
+    public required string Provider { get; init; }
+    public required string Address { get; set; }
+
+    // Its place under /mail, never changed while it is linked, so a path the person was told goes on working.
+    public required string Directory { get; init; }
+
+    // Its provider ended the sign-in, or its person is disabled or their household suspended: nothing is asked for it, and
+    // nothing kept of it is deleted.
+    public bool Ended { get; set; }
+    public bool Stopped { get; set; }
+
+    // The last number a message of it was given. It only grows, so a key never comes to name another message.
+    public int LastNumber { get; set; }
+
+    public DateTimeOffset? FoldersAt { get; set; }
+}
+
+public sealed class Folder
+{
+    public int Id { get; set; }
+    public int MailboxId { get; init; }
+    public Mailbox Mailbox { get; init; } = null!;
+    public required string ProviderId { get; init; }
+    public string? ParentId { get; set; }
+    public required string Name { get; set; }
+    public MailFolderRole? Role { get; set; }
+
+    // Where the provider's changes to it are read on from; null before its first page.
+    public string? Cursor { get; set; }
+    public bool IsCopied { get; set; }
+    public DateTimeOffset? CopiedBackTo { get; set; }
+}
+
+public sealed class Message
+{
+    public int MailboxId { get; init; }
+    public Mailbox Mailbox { get; init; } = null!;
+    public int Number { get; init; }
+    public required string ProviderId { get; init; }
+
+    // Null once it left the mailbox. The row stays for a while (LeftAt), since a move is told as leaving one folder and
+    // arriving in another, in either order, and its key has to outlive that.
+    public int? FolderId { get; set; }
+    public Folder? Folder { get; init; }
+    public DateTimeOffset? LeftAt { get; set; }
+
+    public string ThreadId { get; set; } = "";
+    public DateTimeOffset ReceivedAt { get; set; }
+    public string FromName { get; set; } = "";
+    public string FromAddress { get; set; } = "";
+    public string To { get; set; } = "";
+    public string Cc { get; set; } = "";
+    public string Subject { get; set; } = "";
+    public bool IsRead { get; set; }
+    public bool IsFlagged { get; set; }
+    public bool IsDraft { get; set; }
+    public bool HasAttachments { get; set; }
+    public MailImportance Importance { get; set; } = MailImportance.Normal;
+    public string Categories { get; set; } = "";
+}

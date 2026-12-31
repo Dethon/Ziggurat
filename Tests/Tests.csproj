@@ -70,6 +70,7 @@
     <ProjectReference Include="..\McpServerScheduling\McpServerScheduling.csproj" />
     <ProjectReference Include="..\McpServerTimers\McpServerTimers.csproj" />
     <ProjectReference Include="..\McpServerSugary\McpServerSugary.csproj" />
+    <ProjectReference Include="..\McpServerMail\McpServerMail.csproj" />
     <ProjectReference Include="..\McpServerApps\McpServerApps.csproj" />
     <ProjectReference Include="..\Observability\Observability.csproj" />
     <ProjectReference Include="..\Mcp.Hosting\Mcp.Hosting.csproj" />

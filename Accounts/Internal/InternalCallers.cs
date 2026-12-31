@@ -28,7 +28,7 @@ public static class InternalCallers
     // person's channel: tunnel credentials are what it may ask about, and nothing else may.
     public const string Agent = "agent";
 
-    // The mail server, which alone is lent a way into the mailboxes people linked, and asks about nothing else.
+    // The mail server, which alone is lent a way into the mailboxes people linked. Of a household it asks the zone alone.
     public const string Mail = "mcp-mail";
 
     // Not a channel either: what the mail server asks about, in the same table for the same reason.
@@ -97,6 +97,7 @@ public static class InternalCallers
             HouseholdConfigProtocol.SugaryOffView
         ],
         [Timers] = [HouseholdConfigProtocol.SettingsView],
+        [Mail] = [HouseholdConfigProtocol.SettingsView],
         // Only the household's own agents build apps: the apps server checks a turn's agent against them.
         // The spaces say which of its apps the household shares (app spaces), so every member may open one
         // and none is deleted while shared. The app asks say how many asks a day each app may send, the app

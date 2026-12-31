@@ -92,7 +92,7 @@ public class SugaryWholeReadTests
 
         minute.ShouldBeGreaterThan(31, "readings landed between several chunks");
         bytes.Length.ShouldBe((int)size, "the size info gave is the size the read returned");
-        (await SugaryServer.ParquetRowsAsync(bytes)).Count.ShouldBe(30);
+        (await ParquetRows.OfAsync(bytes)).Count.ShouldBe(30);
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public class SugaryWholeReadTests
         var bytes = await ReadOnAsync(server, []);
 
         bytes.Length.ShouldBe((int)size);
-        (await SugaryServer.ParquetRowsAsync(bytes)).Count.ShouldBe(31);
+        (await ParquetRows.OfAsync(bytes)).Count.ShouldBe(31);
     }
 
     // Two commands reading the same file at once: the second starts after a reading landed, while the
@@ -136,8 +136,8 @@ public class SugaryWholeReadTests
         var second = await ReadOnAsync(server, []);
         var whole = await ReadOnAsync(server, first);
 
-        (await SugaryServer.ParquetRowsAsync(whole)).Count.ShouldBe(30);
-        (await SugaryServer.ParquetRowsAsync(second)).Count.ShouldBe(31);
+        (await ParquetRows.OfAsync(whole)).Count.ShouldBe(30);
+        (await ParquetRows.OfAsync(second)).Count.ShouldBe(31);
     }
 
     // What was saved a moment ago is in the very next read: a finished read's version serves nobody else.
@@ -151,7 +151,7 @@ public class SugaryWholeReadTests
         await server.SaveAsync(Reading(30, 300));
         var bytes = await ReadOnAsync(server, []);
 
-        (await SugaryServer.ParquetRowsAsync(bytes)).Count.ShouldBe(31);
+        (await ParquetRows.OfAsync(bytes)).Count.ShouldBe(31);
     }
 
     // A read that stops part way and comes back after its version is gone cannot be finished from

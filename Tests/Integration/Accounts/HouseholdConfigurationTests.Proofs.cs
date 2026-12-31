@@ -134,6 +134,9 @@ public partial class HouseholdConfigurationTests
         (Scheduling, HouseholdConfigProtocol.AppsFeatureView),
         (Apps, HouseholdConfigProtocol.SettingsView),
         (Apps, HouseholdConfigProtocol.IdealistaView),
+        (Mail, HouseholdConfigProtocol.IdealistaView),
+        (Mail, HouseholdConfigProtocol.AgentView),
+        (Mail, HouseholdConfigProtocol.AgentNamesView),
     ];
 
     // One service for every pair: a refusal changes nothing, so the next caller finds what the first did,

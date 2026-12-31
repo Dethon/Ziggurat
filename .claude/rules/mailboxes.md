@@ -5,7 +5,10 @@ paths:
   - "Accounts/Pages/MailboxPages.cs"
   - "Accounts/Internal/MailboxesApi.cs"
   - "Domain/DTOs/Mail/**"
+  - "Domain/Tools/Mail/**"
+  - "McpServerMail/**"
   - "Tests/Integration/Fixtures/FakeOutlook.cs"
+  - "Tests/Integration/Fixtures/FakeGraph.cs"
 ---
 
 # Linked mailboxes
@@ -16,8 +19,16 @@ paths:
 - **The callback's address is registered with Microsoft** (README, "Outlook mailboxes"): moving the route breaks every deployment's app.
 - A sign-in is sealed for household + person + mailbox, under the household's data key: `rewrap-household-keys` opens each one too.
 
+## The mail server
+
+- **A message's key is its own for good**: found by it in any folder, never given to another message, and kept through a move or a folder copied again. Numbers begin at random per linked mailbox, since an old conversation may hold keys of an index that is gone.
+- **No path of `/mail` leads an app to mail**: `SharedServers.KeptFromApps` keeps the server out of `ViewerRegistries` and gives it no name an ask could declare.
+- **Nothing a person or a sender wrote reaches a log or a metric**: not a subject, an address, a folder's name or a statement. The mount says so of itself (`IsPersonal`), and the agent measures its failures by code alone.
+- An `IMailProvider` answers `MailProviderContract`. `FakeGraph` answers as the real one was seen to; what it is taught, try on the test account first.
+
 ## Microsoft, as seen on 2026-12-31 with a personal account
 
 - It consents to an app nobody verified, and answers no lifetime for the refresh token. A replaced one still refreshes.
 - There is no address to end a sign-in at: only the person removes the app, on their Microsoft account.
 - An ended sign-in is `invalid_grant`; a wrong or expired app secret is `invalid_client`, which linking again does not mend.
+- Folder changes come newest first, 512 a page at most, and name only what changed; a message's size cannot be asked there. `/me/mailFolders/delta` answers every folder at any depth, with `wellKnownName`.
