@@ -102,7 +102,14 @@ public sealed partial class ChatHubTopicVisibilityTests
         {
             foreach (var method in new[] { "OnTopicChanged", SideChatNews })
             {
-                connection.On<TopicChangedNotification>(method, n => told.Enqueue((page, method, n.ChangeType, n.TopicId)));
+                connection.On<TopicChangedNotification>(method, n =>
+                {
+                    // What sharing the main chat told them may come only now.
+                    if (n.TopicId != main.TopicId)
+                    {
+                        told.Enqueue((page, method, n.ChangeType, n.TopicId));
+                    }
+                });
             }
         }
 
