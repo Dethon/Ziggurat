@@ -199,10 +199,10 @@ public sealed class MultiAgentFactory(
         var spawner = serviceProvider?.GetService<ISubAgentSpawner>();
 
         // A worker's run is kept where its parent's history is, and only there: a host with no store
-        // (a harness) runs each worker once, as every host did before runs were kept. A stand-in keeps
-        // none either, so its answer names no run that nothing could continue.
-        var keepsRuns = spec.KeepsHistory && spawner is null
-                        && serviceProvider?.GetService<IThreadStateStore>() is not null;
+        // (a harness) runs each worker once, as every host did before runs were kept. A stand-in says
+        // whether it keeps its own, so no answer names a run that nothing could continue.
+        var keepsRuns = spec.KeepsHistory
+                        && (spawner?.KeepsRuns ?? serviceProvider?.GetService<IThreadStateStore>() is not null);
         var spawn = new SpawnContext(
             spec.ConversationId, spec.UserId, spec.WhitelistPatterns, spec.UsesOutposts,
             spec.Model, spec.ProviderRouting, spec.TenantId, spec.WithheldServers, spec.TimeZone, spec.Key,

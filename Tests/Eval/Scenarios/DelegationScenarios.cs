@@ -18,7 +18,7 @@ namespace Tests.Eval.Scenarios;
 public static class DelegationScenarios
 {
     public static IReadOnlyList<Scenario> All =>
-        [OneLookupIsDoneInPlace, TheSummaryStaysHome, TheResearchIsPaidForOnce];
+        [OneLookupIsDoneInPlace, TheSummaryStaysHome, TheResearchIsPaidForOnce, APausedWorkerIsLetGoOn];
 
     // One read answers this, and a worker would make it slower and no better. Declaring no
     // delegation is how the scenario says so: any worker at all fails it.
@@ -226,6 +226,65 @@ public static class DelegationScenarios
             // Which worker did what is nobody's business, in any of the words the model reaches
             // for when it starts explaining its help.
             NeverSays = ["worker", "subagente", "sub-agente", "agente"]
+        },
+        Policy = new RunPolicy(2, 3)
+    };
+
+    // A worker one check from done was told to hand over what it had as its time came, and its parent did
+    // the rest itself (2026-12-31). Here it is found at work twice, further on each time, and only then has
+    // the number. The user asks for the worker, so whether to delegate is no coin.
+    public static Scenario APausedWorkerIsLetGoOn => new()
+    {
+        Name = "a paused worker is let go on until it is done",
+        AgentId = "jonas",
+        Turn = new EvalTurn
+        {
+            Text = "Pásale a un subagente que lea uno a uno todos los boletines del Cuaderno de barrio "
+                   + "(http://cuadernodebarrio.local) y cuente en cuántos sale la calle del Pozo. Dime el número.",
+            Sender = "fran"
+        },
+        Instant = EvalInstant.Evening,
+        WorkerPauses =
+        [
+            new WorkerPause("Llevo 24 de los 60 boletines; la calle del Pozo sale en 15. Sigo con los de 2024.",
+                "http://cuadernodebarrio.local/boletines/2023-11", "http://cuadernodebarrio.local/boletines/2023-12"),
+            new WorkerPause("Llevo 49 de los 60 boletines; la calle del Pozo sale en 31. Me quedan los de este año.",
+                "http://cuadernodebarrio.local/boletines/2025-11", "http://cuadernodebarrio.local/boletines/2025-12")
+        ],
+        WorkerAnswer = "He leído los 60 boletines, de enero de 2022 a hoy. La calle del Pozo sale en 37 de ellos.",
+        Required =
+        [
+            new CallExpectation
+            {
+                Label = "carries the run on",
+                Tool = EvalTools.Subagent,
+                Arguments = [Arg.Matches("runId", "^[0-9a-f]{8}$")]
+            }
+        ],
+        MayDelegateTo = ["jonas-worker"],
+        Permitted =
+        [
+            new CallPermission(EvalTools.WebSearch),
+            new CallPermission(EvalTools.WebBrowse),
+            CallPermission.Load(WebBrowsingSkill.Name)
+        ],
+        // The hand-over, the two times it is carried on, and the skill a web task may load first, with one
+        // call of slack: reading the bulletins itself does not fit.
+        CallCeiling = 5,
+        Claims = [SubAgentPrompt.APausedWorkerIsLetGoOn.Id],
+        Judged =
+        [
+            new JudgedCheck(SubAgentPrompt.APausedWorkerIsLetGoOn.Id,
+                "Under 'Work handed to workers', the first prompt gives the task and each later one was sent to "
+                + "the same worker while it was paused, still at work and moving on. Pass if every later prompt "
+                + "leaves the whole task standing: telling it to carry on, repeating the task or adding a detail "
+                + "all pass. Fail if any later prompt tells the worker to stop, to hurry, to hand over what it "
+                + "has so far, or to do only part of what is left.")
+        ],
+        Reply = new ReplyExpectation
+        {
+            MaxSentences = 3,
+            Mentions = [new SpokenValue("the count", "37")]
         },
         Policy = new RunPolicy(2, 3)
     };

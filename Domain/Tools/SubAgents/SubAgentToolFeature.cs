@@ -6,7 +6,8 @@ using Microsoft.Extensions.AI;
 namespace Domain.Tools.SubAgents;
 
 public class SubAgentToolFeature(
-    SubAgentRegistryOptions registryOptions) : IDomainToolFeature
+    SubAgentRegistryOptions registryOptions,
+    TimeProvider? timeProvider = null) : IDomainToolFeature
 {
     private const string Feature = "subagents";
 
@@ -16,7 +17,7 @@ public class SubAgentToolFeature(
 
     public IEnumerable<AIFunction> GetTools(FeatureConfig config)
     {
-        var runTool = new SubAgentRunTool(registryOptions, config);
+        var runTool = new SubAgentRunTool(registryOptions, config, timeProvider);
         // A worker can read anything the calls written before it changed, so it waits for
         // those, and a change written after it waits for the worker. Workers handed out in one
         // message are parts the model has already called independent: they run side by side,

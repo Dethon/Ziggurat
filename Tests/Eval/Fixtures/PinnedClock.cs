@@ -11,4 +11,11 @@ public sealed class PinnedClock(FakeTimeProvider clock) : TimeProvider
     public override DateTimeOffset GetUtcNow() => clock.GetUtcNow();
 
     public override TimeZoneInfo LocalTimeZone => clock.LocalTimeZone;
+
+    private long _passed;
+
+    // Time gone by for whoever measures it, with nobody waiting it out: the half hour a canned worker took.
+    public void Pass(TimeSpan time) => Interlocked.Add(ref _passed, (long)(time.TotalSeconds * TimestampFrequency));
+
+    public override long GetTimestamp() => base.GetTimestamp() + Interlocked.Read(ref _passed);
 }

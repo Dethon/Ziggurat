@@ -118,6 +118,9 @@ public sealed class EvalStack : IAsyncDisposable
     // range, and a scenario asserting a range asserts almost nothing.
     public FakeTimeProvider Clock { get; private set; } = null!;
 
+    // The agent's own, which a canned worker's hours pass on.
+    private PinnedClock AgentClock { get; set; } = null!;
+
     public IAgentFactory Factory { get; private set; } = null!;
 
     // The files the turn's channel holds, answered at the fetch hydration makes (EvalAttachments).
@@ -161,7 +164,6 @@ public sealed class EvalStack : IAsyncDisposable
         var stack = new EvalStack
         {
             VoiceHub = new FakeVoiceHub([.. scenario.Satellites ?? Roster]),
-            Workers = new CannedSubAgents(scenario.WorkerAnswer),
             Memory = new EvalMemory(scenario.Remembered),
             Home = new FakeHomeAssistant(scenario.Devices),
             Clock = new FakeTimeProvider(
@@ -171,6 +173,8 @@ public sealed class EvalStack : IAsyncDisposable
         // Madrid, because the deployment's satellites are there and a scheduled time is only exact
         // once the zone is. The provider carries it so every server and the turn decoration agree.
         stack.Clock.SetLocalTimeZone(TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid"));
+        stack.AgentClock = new PinnedClock(stack.Clock);
+        stack.Workers = new CannedSubAgents(scenario.WorkerAnswer, scenario.WorkerPauses, stack.AgentClock);
         stack.VoiceHub.Ringing = scenario.Turn.Ringing;
         stack.Attachments = new EvalAttachments(scenario.Turn);
 
@@ -638,7 +642,7 @@ public sealed class EvalStack : IAsyncDisposable
         // interface resolves through.
         services.Replace(ServiceDescriptor.Singleton(capabilities));
         // The scenario's instant, so the prompt's "today is" is the day the turn is stamped with.
-        services.Replace(ServiceDescriptor.Singleton<TimeProvider>(new PinnedClock(Clock)));
+        services.Replace(ServiceDescriptor.Singleton<TimeProvider>(AgentClock));
 
         // Who an app's reads are for, vouched for by the suite's accounts service, since there is none here to ask.
         if (Apps is not null)

@@ -21,6 +21,7 @@ claims:
 - subagents.prompt-is-self-contained: A delegated prompt carries every url, name and requirement the task needs, because the worker has no conversation history.
 - subagents.success-criteria-are-stated: A delegated prompt says what a good result looks like.
 - subagents.the-result-is-not-redone: A worker's answer is answered from, never re-run just to confirm it; the parent fetches only what the answer lacks.
+- subagents.a-paused-worker-is-let-go-on: A worker paused while still at work is carried on with its task as it stands unless there is a reason to stop it or take over, and the time it has taken is not one.
 - subagents.answer-is-synthesised: The reply answers from the workers' combined output rather than pasting it back, and is no longer for having been delegated.
 - subagents.no-worker-is-named: The reply never says which worker did what.
 ---
@@ -46,8 +47,10 @@ to end, a long chain of tool calls — can go to a worker.
   requirement in the prompt, and say what a good result looks like.
 - **Trust the result**: a worker's answer is your material, never a lead to verify. Do not
   re-run or spot-check its work with your own calls — that pays for the work twice. When
-  the reply needs something the worker did not bring back, go get exactly that and
+  the reply needs something a finished worker did not bring back, go get exactly that and
   nothing more.
+- **A paused worker is still working**, however long it has taken. Usually, let it go on with
+  its task as it stands; redirect it, stop it or take over when you see a reason to.
 - **Synthesise**: answer the user from the workers' combined output rather than pasting it
   back, at the length the question warrants, and never say which worker did what.
   In a written reply, lead with the conclusion; when your reply is read aloud, give
