@@ -13,7 +13,8 @@ namespace Domain.Tools.SubAgents;
 
 public class SubAgentRunTool(
     SubAgentRegistryOptions registryOptions,
-    FeatureConfig featureConfig)
+    FeatureConfig featureConfig,
+    TimeProvider? timeProvider = null)
 {
     public const string Name = "run_subagent";
 
@@ -24,6 +25,7 @@ public class SubAgentRunTool(
     private const string CarryOn = "Call again with its runId and no prompt to have it carry on from where it stopped.";
 
     private readonly SubAgentDefinition[] _profiles = registryOptions.SubAgents;
+    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
     public string Description
     {
@@ -35,6 +37,8 @@ public class SubAgentRunTool(
                     Runs a task on a subagent with a fresh context and returns the result. A result that
                     names a runId can be continued: pass that runId and the same subagent carries on,
                     everything it did still in view, with its task or with the new prompt you give it.
+                    A long task comes back "paused" now and then: the subagent is still at work, and carries
+                    on once you name its runId.
                     Available subagents:
                     {profileList}
                     """;
@@ -89,19 +93,29 @@ public class SubAgentRunTool(
 
         WorkerRunKey? run = kept is { } parent ? new WorkerRunKey(parent, runId ?? WorkerRunKey.NewRunId()) : null;
         List<AgentResponseUpdate> said = [];
+        IReadOnlyList<ChatMessage> before = [];
+
+        // Its time over, a worker is stopped as a steered turn is: once the step under way is done, so no work
+        // is lost, and the model is not asked for another. The limit is for a step that does not end.
+        var pause = new TurnSteering();
+        var began = _time.GetTimestamp();
+        using var limit = new CancellationTokenSource(profile.PauseAfter + profile.MaxStep, _time);
+        using var working = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
+        await using var due = _time.CreateTimer(_ => pause.Steer(), null, profile.PauseAfter, Timeout.InfiniteTimeSpan);
         try
         {
             await using var agent = featureConfig.SubAgentFactory(profile, run);
             var session = run is { } keptAs
                 ? await agent.DeserializeSessionAsync(JsonSerializer.SerializeToElement(keptAs.ToString()), null, ct)
                 : null;
-            if (runId is not null && (session is null || (await agent.GetHistoryAsync(session, ct)).Count == 0))
+            if (runId is not null)
             {
-                return NoSuchRun(profile, runId);
+                before = session is null ? [] : await agent.GetHistoryAsync(session, ct);
+                if (before.Count == 0)
+                {
+                    return NoSuchRun(profile, runId);
+                }
             }
-
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeoutCts.CancelAfter(TimeSpan.FromSeconds(profile.MaxExecutionSeconds));
 
             var activity = WorkerActivity.Of(arguments);
             var userMessage = new ChatMessage(ChatRole.User, string.IsNullOrWhiteSpace(prompt) ? CarryOnPrompt : prompt);
@@ -131,7 +145,7 @@ public class SubAgentRunTool(
             try
             {
                 await foreach (var update in agent.RunStreamingAsync(
-                                   [userMessage], session, cancellationToken: timeoutCts.Token))
+                                   [userMessage], session, new TurnRunOptions { Steering = pause }, working.Token))
                 {
                     said.Add(update);
                     activity?.Say(steps.Read(update.Contents));
@@ -142,6 +156,11 @@ public class SubAgentRunTool(
                 activity?.Say(steps.End());
             }
 
+            if (pause.IsSteered && StoppedBetweenSteps(said))
+            {
+                return Paused(cutShort: false);
+            }
+
             var result = new JsonObject
             {
                 ["status"] = "completed",
@@ -149,16 +168,9 @@ public class SubAgentRunTool(
             };
             return Named(result, run?.RunId);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)
         {
-            // What it did before the time ran out is kept on its run, so the run is named: the rest can
-            // be asked of the same worker rather than started over.
-            return Named(
-                ToolError.Create(
-                    ToolError.Codes.Timeout,
-                    $"Subagent '{profile.Id}' exceeded its maximum execution time of {profile.MaxExecutionSeconds}s",
-                    run is null ? null : CarryOn),
-                run?.RunId);
+            return Paused(cutShort: true);
         }
         catch (Exception ex)
         {
@@ -169,7 +181,26 @@ public class SubAgentRunTool(
                 ToolError.Create(ToolError.Codes.InternalError, ex.Message, carriesOn is null ? null : CarryOn),
                 carriesOn?.RunId);
         }
+
+        // What it did is kept on its run, so the run is named and the same worker goes on with it. Where no run
+        // is kept nothing could, and the work ends here.
+        JsonObject Paused(bool cutShort)
+        {
+            var worked = _time.GetElapsedTime(began);
+            return run is null
+                ? ToolError.Create(
+                    ToolError.Codes.Timeout,
+                    $"Subagent '{profile.Id}' was still at work after {worked.TotalMinutes:0} minutes and was stopped; its run is not kept, so it cannot be carried on")
+                : Named(PausedRun.Of(before, said.ToAgentResponse().Messages, worked, cutShort), run.Value.RunId);
+        }
     }
+
+    // A run that ends on what a tool answered was stopped before its worker read it; one that ends on the
+    // worker's own words was done, whatever the clock said meanwhile.
+    private static bool StoppedBetweenSteps(IEnumerable<AgentResponseUpdate> said) =>
+        said.SelectMany(u => u.Contents)
+            .LastOrDefault(c => c is FunctionCallContent or FunctionResultContent or TextReasoningContent or TextContent { Text.Length: > 0 })
+            is FunctionResultContent;
 
     private static JsonObject Named(JsonObject answer, string? run)
     {

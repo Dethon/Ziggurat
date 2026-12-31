@@ -111,6 +111,6 @@ public static class ToolSteps
         }
     }
 
-    private static string Cut(string text, int max) =>
+    public static string Cut(string text, int max) =>
         text.Length <= max ? text : $"{text[..max]}… [{text.Length - max:N0} more characters]";
 }

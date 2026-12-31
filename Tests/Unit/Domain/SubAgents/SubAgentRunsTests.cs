@@ -179,21 +179,7 @@ public class SubAgentRunsTests
         again["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.ConversationExpired);
     }
 
-    [Fact]
-    public async Task ARunThatRanOutOfTime_NamesItself_SoItCanBeContinued()
-    {
-        _worker.Hangs = true;
-        var tool = new SubAgentRunTool(
-            new SubAgentRegistryOptions { SubAgents = [_profile with { MaxExecutionSeconds = 0 }] },
-            new FeatureConfig(SubAgentFactory: Build, RunsKeptUnder: _parent));
-
-        var result = await tool.RunAsync("researcher", "find it", arguments: Called("call-1"));
-
-        result["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.Timeout);
-        result["runId"].ShouldNotBeNull();
-    }
-
-    // Kept as far as it got, as one out of time is.
+    // Kept as far as it got, as one paused is (SubAgentPauseTests).
     [Fact]
     public async Task ARunThatFailedPartWay_NamesItself_SoItCanBeContinued()
     {
@@ -227,7 +213,6 @@ public class SubAgentRunsTests
         public string? OpenedUnder { get; private set; }
         public List<ChatMessage> Asked { get; } = [];
         public IReadOnlyList<ChatMessage> Kept { get; set; } = [];
-        public bool Hangs { get; set; }
         public Exception? FailsWith { get; set; }
 
         public void Says(params AIContent[] contents) => _says = contents;
@@ -265,11 +250,7 @@ public class SubAgentRunsTests
             AgentRunOptions? options = null, [EnumeratorCancellation] CancellationToken ct = default)
         {
             Asked.AddRange(messages);
-            if (Hangs)
-            {
-                await Task.Delay(Timeout.Infinite, ct);
-            }
-
+            await Task.Yield();
             foreach (var content in _says)
             {
                 yield return new AgentResponseUpdate { Role = ChatRole.Assistant, Contents = [content] };
