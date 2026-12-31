@@ -25,10 +25,10 @@ public interface IMailDrafts
         Account owner, IndexedMailbox mailbox, KeptDraft draft, DraftFile what, WrittenDraft? asRead, CancellationToken ct);
 
     // `instead`: the file it takes the place of.
-    Task<DraftEnd> AttachAsync(
+    Task<ChangeEnd> AttachAsync(
         Account owner, IndexedMailbox mailbox, KeptDraft draft, string name, byte[] bytes, AttachedFile? instead, CancellationToken ct);
 
-    Task<DraftEnd> DetachAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, AttachedFile file, CancellationToken ct);
+    Task<ChangeEnd> DetachAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, AttachedFile file, CancellationToken ct);
 
     // All that would go if it were sent now. Null where it is a draft no more.
     Task<DraftToSend?> ToSendAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, CancellationToken ct);
@@ -45,7 +45,7 @@ public sealed record DraftToSend(DraftFile File, IReadOnlyList<MailAttachment> F
 }
 
 // What came of a draft, and how it is now. IsTheirs: its person changed it since it was written here.
-public sealed record WrittenDraft(DraftEnd End, DraftFile? File = null)
+public sealed record WrittenDraft(ChangeEnd End, DraftFile? File = null)
 {
     public string Version { get; init; } = "";
     public bool IsTheirs { get; init; }

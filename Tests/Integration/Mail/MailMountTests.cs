@@ -29,7 +29,7 @@ public class MailMountTests
         (await server.ListAsync("/", "*")).ShouldBe(["/README.md", "/outlook/"]);
         (await server.ListAsync("/outlook", "*")).ShouldBe(
         [
-            "/outlook/messages.parquet", "/outlook/drafts/", "/outlook/operations/", "/outlook/folders/", "/outlook/move", "/outlook/mark", "/outlook/new_folder", "/outlook/undo"
+            "/outlook/messages.parquet", "/outlook/drafts/", "/outlook/operations/", "/outlook/folders/", "/outlook/rules/", "/outlook/move", "/outlook/mark", "/outlook/new_folder", "/outlook/undo"
         ]);
         (await server.ListAsync("/outlook/folders", "*")).ShouldBe(
         [
@@ -201,6 +201,25 @@ public class MailMountTests
 
         (await server.RowsAsync("select subject from messages")).ShouldBe(["after"]);
         (await server.InfoAsync($"/outlook/folders/Bandeja de entrada/{key}"))["exists"]!.GetValue<bool>().ShouldBeFalse();
+    }
+
+    // A computer's clock is set back now and then, by itself.
+    [Fact]
+    public async Task WithTheClockSetBack_WhatWasLinkedAndWhatCameSince_IsReadAllTheSame()
+    {
+        await using var server = await MailServer.StartAsync();
+        var (link, mailbox) = server.Links.Link(MailServer.Ana);
+        mailbox.Receive("before", _noon);
+        await server.CopyAsync();
+
+        server.Clock.Advance(TimeSpan.FromMinutes(-30));
+        mailbox.Receive("since", _noon);
+        (await server.RowsAsync("select subject from messages order by subject")).ShouldBe(["before", "since"]);
+
+        server.Links.Unlink(link);
+        server.Links.Link(MailServer.Ana).Mailbox.Receive("after", _noon);
+        await server.CopyAsync();
+        (await server.RowsAsync("select subject from messages")).ShouldBe(["after"]);
     }
 
     // Nothing runs for somebody disabled, and their mail is there when they are back.

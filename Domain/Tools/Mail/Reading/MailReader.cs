@@ -75,7 +75,7 @@ public sealed class MailReader(IMailIndex index, IMailProviders providers, IMail
             return [];
         }
 
-        var bodies = await ProviderOf(owner, mailbox).BodiesAsync([.. messages.Select(message => message.ProviderId)], ct);
+        var bodies = await providers.Open(owner, mailbox).BodiesAsync([.. messages.Select(message => message.ProviderId)], ct);
         return
         [
             .. messages.Zip(bodies)
@@ -91,13 +91,13 @@ public sealed class MailReader(IMailIndex index, IMailProviders providers, IMail
     public async Task<IReadOnlyList<AttachedFile>?> AttachedAsync(
         Account owner, IndexedMailbox mailbox, IndexedMessage message, CancellationToken ct) =>
         _attached.TryGetValue((mailbox.Id, message.Number), out var kept) && clock.GetUtcNow() < kept.Until ? kept.Files
-        : await ProviderOf(owner, mailbox).AttachmentsAsync(message.ProviderId, ct) is { } attachments ? Keep(mailbox, message, attachments)
+        : await providers.Open(owner, mailbox).AttachmentsAsync(message.ProviderId, ct) is { } attachments ? Keep(mailbox, message, attachments)
         : null;
 
     // Null where it is not there any more, or is only a link.
     public async Task<byte[]?> FileAsync(
         Account owner, IndexedMailbox mailbox, IndexedMessage message, AttachedFile file, TimeZoneInfo zone, CancellationToken ct) =>
-        await ProviderOf(owner, mailbox).OpenAsync(message.ProviderId, file.It, ct) switch
+        await providers.Open(owner, mailbox).OpenAsync(message.ProviderId, file.It, ct) switch
         {
             AttachmentContent.File content => content.Bytes,
             AttachmentContent.Message content => MailPages.AttachedMessage(
@@ -109,13 +109,10 @@ public sealed class MailReader(IMailIndex index, IMailProviders providers, IMail
     public async Task<FoundMail> SearchAsync(
         Account owner, IndexedMailbox mailbox, IReadOnlyList<string> words, IReadOnlyList<IndexedFolder> folders, CancellationToken ct)
     {
-        var found = await ProviderOf(owner, mailbox).SearchAsync(words, [.. folders.Select(folder => folder.ProviderId)], ct);
+        var found = await providers.Open(owner, mailbox).SearchAsync(words, [.. folders.Select(folder => folder.ProviderId)], ct);
         var known = await index.FindAsync(owner, mailbox.Id, found.Ids, ct);
         return new FoundMail(known, found.Ids.Count, found.IsCut);
     }
-
-    private IMailProvider ProviderOf(Account owner, IndexedMailbox mailbox) =>
-        providers.Open(new LinkedMailbox(mailbox.Id, owner.TenantId, owner.UserId, mailbox.Provider, mailbox.Address));
 
     private IReadOnlyList<AttachedFile> Keep(IndexedMailbox mailbox, IndexedMessage message, IReadOnlyList<MailAttachment> attachments)
     {

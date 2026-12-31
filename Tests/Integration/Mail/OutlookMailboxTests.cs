@@ -96,12 +96,12 @@ public sealed class OutlookMailboxTests : MailProviderContract, IAsyncLifetime
     // What was sent cannot be sent again: only an answer that says it was turned away has it asked twice, and none is taken
     // for a refusal where nobody knows.
     [Theory]
-    [InlineData(HttpStatusCode.TooManyRequests, 1, 2, DraftEnd.Done)]
-    [InlineData(HttpStatusCode.TooManyRequests, 1000, 1000, DraftEnd.NotNow)]
+    [InlineData(HttpStatusCode.TooManyRequests, 1, 2, ChangeEnd.Done)]
+    [InlineData(HttpStatusCode.TooManyRequests, 1000, 1000, ChangeEnd.NotNow)]
     [InlineData(HttpStatusCode.ServiceUnavailable, 1, 1, null)]
     [InlineData(HttpStatusCode.InternalServerError, 1, 1, null)]
-    [InlineData(HttpStatusCode.Forbidden, 1, 1, DraftEnd.Refused)]
-    public async Task ADraft_IsSentOnce(HttpStatusCode status, int times, int mostAsked, DraftEnd? end)
+    [InlineData(HttpStatusCode.Forbidden, 1, 1, ChangeEnd.Refused)]
+    public async Task ADraft_IsSentOnce(HttpStatusCode status, int times, int mostAsked, ChangeEnd? end)
     {
         var (link, _) = _links.Link(MailServer.Ana);
         var provider = Open(link, new LeapingClock());
@@ -110,7 +110,7 @@ public sealed class OutlookMailboxTests : MailProviderContract, IAsyncLifetime
 
         if (end is { } said)
         {
-            (await provider.SendAsync(id, CancellationToken.None)).ShouldBe(new DraftSending(said, said == DraftEnd.Refused ? "Failing" : null));
+            (await provider.SendAsync(id, CancellationToken.None)).ShouldBe(new DraftSending(said, said == ChangeEnd.Refused ? "Failing" : null));
         }
         else
         {
@@ -165,7 +165,7 @@ public sealed class OutlookMailboxTests : MailProviderContract, IAsyncLifetime
         _graph.UploadsPutOff = 2;
 
         (await provider.AttachAsync(id, new DraftAttachment("a.bin", "application/octet-stream", bytes), CancellationToken.None))
-            .ShouldBe(DraftEnd.Done);
+            .ShouldBe(ChangeEnd.Done);
 
         mailbox.FilesOf(id).ShouldHaveSingleItem().Bytes.ShouldBe(bytes);
         clock.Waits.ShouldBe([TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1)]);

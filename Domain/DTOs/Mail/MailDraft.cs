@@ -27,33 +27,13 @@ public sealed record DraftParts
     public override string ToString() => nameof(DraftParts);
 }
 
-public enum DraftEnd
-{
-    Done,
-
-    // It is no draft any more: sent, thrown away or erased.
-    Gone,
-
-    // It is not as it was read, so it was left as somebody has it now.
-    Changed,
-
-    // Its provider will not have it so.
-    Refused,
-
-    // Its provider takes nothing more for now, and did nothing.
-    NotNow,
-
-    // It was asked for, and nobody answered whether it was done.
-    Unknown
-}
-
 // What came of sending a draft. Code: what its provider calls a refusal, where it says.
 [PublicAPI]
-public sealed record DraftSending(DraftEnd End, string? Code = null);
+public sealed record DraftSending(ChangeEnd End, string? Code = null);
 
 // Draft: as it is now, where it was done.
 [PublicAPI]
-public sealed record DraftAnswer(DraftEnd End, MailDraft? Draft = null);
+public sealed record DraftAnswer(ChangeEnd End, MailDraft? Draft = null);
 
 // A file as it is put into a draft.
 [PublicAPI]

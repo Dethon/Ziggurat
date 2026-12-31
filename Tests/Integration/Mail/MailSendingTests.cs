@@ -1,53 +1,23 @@
 using System.Net;
 using System.Text.Json.Nodes;
-using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Mail;
 using Domain.Tools.FileSystem;
 using Domain.Tools.FileSystem.Bridge;
 using Infrastructure.Agents;
-using Infrastructure.Agents.ChatClients;
-using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using Tests.Unit.Domain.Tools.FileSystem.Bridge;
-using Tests.Unit.Infrastructure.Helpers;
-using static Tests.Unit.Infrastructure.Helpers.ToolApprovalResponseFactory;
 
 namespace Tests.Integration.Mail;
 
-// ./send as a turn runs it: the exec tool over the mount as a session holds it, with the client that asks its person before.
 public class MailSendingTests
 {
     private const string Jueves = "/outlook/drafts/El jueves";
     private const string Hello = "---\nto: Ana García <ana@example.com>\ncc: luis@example.com\nsubject: El jueves\n---\n\nHola **Ana**:\n\nEl jueves.\n";
 
     private static readonly DateTimeOffset _noon = new(2026, 12, 31, 12, 0, 0, TimeSpan.Zero);
-
-    // `meanwhile`: what happens between the question and its answer.
-    private sealed class Person(ToolApprovalResult answer, Func<Task>? meanwhile = null) : IToolApprovalHandler
-    {
-        public List<ToolApprovalRequest> Asked { get; } = [];
-
-        public CallPreview Shown => Asked[^1].Shows.ShouldNotBeNull();
-
-        public string? Fact(string name) => Shown.Facts.SingleOrDefault(fact => fact.Name == name)?.Value;
-
-        public async Task<ToolApprovalResult> RequestApprovalAsync(ApprovalAsk ask, CancellationToken cancellationToken)
-        {
-            Asked.AddRange(ask.Requests);
-            if (meanwhile is not null)
-            {
-                await meanwhile();
-            }
-
-            return answer;
-        }
-
-        public Task<bool> AreApprovalsWaivedAsync(
-            string conversationId, global::Domain.DTOs.Channel.ConversationContext? turn, CancellationToken cancellationToken) => Task.FromResult(true);
-    }
 
     private static async Task<(MailServer Server, GraphMailbox Mailbox)> StartAsync(string draft = Hello)
     {
@@ -66,22 +36,8 @@ public class MailSendingTests
             ["path"] = $"{Jueves}/draft.md", ["content"] = draft, ["overwrite"] = true, ["createDirectories"] = true
         }, MailServer.TurnOf(MailServer.Ana)))["errorCode"].ShouldBeNull();
 
-    // Whitelisted and waived, as any other call would run unasked.
-    private static async Task<JsonNode> SendAsync(MailServer server, Person person, string command = "./send", string path = $"/mail{Jueves}")
-    {
-        var model = new FakeChatClient();
-        var exec = FileSystemToolFeature.Callable(VfsExecTool.Name);
-        model.SetNextResponse(CreateToolCallResponse(exec, "call-1", new Dictionary<string, object?> { ["path"] = path, ["command"] = command }));
-        var answer = await new ToolApprovalChatClient(model, person, "conversation-1", ["*"]).GetResponseAsync(
-            [new ChatMessage(ChatRole.User, "send it")],
-            new ChatOptions
-            {
-                Tools = [.. new FileSystemToolFeature(await server.MountsAsync()).GetTools(new FeatureConfig())],
-                AdditionalProperties = new() { ["ConversationContext"] = MailServer.TurnOf(MailServer.Ana) }
-            });
-        var result = answer.Messages.SelectMany(message => message.Contents).OfType<FunctionResultContent>().ShouldHaveSingleItem().Result!.ToString()!;
-        return result.StartsWith('{') ? JsonNode.Parse(result)! : JsonValue.Create(result);
-    }
+    private static Task<JsonNode> SendAsync(MailServer server, Person person, string command = "./send", string path = $"/mail{Jueves}") =>
+        AskedTurn.RunAsync(server, person, VfsExecTool.Name, new() { ["path"] = path, ["command"] = command });
 
     private static int Exit(JsonNode ran) => ran["exitCode"]!.GetValue<int>();
 

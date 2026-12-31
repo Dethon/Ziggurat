@@ -51,6 +51,15 @@ internal abstract record MailNode
         public KeptDraft? Written { get; init; }
     }
 
+    // The rules its provider runs on what arrives in the inbox.
+    public sealed record Rules(IndexedMailbox Of) : MailNode;
+
+    // `Name`: of its file.
+    public sealed record Rule(IndexedMailbox Of, string Name, MailRule It) : MailNode
+    {
+        public override bool IsDirectory => false;
+    }
+
     // A draft's own action file.
     public sealed record Send(Message Holding) : MailNode
     {

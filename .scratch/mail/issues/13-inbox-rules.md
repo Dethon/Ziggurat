@@ -1,6 +1,6 @@
 # Inbox rules
 
-Status: ready-for-agent
+Status: done
 Blocked by: 03, 05
 
 ## What
@@ -15,9 +15,16 @@ Blocked by: 03, 05
 
 ## Done when
 
-- [ ] A rule is made, edited, reordered, turned off and removed, and Outlook shows each.
-- [ ] Forward, redirect and permanent delete are refused, naming the action. A rule made in Outlook that has one is
+- [x] A rule is made, edited, reordered, turned off and removed, and Outlook shows each.
+- [x] Forward, redirect and permanent delete are refused, naming the action. A rule made in Outlook that has one is
       shown whole, and can be turned off or removed.
-- [ ] A rule Outlook marks read-only or in error says so.
-- [ ] A folder renamed since is shown by its new path; a rule to a folder that does not exist is refused.
-- [ ] The card says in words what the rule will do.
+- [x] A rule Outlook marks read-only or in error says so.
+- [x] A folder renamed since is shown by its new path; a rule to a folder that does not exist is refused.
+- [x] The card says in words what the rule will do.
+
+## Checked against the stand-in alone
+
+The test account is suspended (ticket 11). Seen on the real Outlook before that: a rule made, changed, turned off and removed,
+and 18 conditions, six actions and an exception read back as written. To look at once it is back: whether a changed
+`conditions` is merged or put in place of the old one (both are written for), and what a rule in error or a read-only one
+answers.

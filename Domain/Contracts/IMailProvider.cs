@@ -1,3 +1,4 @@
+using Domain.DTOs.Channel;
 using Domain.DTOs.Mail;
 
 namespace Domain.Contracts;
@@ -52,18 +53,24 @@ public interface IMailProvider
     // Written over only while it is still that version of it.
     Task<DraftAnswer> ChangeDraftAsync(string id, string version, DraftParts parts, CancellationToken ct);
 
-    Task<DraftEnd> AttachAsync(string id, DraftAttachment file, CancellationToken ct);
+    Task<ChangeEnd> AttachAsync(string id, DraftAttachment file, CancellationToken ct);
 
-    Task<DraftEnd> DetachAsync(string id, string attachmentId, CancellationToken ct);
+    Task<ChangeEnd> DetachAsync(string id, string attachmentId, CancellationToken ct);
 
     // Sent as it is now, and asked for once: tried again only where its provider said that it did not. Where it throws, it
     // may have gone.
     Task<DraftSending> SendAsync(string id, CancellationToken ct);
+
+    // Null for a provider that has none.
+    IMailRules? Rules { get; }
 }
 
 public interface IMailProviders
 {
     IMailProvider Open(LinkedMailbox mailbox);
+
+    IMailProvider Open(Account owner, IndexedMailbox mailbox) =>
+        Open(new LinkedMailbox(mailbox.Id, owner.TenantId, owner.UserId, mailbox.Provider, mailbox.Address));
 }
 
 // The mailboxes people linked and the way into each, kept by the accounts service.

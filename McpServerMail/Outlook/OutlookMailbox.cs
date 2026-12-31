@@ -27,6 +27,8 @@ public sealed class OutlookMailbox(GraphCalls graph, OutlookSettings settings) :
     // 4,000 that held the word, in one folder and in all of them).
     private const int MostFound = 275;
 
+    public IMailRules Rules { get; } = new OutlookRules(graph);
+
     public async Task<IReadOnlyList<MailFolder>> FoldersAsync(CancellationToken ct)
     {
         var folders = new List<MailFolder>();
@@ -154,7 +156,7 @@ public sealed class OutlookMailbox(GraphCalls graph, OutlookSettings settings) :
                 }
             ], ct))[0]);
 
-    public async Task<DraftEnd> AttachAsync(string id, DraftAttachment file, CancellationToken ct)
+    public async Task<ChangeEnd> AttachAsync(string id, DraftAttachment file, CancellationToken ct)
     {
         var at = $"{MessageAt(id)}/attachments";
         if (file.Bytes.Length <= MostInOneCall)
@@ -180,14 +182,14 @@ public sealed class OutlookMailbox(GraphCalls graph, OutlookSettings settings) :
             : throw new MailUnavailableException("Outlook did not say where to send a file");
     }
 
-    public async Task<DraftEnd> DetachAsync(string id, string attachmentId, CancellationToken ct) =>
+    public async Task<ChangeEnd> DetachAsync(string id, string attachmentId, CancellationToken ct) =>
         EndOf((await graph.AskAsync(
             [new GraphCall($"{MessageAt(id)}/attachments/{Uri.EscapeDataString(attachmentId)}") { Method = HttpMethod.Delete }], ct))[0]);
 
     public async Task<DraftSending> SendAsync(string id, CancellationToken ct)
     {
         var answer = (await graph.AskAsync([new GraphCall($"{MessageAt(id)}/send") { Method = HttpMethod.Post, Once = true }], ct))[0];
-        return answer.WasTurnedAway ? new DraftSending(DraftEnd.NotNow) : new DraftSending(EndOf(answer), answer.Code);
+        return answer.WasTurnedAway ? new DraftSending(ChangeEnd.NotNow) : new DraftSending(EndOf(answer), answer.Code);
     }
 
     private async Task<GraphAnswer> MakeAsync(string at, JsonObject body, CancellationToken ct) =>
@@ -196,18 +198,18 @@ public sealed class OutlookMailbox(GraphCalls graph, OutlookSettings settings) :
     // One sent meanwhile is a message still, and no draft.
     private static DraftAnswer AsDraft(GraphAnswer answer) => EndOf(answer) switch
     {
-        DraftEnd.Done when GraphDraft.From(answer) is { Envelope.IsDraft: not false } draft => new DraftAnswer(DraftEnd.Done, draft),
-        DraftEnd.Done => new DraftAnswer(DraftEnd.Gone),
+        ChangeEnd.Done when GraphDraft.From(answer) is { Envelope.IsDraft: not false } draft => new DraftAnswer(ChangeEnd.Done, draft),
+        ChangeEnd.Done => new DraftAnswer(ChangeEnd.Gone),
         var end => new DraftAnswer(end)
     };
 
-    private static DraftEnd EndOf(GraphAnswer answer) => answer switch
+    internal static ChangeEnd EndOf(GraphAnswer answer) => answer switch
     {
-        { IsSuccess: true } => DraftEnd.Done,
-        { Status: (int)HttpStatusCode.NotFound } => DraftEnd.Gone,
-        { Status: (int)HttpStatusCode.PreconditionFailed or (int)HttpStatusCode.Conflict } => DraftEnd.Changed,
+        { IsSuccess: true } => ChangeEnd.Done,
+        { Status: (int)HttpStatusCode.NotFound } => ChangeEnd.Gone,
+        { Status: (int)HttpStatusCode.PreconditionFailed or (int)HttpStatusCode.Conflict } => ChangeEnd.Changed,
         { IsPutOff: true } or { Status: >= 500 } => throw Unavailable(answer),
-        _ => DraftEnd.Refused
+        _ => ChangeEnd.Refused
     };
 
     private static GraphCall AsCall(MailChange change) => change switch
@@ -281,5 +283,5 @@ public sealed class OutlookMailbox(GraphCalls graph, OutlookSettings settings) :
             More: page.NextLink is not null);
     }
 
-    private static MailUnavailableException Unavailable(GraphAnswer answer) => new($"Outlook answered {answer.Status}");
+    internal static MailUnavailableException Unavailable(GraphAnswer answer) => new($"Outlook answered {answer.Status}");
 }

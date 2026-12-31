@@ -111,8 +111,12 @@ public static class FileSystemServerTools
                 ToolResponse.Create(await served.Call(call, fs => fs.MoveOutCheckAsync(path, ct)))),
 
         [FileSystemOperations.Preview] = new(b => b.DescribePreview, served =>
-            async (RequestContext<CallToolRequestParams> call, string operation, string path, string? command = null, CancellationToken ct = default) =>
-                ToolResponse.Create(await served.Call(call, fs => fs.PreviewAsync(new AskedCall(operation, path, command), ct))))
+            async (RequestContext<CallToolRequestParams> call, string operation, string path, string? command = null, string? content = null,
+                    bool overwrite = false, IReadOnlyList<TextEdit>? edits = null, CancellationToken ct = default) =>
+                ToolResponse.Create(await served.Call(call, fs => fs.PreviewAsync(new AskedCall(operation, path)
+                {
+                    Command = command, Content = content, Overwrite = overwrite, Edits = edits
+                }, ct))))
     };
 
     public static IMcpServerBuilder AddFileSystemTools<TBackend>(this IMcpServerBuilder builder)

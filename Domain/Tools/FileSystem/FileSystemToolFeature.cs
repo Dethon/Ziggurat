@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.DTOs;
+using Domain.DTOs.FileSystem;
 using Domain.Outposts;
 using Domain.Prompts;
 using Domain.Security;
@@ -101,9 +102,16 @@ public class FileSystemToolFeature(
             && registry.Resolve(path).TryGetValue(out var at, out _)
             && DelegatedWrites.Delegates(at));
         // Each call that changes a mount beside whether its mount has the person asked about it each time, read off
-        // every path it changes: a move's source as much as its destination.
-        AskedEachTime changing(params string[] pathArguments) => new(call =>
-            pathArguments.Any(name => CallArguments.Text(call, name) is { } path && AskedEachTimeCalls.OnChange(registry, path)));
+        // every path it changes: a move's source as much as its destination. `asked`: the call as that mount would be
+        // handed it, by its path there.
+        AskedEachTime changing(Func<string, IReadOnlyDictionary<string, object?>, AskedCall> asked, params string[] pathArguments)
+        {
+            IEnumerable<string> paths(IReadOnlyDictionary<string, object?> call) =>
+                pathArguments.Select(name => CallArguments.Text(call, name)).OfType<string>();
+            return new AskedEachTime(
+                call => paths(call).Any(path => AskedEachTimeCalls.OnChange(registry, path)),
+                (call, caller, ct) => AskedEachTimeCalls.PreviewChangeAsync(registry, paths(call), at => asked(at, call), caller, ct));
+        }
         var running = new AskedEachTime(call =>
             reach.WorkingDirectory(CallArguments.Text(call, "path")) is { } path
             && AskedEachTimeCalls.OnCommand(registry, path, CallArguments.Text(call, "command") ?? "", RunsInSandbox),
@@ -127,7 +135,12 @@ public class FileSystemToolFeature(
                                 TextArg.Coerce(args.TryGetValue("content", out var raw) ? raw : null)
                         }
                         : default
-                }), writing("filePath")), changing("filePath")),
+                }), writing("filePath")),
+                changing((at, call) => new AskedCall(FileSystemOperations.Create, at)
+                {
+                    Content = TextArg.Coerce(call.GetValueOrDefault("content")),
+                    Overwrite = CallArguments.Text(call, "overwrite") is { } over && bool.TryParse(over, out var overwrites) && overwrites
+                }, "filePath")),
                 call => touched.Changing(call, "filePath")),
             (VfsTextEditTool.Key, () => AskedEachTime.Carried(StartsLaterTurns.Carried(AIFunctionFactory.Create(
                 new VfsTextEditTool(registry).RunAsync,
@@ -141,7 +154,11 @@ public class FileSystemToolFeature(
                                 TextArg.CoerceEdits(args.TryGetValue("edits", out var raw) ? raw : null)
                         }
                         : default
-                }), writing("filePath")), changing("filePath")),
+                }), writing("filePath")),
+                changing((at, call) => new AskedCall(FileSystemOperations.Edit, at)
+                {
+                    Edits = TextArg.CoerceEdits(call.GetValueOrDefault("edits"))
+                }, "filePath")),
                 call => touched.Changing(call, "filePath")),
             // These two descriptions interpolate the walk budgets, so they cannot live in a
             // [Description] attribute and are handed to the factory here instead.
@@ -163,15 +180,15 @@ public class FileSystemToolFeature(
                 call => touched.Reading(call, "path")),
             (VfsMoveTool.Key, () => AskedEachTime.Carried(StartsLaterTurns.Carried(
                     AIFunctionFactory.Create(new VfsMoveTool(registry).RunAsync, name: $"domain__{Feature}__{VfsMoveTool.Name}"),
-                    writing("destinationPath")), changing("sourcePath", "destinationPath")),
+                    writing("destinationPath")), changing((at, _) => new AskedCall(FileSystemOperations.Move, at), "sourcePath", "destinationPath")),
                 call => touched.Changing(call, "sourcePath", "destinationPath")),
             (VfsCopyTool.Key, () => AskedEachTime.Carried(StartsLaterTurns.Carried(
                     AIFunctionFactory.Create(new VfsCopyTool(registry).RunAsync, name: $"domain__{Feature}__{VfsCopyTool.Name}"),
-                    writing("destinationPath")), changing("destinationPath")),
+                    writing("destinationPath")), changing((at, _) => new AskedCall(FileSystemOperations.Copy, at), "destinationPath")),
                 call => touched.Reading(call, "sourcePath").And(touched.Changing(call, "destinationPath"))),
             (VfsRemoveTool.Key, () => AskedEachTime.Carried(
                     AIFunctionFactory.Create(new VfsRemoveTool(registry).RunAsync, name: $"domain__{Feature}__{VfsRemoveTool.Name}"),
-                    changing("path")),
+                    changing((at, _) => new AskedCall(FileSystemOperations.Delete, at), "path")),
                 call => touched.Changing(call, "path")),
             // Carries where each call would run, read off this session's mounts, for the exec screen.
             (VfsExecTool.Key, () => AskedEachTime.Carried(ExecReach.Carried(

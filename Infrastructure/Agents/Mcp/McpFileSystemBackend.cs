@@ -214,7 +214,10 @@ internal class McpFileSystemBackend(
             {
                 ["operation"] = call.Operation,
                 ["path"] = call.Path,
-                ["command"] = call.Command
+                ["command"] = call.Command,
+                ["content"] = call.Content,
+                ["overwrite"] = call.Overwrite,
+                ["edits"] = call.Edits
             }), ct)
             : Task.FromResult(FsPreviewResult.AsWritten(call.Path));
 

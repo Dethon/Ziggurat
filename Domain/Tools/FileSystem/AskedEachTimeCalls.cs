@@ -41,8 +41,16 @@ internal static class AskedEachTimeCalls
         IVirtualFileSystemRegistry registry, string path, string command, ConversationContext? caller, CancellationToken ct) =>
         registry.Resolve(path).TryGetValue(out var at, out var unresolved)
             ? await at.As(caller).Backend.PreviewAsync(
-                new AskedCall(AskedCall.Exec, at.RelativePath, BareAction.Parse(command)?.Command ?? command), ct)
+                new AskedCall(FileSystemOperations.Exec, at.RelativePath) { Command = BareAction.Parse(command)?.Command ?? command }, ct)
             : new FsResult<FsPreviewResult>.Err(unresolved);
+
+    // What a change would do, by the mount of the first of these paths that is asked about.
+    public static async Task<FsResult<FsPreviewResult>> PreviewChangeAsync(
+        IVirtualFileSystemRegistry registry, IEnumerable<string> paths, Func<string, AskedCall> asked, ConversationContext? caller,
+        CancellationToken ct) =>
+        paths.FirstOrDefault(path => OnChange(registry, path)) is { } path && registry.Resolve(path).TryGetValue(out var at, out _)
+            ? await at.As(caller).Backend.PreviewAsync(asked(at.RelativePath), ct)
+            : FsPreviewResult.AsWritten("");
 
     private static (AskedEachTimePaths Mount, string At)? At(IVirtualFileSystemRegistry registry, string path) =>
         registry.Resolve(path).TryGetValue(out var resolved, out _)

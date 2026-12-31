@@ -64,6 +64,15 @@ public sealed partial class MailFileSystem
             return await DetachAsync(attachment, path, ct);
         }
 
+        if (node is MailNode.Rule rule)
+        {
+            var said = await RuleTextAsync(rule, ct);
+            return (await ChangeRuleAsync(new AskedCall(FileSystemOperations.Delete, path), ct)).Map(gone => new FsRemoveResult
+            {
+                Status = "success", Message = gone.Note, OriginalPath = path, TrashPath = "", Note = $"To have it again, create it with:\n{said}"
+            });
+        }
+
         if (Unmovable<FsRemoveResult>(node, path) is { } unmovable)
         {
             return unmovable;
@@ -266,6 +275,8 @@ public sealed partial class MailFileSystem
             $"'{path}' is one of the mailbox's own folders, which are never renamed, moved or removed.", "What is in it can be moved, and folders made in it."),
         MailNode.Action action => ExecutableOnly<T>(path, action.Name),
         MailNode.Send => ExecutableOnly<T>(path, MailNode.Send.Name),
+        MailNode.Rule => Fail<T>(ToolError.Codes.UnsupportedOperation, $"'{path}' is a rule of the mailbox, and stays in it.",
+            "It is called otherwise by its 'name', which edit changes; what it says is copied by reading it."),
         _ when MessageOf(node) is { Written: { } draft } => Fail<T>(ToolError.Codes.UnsupportedOperation,
             $"'{path}' is part of the draft '{draft.Name}', and is not moved or removed alone.", "Remove the draft's directory to throw it away."),
         _ when MessageOf(node) is { } whole => Fail<T>(ToolError.Codes.UnsupportedOperation,

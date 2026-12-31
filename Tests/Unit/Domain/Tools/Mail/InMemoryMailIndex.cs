@@ -93,11 +93,13 @@ internal sealed class InMemoryMailbox(Func<string, (string Name, byte[] Bytes)?>
     public Task<DraftAnswer> ChangeDraftAsync(string id, string version, DraftParts parts, CancellationToken ct) =>
         throw new NotSupportedException();
 
-    public Task<DraftEnd> AttachAsync(string id, DraftAttachment file, CancellationToken ct) => throw new NotSupportedException();
+    public Task<ChangeEnd> AttachAsync(string id, DraftAttachment file, CancellationToken ct) => throw new NotSupportedException();
 
-    public Task<DraftEnd> DetachAsync(string id, string attachmentId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<ChangeEnd> DetachAsync(string id, string attachmentId, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<DraftSending> SendAsync(string id, CancellationToken ct) => throw new NotSupportedException();
+
+    public IMailRules? Rules => null;
 }
 
 // Keeps the drafts it is given, as they were written, and the files that go with them.
@@ -114,7 +116,7 @@ internal sealed class InMemoryDrafts(DateTimeOffset now) : IMailDrafts
         Task.FromResult<IReadOnlyList<KeptDraft>>([.. _kept.Select(one => one.Draft)]);
 
     public Task<WrittenDraft> ReadAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, CancellationToken ct) =>
-        Task.FromResult(new WrittenDraft(DraftEnd.Done, _kept[At(draft)].Says));
+        Task.FromResult(new WrittenDraft(ChangeEnd.Done, _kept[At(draft)].Says));
 
     public Task<WrittenDraft> BeginAsync(
         Account owner, IndexedMailbox mailbox, string name, DraftFile what, IndexedMessage? answered, CancellationToken ct)
@@ -127,27 +129,27 @@ internal sealed class InMemoryDrafts(DateTimeOffset now) : IMailDrafts
             Importance = MailImportance.Normal, Categories = "", Preview = ""
         };
         _kept.Add((new KeptDraft(name, it, answered?.Number, "1"), what, []));
-        return Task.FromResult(new WrittenDraft(DraftEnd.Done, what));
+        return Task.FromResult(new WrittenDraft(ChangeEnd.Done, what));
     }
 
     public Task<WrittenDraft> WriteAsync(
         Account owner, IndexedMailbox mailbox, KeptDraft draft, DraftFile what, WrittenDraft? asRead, CancellationToken ct)
     {
         _kept[At(draft)] = _kept[At(draft)] with { Says = what, Draft = draft with { Written = $"{draft.Written}+" } };
-        return Task.FromResult(new WrittenDraft(DraftEnd.Done, what));
+        return Task.FromResult(new WrittenDraft(ChangeEnd.Done, what));
     }
 
-    public Task<DraftEnd> AttachAsync(
+    public Task<ChangeEnd> AttachAsync(
         Account owner, IndexedMailbox mailbox, KeptDraft draft, string name, byte[] bytes, AttachedFile? instead, CancellationToken ct)
     {
         _kept[At(draft)].Files[name] = bytes;
-        return Task.FromResult(DraftEnd.Done);
+        return Task.FromResult(ChangeEnd.Done);
     }
 
-    public Task<DraftEnd> DetachAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, AttachedFile file, CancellationToken ct)
+    public Task<ChangeEnd> DetachAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, AttachedFile file, CancellationToken ct)
     {
         _kept[At(draft)].Files.Remove(file.Name);
-        return Task.FromResult(DraftEnd.Done);
+        return Task.FromResult(ChangeEnd.Done);
     }
 
     public Task<DraftToSend?> ToSendAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, CancellationToken ct) =>

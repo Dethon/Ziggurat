@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.DTOs.Mail;
+using Domain.Tools.Mail.Rules;
 using Shouldly;
 
 namespace Tests.Integration.Mail;
@@ -189,7 +190,7 @@ public abstract class MailProviderContract
             Cc = [], Bcc = [new MailAddress("", "eva@example.com")], Subject = "El jueves", Html = "<p>Hola</p>"
         }, CancellationToken.None);
 
-        made.End.ShouldBe(DraftEnd.Done);
+        made.End.ShouldBe(ChangeEnd.Done);
         var draft = made.Draft!;
         var id = draft.Envelope.Id;
         mailbox.Shown(id).ShouldBe(("ana@example.com, luis@example.com", "", "eva@example.com", "El jueves"));
@@ -204,21 +205,21 @@ public abstract class MailProviderContract
         // What is not said stays.
         var changed = await mailbox.Provider.ChangeDraftAsync(
             id, read.Version, new DraftParts { To = [], Html = "<p>Adiós</p>" }, CancellationToken.None);
-        (changed.End, changed.Draft!.Version == read.Version).ShouldBe((DraftEnd.Done, false));
+        (changed.End, changed.Draft!.Version == read.Version).ShouldBe((ChangeEnd.Done, false));
         changed.Draft.Html.ShouldContain("<p>Adiós</p>");
         mailbox.Shown(id).ShouldBe(("", "", "eva@example.com", "El jueves"));
 
         mailbox.Rewrite(id, "El viernes");
         (await mailbox.Provider.ChangeDraftAsync(id, changed.Draft.Version, new DraftParts { Subject = "x" }, CancellationToken.None))
-            .ShouldBe(new DraftAnswer(DraftEnd.Changed));
+            .ShouldBe(new DraftAnswer(ChangeEnd.Changed));
         mailbox.Shown(id).Subject.ShouldBe("El viernes");
 
         mailbox.Send(id);
-        (await mailbox.Provider.DraftAsync(id, CancellationToken.None)).ShouldBe(new DraftAnswer(DraftEnd.Gone));
+        (await mailbox.Provider.DraftAsync(id, CancellationToken.None)).ShouldBe(new DraftAnswer(ChangeEnd.Gone));
         mailbox.Erase(id);
-        (await mailbox.Provider.DraftAsync(id, CancellationToken.None)).End.ShouldBe(DraftEnd.Gone);
+        (await mailbox.Provider.DraftAsync(id, CancellationToken.None)).End.ShouldBe(ChangeEnd.Gone);
         (await mailbox.Provider.ChangeDraftAsync(id, read.Version, new DraftParts { Subject = "x" }, CancellationToken.None))
-            .End.ShouldBe(DraftEnd.Gone);
+            .End.ShouldBe(ChangeEnd.Gone);
 
         async Task<Dictionary<MailFolderRole, string>> foldersAsync() =>
             (await mailbox.Provider.FoldersAsync(CancellationToken.None)).Where(f => f.Role is not null).ToDictionary(f => f.Role!.Value, f => f.Id);
@@ -241,7 +242,7 @@ public abstract class MailProviderContract
         }
 
         mailbox.Erase(asked);
-        (await mailbox.Provider.AnswerAsync(asked, toAll: false, CancellationToken.None)).ShouldBe(new DraftAnswer(DraftEnd.Gone));
+        (await mailbox.Provider.AnswerAsync(asked, toAll: false, CancellationToken.None)).ShouldBe(new DraftAnswer(ChangeEnd.Gone));
     }
 
     // Of any size it says it takes, whole, and taken out again.
@@ -259,16 +260,16 @@ public abstract class MailProviderContract
         new Random(size).NextBytes(bytes);
         var id = (await mailbox.Provider.MakeDraftAsync(new DraftParts { Subject = "x" }, CancellationToken.None)).Draft!.Envelope.Id;
 
-        (await mailbox.Provider.AttachAsync(id, new DraftAttachment("el año.pdf", "application/pdf", bytes), CancellationToken.None)).ShouldBe(DraftEnd.Done);
+        (await mailbox.Provider.AttachAsync(id, new DraftAttachment("el año.pdf", "application/pdf", bytes), CancellationToken.None)).ShouldBe(ChangeEnd.Done);
 
         var file = (await mailbox.Provider.AttachmentsAsync(id, CancellationToken.None)).ShouldHaveSingleItem();
         (file.Name, file.MediaType, file.IsInline).ShouldBe(("el año.pdf", "application/pdf", false));
         (await mailbox.Provider.OpenAsync(id, file, CancellationToken.None)).ShouldBeOfType<AttachmentContent.File>().Bytes.ShouldBe(bytes);
-        (await mailbox.Provider.DetachAsync(id, file.Id, CancellationToken.None)).ShouldBe(DraftEnd.Done);
+        (await mailbox.Provider.DetachAsync(id, file.Id, CancellationToken.None)).ShouldBe(ChangeEnd.Done);
         (await mailbox.Provider.AttachmentsAsync(id, CancellationToken.None)).ShouldBeEmpty();
-        (await mailbox.Provider.DetachAsync(id, file.Id, CancellationToken.None)).ShouldBe(DraftEnd.Gone);
+        (await mailbox.Provider.DetachAsync(id, file.Id, CancellationToken.None)).ShouldBe(ChangeEnd.Gone);
         mailbox.Erase(id);
-        (await mailbox.Provider.AttachAsync(id, new DraftAttachment("x", "text/plain", bytes), CancellationToken.None)).ShouldBe(DraftEnd.Gone);
+        (await mailbox.Provider.AttachAsync(id, new DraftAttachment("x", "text/plain", bytes), CancellationToken.None)).ShouldBe(ChangeEnd.Gone);
     }
 
     [Fact]
@@ -279,13 +280,13 @@ public abstract class MailProviderContract
         var id = (await mailbox.Provider.MakeDraftAsync(parts, CancellationToken.None)).Draft!.Envelope.Id;
         var from = mailbox.FolderOf(id);
 
-        (await mailbox.Provider.SendAsync(id, CancellationToken.None)).End.ShouldBe(DraftEnd.Done);
+        (await mailbox.Provider.SendAsync(id, CancellationToken.None)).End.ShouldBe(ChangeEnd.Done);
 
         mailbox.FolderOf(id).ShouldNotBe(from);
-        (await mailbox.Provider.DraftAsync(id, CancellationToken.None)).End.ShouldBe(DraftEnd.Gone);
-        (await mailbox.Provider.SendAsync(id, CancellationToken.None)).End.ShouldNotBe(DraftEnd.Done);
+        (await mailbox.Provider.DraftAsync(id, CancellationToken.None)).End.ShouldBe(ChangeEnd.Gone);
+        (await mailbox.Provider.SendAsync(id, CancellationToken.None)).End.ShouldNotBe(ChangeEnd.Done);
         mailbox.Erase(id);
-        (await mailbox.Provider.SendAsync(id, CancellationToken.None)).End.ShouldBe(DraftEnd.Gone);
+        (await mailbox.Provider.SendAsync(id, CancellationToken.None)).End.ShouldBe(ChangeEnd.Gone);
     }
 
     [Fact]
@@ -294,9 +295,68 @@ public abstract class MailProviderContract
         var mailbox = await OpenAsync();
         var id = (await mailbox.Provider.MakeDraftAsync(new DraftParts { Subject = "x" }, CancellationToken.None)).Draft!.Envelope.Id;
 
-        (await mailbox.Provider.SendAsync(id, CancellationToken.None)).End.ShouldBe(DraftEnd.Refused);
+        (await mailbox.Provider.SendAsync(id, CancellationToken.None)).End.ShouldBe(ChangeEnd.Refused);
 
-        (await mailbox.Provider.DraftAsync(id, CancellationToken.None)).End.ShouldBe(DraftEnd.Done);
+        (await mailbox.Provider.DraftAsync(id, CancellationToken.None)).End.ShouldBe(ChangeEnd.Done);
+    }
+
+    // Everything a rule may hold, whether its provider leaves alone what a change says nothing of or takes it away.
+    [SkippableFact]
+    public async Task ARule_IsMade_Changed_AndRemoved_AsItWasSaid()
+    {
+        var mailbox = await OpenAsync();
+        Skip.If(mailbox.Provider.Rules is null, "it has no rules");
+        var rules = mailbox.Provider.Rules!;
+        var whole = new MailRule("", "Facturas", 3, IsOn: true)
+        {
+            When = [.. RuleTerms.Conditions.Select(said)],
+            Unless = [new RuleTerm("subject_contains", ["urgente"])],
+            Do = [.. RuleTerms.Actions.Where(kind => !kind.IsRefused).Select(said)]
+        };
+
+        var made = (await rules.MakeAsync(whole, CancellationToken.None)).Rule!;
+
+        shouldSay(made, whole);
+        shouldSay((await rules.AllAsync(CancellationToken.None)).ShouldHaveSingleItem(), whole);
+
+        var less = made with
+        {
+            Name = "Luz",
+            Order = 1,
+            IsOn = false,
+            When = [new RuleTerm("from", ["b@example.com"])],
+            Unless = [],
+            Do = [new RuleTerm("mark_read", ["true"])]
+        };
+        var changed = await rules.ChangeAsync(made, less, CancellationToken.None);
+        changed.End.ShouldBe(ChangeEnd.Done);
+        shouldSay(changed.Rule!, less);
+        shouldSay((await rules.AllAsync(CancellationToken.None)).ShouldHaveSingleItem(), less);
+
+        (await rules.RemoveAsync(made.Id, CancellationToken.None)).End.ShouldBe(ChangeEnd.Done);
+        (await rules.AllAsync(CancellationToken.None)).ShouldBeEmpty();
+        (await rules.RemoveAsync(made.Id, CancellationToken.None)).End.ShouldBe(ChangeEnd.Gone);
+        (await rules.ChangeAsync(made, less, CancellationToken.None)).End.ShouldBe(ChangeEnd.Gone);
+
+        RuleTerm said(RuleTermKind kind) => new(kind.Name, kind.Takes switch
+        {
+            RuleValue.Flag => ["true"],
+            RuleValue.Number => [kind.Name == RuleTerms.MinSize ? "10" : "2000"],
+            RuleValue.OneOf => [kind.Choices[^1]],
+            RuleValue.Folder => [mailbox.Archive],
+            RuleValue.People => ["ana@example.com", "luis@example.com"],
+            _ => ["uno", "dos"]
+        });
+
+        static void shouldSay(MailRule rule, MailRule expected)
+        {
+            (rule.Name, rule.Order, rule.IsOn, rule.Unknown.Count, rule.IsInError, rule.IsReadOnly).ShouldBe((expected.Name, expected.Order, expected.IsOn, 0, false, false));
+            written(rule.When).ShouldBe(written(expected.When), ignoreOrder: true);
+            written(rule.Unless).ShouldBe(written(expected.Unless), ignoreOrder: true);
+            written(rule.Do).ShouldBe(written(expected.Do), ignoreOrder: true);
+        }
+
+        static IEnumerable<string> written(IEnumerable<RuleTerm> terms) => terms.Select(term => $"{term.Name}: {string.Join('|', term.Values)}");
     }
 
     [Fact]

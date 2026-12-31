@@ -1,6 +1,7 @@
 using Domain.DTOs.Tables;
 using Domain.Tools.Mail.Drafting;
 using Domain.Tools.Mail.Filing;
+using Domain.Tools.Mail.Rules;
 
 namespace Domain.Tools.Mail;
 
@@ -23,6 +24,7 @@ public static class MailReadme
             - `links.md` — its long links, whole, by the number the text gives them.
             - `attachments/` — the files that came with it, by the names `message.md` gives them.
           - `<mailbox>/drafts/<name>/` — a draft written here: `draft.md`, in `attachments/` the files that go with it, and `send`.
+          - `<mailbox>/rules/<name>.json` — a rule Outlook runs on what arrives in the inbox.
           - `<mailbox>/messages.parquet` — every message of the mailbox, one row each, for a script.
           - `<mailbox>/{{string.Join("`, `", actions.Select(action => action.Name))}}` — what changes many messages at once, makes a folder and undoes any of it.
           - `<mailbox>/operations/<id>.json` — each change made from here, newest first: what was where, and how far it got.
@@ -92,6 +94,24 @@ public static class MailReadme
             goes to, and asked each time; one changed between that and their yes is not sent. A script cannot run it. What was sent
             keeps its key and is among the sent items.
 
+          ## Rules
+
+          A rule is what Outlook does by itself with each message as it arrives in the inbox, never with what is there already:
+          `./move` files that. Create `<mailbox>/rules/<a name for it>.json`, as
+
+          ```json
+          {{RuleFile.Example.ReplaceLineEndings("\n          ")}}
+          ```
+
+          - `when`: all of it has to hold, and of several values any one is enough. Left out, the rule runs on every message.
+            `unless`: any of it keeps the rule off. Both look at {{Named(RuleTerms.Conditions)}}.
+          - `do`: {{Named(RuleTerms.Actions)}}. A folder is its path under `folders/`, and is there before the rule. No rule here
+            forwards or redirects mail, or deletes it for good.
+          - `name`, `on` and `order` are there too: the rules run from the lowest `order` on, and `stop` lets none run after.
+          - Its person is shown it in words and asked each time one is written, edited, turned off or removed, so write it with
+            `create` or `edit`, never in a script. One Outlook marks `in_error` does not run; one `read_only` is changed in Outlook alone.
+            Edit its `name` to call it otherwise.
+
           Times are on this clock: {{zone.Id}}. Beside `received` is `received_local`, its wall time, for a day or an hour:
           `received_local::date = '2026-12-31'`.
 
@@ -102,6 +122,10 @@ public static class MailReadme
           ## `folders`
 
           {{Listed(MailTables.FolderColumns)}}
+
+          ## `rules`
+
+          {{Listed(MailTables.RuleColumns)}}
 
           ## Statements to start from
 
@@ -128,6 +152,9 @@ public static class MailReadme
           ```
 
           """;
+
+    private static string Named(IEnumerable<RuleTermKind> kinds) =>
+        string.Join(", ", kinds.Where(kind => !kind.IsRefused).Select(kind => $"`{kind.Name}`"));
 
     private static string Listed(IEnumerable<(TableColumn Column, string Means)> columns) =>
         string.Join('\n', columns.Select(column => $"- `{column.Column.Name}` — {column.Means}"));

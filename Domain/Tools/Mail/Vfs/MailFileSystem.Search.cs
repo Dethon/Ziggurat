@@ -45,6 +45,10 @@ public sealed partial class MailFileSystem
                 (await DraftsInAsync(at.Of, await TreeAsync(at.Of, ct), ct)).Select(draft => new MailNode.MessageFile(draft, DraftFile.Name)),
                 async (file, c) => ($"/{DraftPathOf(file.Holding)}/{file.Name}", (await WrittenAsync(file, c)).TryGetValue(out var said, out _) ? TextFile.Of(said) : null),
                 scan, ct),
+            MailNode.Rule rule => await SearchNodesAsync([scan.Path], async (file, c) => (file, await RuleTextAsync(rule, c)), scan, ct),
+            MailNode.Rules at => (await RulesOfAsync(at.Of, anew: false, ct)).TryGetValue(out var all, out var unasked)
+                ? await SearchNodesAsync(all, async (rule, c) => ($"/{at.Of.Directory}/{RulesName}/{rule.Name}", await RuleTextAsync(rule, c)), scan, ct)
+                : new FsResult<FsSearchResult>.Err(unasked),
             MailNode.Operations => Invalid<FsSearchResult>(
                 $"What was done is not searched: list {scan.Path}, newest first, and read the one you need."),
             _ when regex => Fail<FsSearchResult>(ToolError.Codes.InvalidArgument,

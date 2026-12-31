@@ -253,6 +253,7 @@ public sealed class FakeGraph : IAsyncDisposable
             _ => path.Split('/', StringSplitOptions.RemoveEmptyEntries)[1..] switch
             {
                 ["me", "mailFolders", "delta"] => Folders(mailbox),
+                ["me", "mailFolders", "inbox", "messageRules"] => new Answer(StatusCodes.Status200OK, new { value = mailbox.Rules }),
                 ["me", "messages"] => Found(mailbox, null, QueryHelpers.ParseQuery(query)),
                 ["me", "mailFolders", var folder, "messages"] =>
                     Found(mailbox, Uri.UnescapeDataString(folder), QueryHelpers.ParseQuery(query)),
@@ -272,6 +273,11 @@ public sealed class FakeGraph : IAsyncDisposable
         if (path is ["me", "messages", ..] && ChangeDraft(mailbox, method, path[2..], body, version) is { } drafted)
         {
             return drafted;
+        }
+
+        if (path is ["me", "mailFolders", "inbox", "messageRules", .. var rule])
+        {
+            return ChangeRule(mailbox, method, rule, body);
         }
 
         if (path is ["me", "mailFolders", ..] && body is not null)
@@ -312,6 +318,14 @@ public sealed class FakeGraph : IAsyncDisposable
             ? new Answer(StatusCodes.Status204NoContent, null)
             : new Answer(StatusCodes.Status200OK, new { id });
     }
+
+    private static Answer ChangeRule(GraphMailbox mailbox, string method, string[] path, JsonObject? body) => (method, path) switch
+    {
+        ("POST", []) => new Answer(StatusCodes.Status201Created, mailbox.AddRule(body!)),
+        ("PATCH", [var id]) when mailbox.ChangeRule(id, body!) is { } changed => new Answer(StatusCodes.Status200OK, changed),
+        ("DELETE", [var id]) when mailbox.RemoveRule(id) => new Answer(StatusCodes.Status204NoContent, null),
+        _ => Error(StatusCodes.Status404NotFound, "ErrorItemNotFound")
+    };
 
     // Null for what is no draft's.
     private Answer? ChangeDraft(GraphMailbox mailbox, string method, string[] path, JsonObject? body, string version)
@@ -596,6 +610,7 @@ public sealed partial class GraphMailbox
         new("f-deleted", "Elementos eliminados", null, "deleteditems")
     ];
     private readonly Dictionary<string, Kept> _messages = new(StringComparer.Ordinal);
+    private readonly List<JsonObject> _rules = [];
     private readonly List<(string Folder, string Id, string? Field)> _log = [];
     private readonly Dictionary<string, (IReadOnlyList<Dictionary<string, object?>> Left, int Since)> _pages = new(StringComparer.Ordinal);
     private int _epoch;
@@ -633,6 +648,73 @@ public sealed partial class GraphMailbox
             var folder = new GraphFolder($"f-made-{++_made}", name, parent, wellKnownName);
             _folders.Add(folder);
             return folder.Id;
+        }
+    }
+
+    // As Outlook has them, each with what it says of itself.
+    public IReadOnlyList<JsonObject> Rules
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _rules.Select(rule => rule.DeepClone().AsObject())];
+            }
+        }
+    }
+
+    // Whether what a change leaves out of a rule's conditions stays, which Outlook's documentation does not say.
+    public bool LeavesTheRestOfARule { get; set; } = true;
+
+    public JsonObject AddRule(JsonObject said)
+    {
+        lock (_gate)
+        {
+            var rule = new JsonObject { ["id"] = $"r-{++_made}", ["isReadOnly"] = false, ["hasError"] = false };
+            Say(rule, said);
+            _rules.Add(rule);
+            return rule.DeepClone().AsObject();
+        }
+    }
+
+    public JsonObject? ChangeRule(string id, JsonObject said)
+    {
+        lock (_gate)
+        {
+            if (_rules.FirstOrDefault(rule => rule["id"]!.GetValue<string>() == id) is not { } kept)
+            {
+                return null;
+            }
+
+            Say(kept, said);
+            return kept.DeepClone().AsObject();
+        }
+    }
+
+    public bool RemoveRule(string id)
+    {
+        lock (_gate)
+        {
+            return _rules.RemoveAll(rule => rule["id"]!.GetValue<string>() == id) > 0;
+        }
+    }
+
+    private void Say(JsonObject rule, JsonObject said)
+    {
+        foreach (var (name, value) in said)
+        {
+            var parts = value as JsonObject;
+            var kept = parts is not null && LeavesTheRestOfARule && rule[name] is JsonObject before ? before.DeepClone().AsObject() : [];
+            foreach (var (part, what) in parts ?? [])
+            {
+                kept.Remove(part);
+                if (what is not null)
+                {
+                    kept[part] = what.DeepClone();
+                }
+            }
+
+            rule[name] = parts is null ? value?.DeepClone() : kept;
         }
     }
 

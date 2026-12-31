@@ -21,13 +21,9 @@ public sealed partial class MailFileSystem
         "./send\nSends this draft as it is now, with its files. Its person is shown it and asked each time, so there is nothing to ask "
         + "them before.";
 
-    public override AskedEachTimePaths AskedEachTime { get; } = new([], [$"*/{DraftsName}/*/{MailNode.Send.Name}"]);
-
-    public override string DescribePreview => "Say what sending a draft would send, and to whom, for the person who is asked about it.";
-
-    public override async Task<FsResult<FsPreviewResult>> PreviewAsync(AskedCall call, CancellationToken ct)
+    private async Task<FsResult<FsPreviewResult>> PreviewSendAsync(AskedCall call, CancellationToken ct)
     {
-        if (call.Operation != AskedCall.Exec || !Sends(call.Command ?? "", out _))
+        if (!Sends(call.Command ?? "", out _))
         {
             return FsPreviewResult.NothingToAsk(call.Path);
         }
@@ -109,19 +105,19 @@ public sealed partial class MailFileSystem
 
         return sending.End switch
         {
-            DraftEnd.Done => Told(new JsonObject
+            ChangeEnd.Done => Told(new JsonObject
             {
                 ["sent"] = name,
                 ["message"] = MailNames.KeyOf(draft.It.Number),
                 ["note"] = "It is among the sent items soon, by that key, and a draft no more."
             }),
-            DraftEnd.Changed => new Ran(1, "",
+            ChangeEnd.Changed => new Ran(1, "",
                 $"'{name}' was not sent: it was changed after its person was shown it, here or in Outlook, and they said yes to what it was. Read its "
                 + $"{DraftFile.Name}; to send it as it is now, run ./{MailNode.Send.Name} again, and they are shown it again."),
-            DraftEnd.Gone => new Ran(1, "", $"'{name}' is a draft no more: it was sent, or thrown away. Nothing was sent now."),
-            DraftEnd.NotNow => new Ran(1, "",
+            ChangeEnd.Gone => new Ran(1, "", $"'{name}' is a draft no more: it was sent, or thrown away. Nothing was sent now."),
+            ChangeEnd.NotNow => new Ran(1, "",
                 $"Outlook takes no more from this mailbox for now, so '{name}' was not sent. It is where it was: try again later."),
-            DraftEnd.Unknown => new Ran(1, "",
+            ChangeEnd.Unknown => new Ran(1, "",
                 $"Outlook did not answer whether it sent '{name}', so it may have gone. Do not send it again unasked: tell its person, and look first "
                 + $"whether {MailNames.KeyOf(draft.It.Number)} is among the sent items in a minute."),
             _ => new Ran(1, "", $"Outlook refuses to send '{name}'{(sending.Code is { } code ? $" ({code})" : "")}. Nothing was sent, and the draft is where it was.")

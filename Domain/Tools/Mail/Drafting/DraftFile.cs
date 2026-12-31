@@ -3,7 +3,6 @@ using System.Text.RegularExpressions;
 using Domain.DTOs;
 using Domain.DTOs.FileSystem;
 using Domain.DTOs.Mail;
-using NetAddress = System.Net.Mail.MailAddress;
 
 namespace Domain.Tools.Mail.Drafting;
 
@@ -54,8 +53,8 @@ public sealed partial record DraftFile
         written.Append(Fence).Append('\n');
         foreach (var (name, value) in new (string, string?)[]
                  {
-                     ("to", Written(To ?? [])), ("cc", Cc is { Count: > 0 } cc ? Written(cc) : null),
-                     ("bcc", Bcc is { Count: > 0 } bcc ? Written(bcc) : null), ("subject", IsQuoted(Subject ?? "") ? $"\"{Subject}\"" : Subject),
+                     ("to", AddressText.Written(To ?? [])), ("cc", Cc is { Count: > 0 } cc ? AddressText.Written(cc) : null),
+                     ("bcc", Bcc is { Count: > 0 } bcc ? AddressText.Written(bcc) : null), ("subject", IsQuoted(Subject ?? "") ? $"\"{Subject}\"" : Subject),
                      (ReplyTo, Answers is { } number ? MailNames.KeyOf(number) : null)
                  }.Where(header => header.Item2 is not null))
         {
@@ -109,13 +108,13 @@ public sealed partial record DraftFile
         foreach (var name in new[] { "to", "cc", "bcc" }.Where(headers.ContainsKey))
         {
             var said = headers[name].SelectMany(Apart).ToList();
-            if (said.FirstOrDefault(one => AddressOf(one) is null) is { } wrong)
+            if (said.FirstOrDefault(one => AddressText.Of(one) is null) is { } wrong)
             {
                 return Refused($"'{wrong}' in {name} is no address.", "Write name@example.com or Name <name@example.com>. The address of somebody "
                     + "who wrote before is from_address in messages: ask for it with query.");
             }
 
-            people[name] = [.. said.Select(one => AddressOf(one)!).DistinctBy(one => one.Address, StringComparer.OrdinalIgnoreCase)];
+            people[name] = [.. said.Select(one => AddressText.Of(one)!).DistinctBy(one => one.Address, StringComparer.OrdinalIgnoreCase)];
         }
 
         if (headers.ContainsKey(ReplyTo) && headers.ContainsKey(ReplyToAll))
@@ -167,21 +166,6 @@ public sealed partial record DraftFile
             }
         }
     }
-
-    // Outlook takes any words for an address and says nothing, so what is none is told here.
-    private static MailAddress? AddressOf(string written) =>
-        NetAddress.TryCreate(IsQuoted(written) ? Unquoted(written) : written, out var address)
-        && address.Host.Trim('.').Contains('.') && !address.Address.Any(char.IsWhiteSpace)
-        // `ana garcia@example.com` is no name and address, but one address with a blank in it.
-        && (address.DisplayName.Length == 0 || written.Contains('<'))
-        && Uri.CheckHostName(address.Host) == UriHostNameType.Dns
-            ? new MailAddress(address.DisplayName, address.Address)
-            : null;
-
-    public static string Written(IReadOnlyList<MailAddress> addresses) => string.Join(", ", addresses.Select(address =>
-        address.Name.Length == 0 || address.Name.Equals(address.Address, StringComparison.OrdinalIgnoreCase) ? address.Address
-        : address.Name.AsSpan().ContainsAny(",;<>\"@()[]:\\") ? $"\"{address.Name.Replace("\\", "").Replace("\"", "'")}\" <{address.Address}>"
-        : $"{address.Name} <{address.Address}>"));
 
     private static bool IsQuoted(string value) => value is ['"', .., '"'] or ['\'', .., '\''];
 

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Domain.DTOs.Mail;
 using Domain.DTOs.Tables;
+using Domain.Tools.Mail.Rules;
 
 namespace Domain.Tools.Mail;
 
@@ -10,6 +11,7 @@ public static class MailTables
 {
     public const string MessagesName = "messages";
     public const string FoldersName = "folders";
+    public const string RulesName = "rules";
 
     public static IReadOnlyList<(TableColumn Column, string Means)> MessageColumns { get; } =
     [
@@ -46,6 +48,20 @@ public static class MailTables
         (new("is_copied", ColumnType.Boolean), "false while its older messages are still being copied here")
     ];
 
+    public static IReadOnlyList<(TableColumn Column, string Means)> RuleColumns { get; } =
+    [
+        (new("mailbox", ColumnType.Text), "the mailbox's directory under `/mail`"),
+        (new("name", ColumnType.Text), "its name"),
+        (new("path", ColumnType.Text), "its file, which holds it as it is written"),
+        (new("position", ColumnType.Integer), "its `order`: they run from the lowest on"),
+        (new("is_on", ColumnType.Boolean), "whether it runs"),
+        (new("applies_when", ColumnType.Text), "which messages it runs on, in words"),
+        (new("unless", ColumnType.Text), "which of those it leaves, in words; empty for none"),
+        (new("does", ColumnType.Text), "what it does with one, in words"),
+        (new("in_error", ColumnType.Boolean), "whether Outlook marks it as in error, and does not run it"),
+        (new("is_read_only", ColumnType.Boolean), "whether Outlook keeps it from being changed here")
+    ];
+
     public static Table Messages(IEnumerable<MailboxContents> mailboxes, string mountPoint, TimeZoneInfo zone) =>
         new(MessagesName, [.. MessageColumns.Select(c => c.Column)],
         [
@@ -79,9 +95,25 @@ public static class MailTables
             ]
         ]);
 
+    public static Table Rules(IEnumerable<RuleRow> rules, string mountPoint) =>
+        new(RulesName, [.. RuleColumns.Select(c => c.Column)],
+        [
+            .. rules.Select(row => (IReadOnlyList<object?>)
+            [
+                row.Directory, row.It.Name, $"{mountPoint}/{row.Directory}/{MailNames.RulesName}/{row.File}", row.It.Order, row.It.IsOn,
+                row.Words.When, row.Words.Unless, row.Words.Does, row.It.IsInError, row.It.IsReadOnly
+            ])
+        ]);
+
     // A provider's own name for a conversation runs past a hundred characters, which every answer would pay for.
     private static string ThreadOf(string threadId) =>
         threadId.Length == 0 ? "" : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(threadId)).AsSpan(0, 6));
+}
+
+// File: its name under rules/.
+public sealed record RuleRow(string Directory, string File, MailRule It, RuleWords Words)
+{
+    public override string ToString() => nameof(RuleRow);
 }
 
 public sealed record MailboxContents(IndexedMailbox Mailbox, MailTree Tree, IReadOnlyList<IndexedMessage> Messages);

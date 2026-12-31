@@ -26,11 +26,14 @@ public sealed partial class MailFileSystem
         "Write a draft: <mailbox>/drafts/<a name of yours>/draft.md, with to, cc, bcc and subject between two lines of `---` and a "
         + "Markdown text under them. reply_to: <a message's key> answers that message, and reply_to_all everybody it went to: "
         + "leave to, cc and subject out, and they are as Outlook has them. It is a draft in the person's own mailbox, where they "
-        + "can finish it. Nothing is sent by writing it. A file goes with it by being copied into the draft's attachments/.";
+        + "can finish it. Nothing is sent by writing it. A file goes with it by being copied into the draft's attachments/. Or a rule "
+        + "Outlook runs on what arrives in the inbox: <mailbox>/rules/<a name for it>.json, with when, unless and do, as README.md "
+        + "explains. The person is shown it and asked each time.";
 
     public override string DescribeEdit =>
-        "Change a draft written here: its draft.md. The rest of the mail is never written over, nor is a draft its person began "
-        + "or changed in Outlook.";
+        "Change a draft written here: its draft.md. Or a rule, its rules/<name>.json: to turn it off, reorder it, or have it do "
+        + "otherwise; the person is asked each time. The rest of the mail is never written over, nor is a draft its person began or "
+        + "changed in Outlook.";
 
     public override string DescribeCopy =>
         "Attach what came with a message, or one of its texts, to a draft: copy it into <mailbox>/drafts/<name>/attachments/.";
@@ -38,6 +41,16 @@ public sealed partial class MailFileSystem
     public override async Task<FsResult<FsCreateResult>> CreateAsync(
         string path, string content, bool overwrite, bool createDirectories, CancellationToken ct)
     {
+        if (IsUnderRules(path))
+        {
+            return (await ChangeRuleAsync(new AskedCall(FileSystemOperations.Create, path) { Content = content, Overwrite = overwrite }, ct))
+                .Map(rule => new FsCreateResult
+                {
+                    Status = overwrite ? "overwritten" : "created", FilePath = path, Size = MailPages.SizeOf(_utf8.GetByteCount(content)),
+                    Lines = content.Split('\n').Length, Note = rule.Note
+                });
+        }
+
         if (!(await SpotAsync(path, ct)).TryGetValue(out var spot, out var refused))
         {
             return new FsResult<FsCreateResult>.Err(refused);
@@ -58,6 +71,14 @@ public sealed partial class MailFileSystem
 
     public override async Task<FsResult<FsEditResult>> EditAsync(string path, IReadOnlyList<TextEdit> edits, CancellationToken ct)
     {
+        if (IsUnderRules(path))
+        {
+            return (await ChangeRuleAsync(new AskedCall(FileSystemOperations.Edit, path) { Edits = edits }, ct)).Map(rule => new FsEditResult
+            {
+                Status = "success", FilePath = path, TotalOccurrencesReplaced = rule.Applied.Sum(edit => edit.OccurrencesReplaced), Edits = rule.Applied, Note = rule.Note
+            });
+        }
+
         if (!(await SpotAsync(path, ct)).TryGetValue(out var spot, out var refused))
         {
             return new FsResult<FsEditResult>.Err(refused);
@@ -84,7 +105,7 @@ public sealed partial class MailFileSystem
             var read = await drafts.ReadAsync(_reader!, spot.Of, draft, ct);
             if (read is not { File: { } file, IsTheirs: false })
             {
-                return new FsResult<FsEditResult>.Err(WhyNotWritten(spot, read.IsTheirs ? DraftEnd.Changed : read.End));
+                return new FsResult<FsEditResult>.Err(WhyNotWritten(spot, read.IsTheirs ? ChangeEnd.Changed : read.End));
             }
 
             if (!TextEdits.Apply(file.Write(), edits).TryGetValue(out var applied, out var unmatched))
@@ -109,7 +130,8 @@ public sealed partial class MailFileSystem
     }
 
     public override async Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct) =>
-        (await SpotAsync(part.Path, ct)).TryGetValue(out var spot, out var refused)
+        IsUnderRules(part.Path) ? RuleStays<FsBlobWriteResult>(part.Path)
+        : (await SpotAsync(part.Path, ct)).TryGetValue(out var spot, out var refused)
             ? await arriving.TakeAsync(part, new DraftPlace(this, spot), ct)
             : new FsResult<FsBlobWriteResult>.Err(refused);
 
@@ -117,6 +139,11 @@ public sealed partial class MailFileSystem
     public override async Task<FsResult<FsCopyResult>> CopyAsync(
         string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct)
     {
+        if (IsUnderRules(destinationPath))
+        {
+            return RuleStays<FsCopyResult>(destinationPath);
+        }
+
         if (!(await ResolveAsync(sourcePath, ct)).TryGetValue(out var node, out var refused))
         {
             return new FsResult<FsCopyResult>.Err(refused);
@@ -303,22 +330,22 @@ public sealed partial class MailFileSystem
             written = await drafts.BeginAsync(_reader!, spot.Of, spot.Name, what, answered, ct);
         }
 
-        return written is { End: DraftEnd.Done, File: { } file }
+        return written is { End: ChangeEnd.Done, File: { } file }
             ? new FsResult<string>.Ok(
                 (file.To, file.Cc, file.Bcc) is ({ Count: 0 }, { Count: 0 }, { Count: 0 })
                     ? $"It goes to nobody yet. It is among the drafts in Outlook too. Nothing was sent."
-                    : $"It is to {DraftFile.Written([.. file.To ?? [], .. file.Cc ?? [], .. file.Bcc ?? []])}, about '{file.Subject}'. It is among the "
+                    : $"It is to {AddressText.Written([.. file.To ?? [], .. file.Cc ?? [], .. file.Bcc ?? []])}, about '{file.Subject}'. It is among the "
                       + "drafts in Outlook too. Nothing was sent.")
             : new FsResult<string>.Err(WhyNotWritten(spot, written.End));
     }
 
-    private static ToolErrorResult WhyNotWritten(DraftSpot spot, DraftEnd end) => end switch
+    private static ToolErrorResult WhyNotWritten(DraftSpot spot, ChangeEnd end) => end switch
     {
-        DraftEnd.Changed => ToolError.Result(ToolError.Codes.UnsupportedOperation,
+        ChangeEnd.Changed => ToolError.Result(ToolError.Codes.UnsupportedOperation,
             $"The draft '{spot.Name}' was changed in Outlook since it was written here, and is left as it is there.",
             $"Read its {DraftFile.Name} for what it says now. Its person finishes it in Outlook; to write something else, begin another draft."),
-        DraftEnd.Gone when spot.Draft is null => ToolError.Result(ToolError.Codes.NotFound, "The message to answer is no longer in the mailbox."),
-        DraftEnd.Gone => ToolError.Result(ToolError.Codes.NotFound, $"'{spot.Name}' is a draft no more: it was sent, or thrown away."),
+        ChangeEnd.Gone when spot.Draft is null => ToolError.Result(ToolError.Codes.NotFound, "The message to answer is no longer in the mailbox."),
+        ChangeEnd.Gone => ToolError.Result(ToolError.Codes.NotFound, $"'{spot.Name}' is a draft no more: it was sent, or thrown away."),
         _ => ToolError.Result(ToolError.Codes.UnsupportedOperation, $"Outlook would not take '{spot.File ?? spot.Name}' as it is.")
     };
 
@@ -335,7 +362,7 @@ public sealed partial class MailFileSystem
         }
 
         return await AskedAsync<string>(spot.Of, $"Outlook could not be reached, so whether {spot.File} is attached is not known: list {MailNode.Attachments.Name}/.",
-            async () => await drafts.AttachAsync(_reader!, spot.Of, spot.Draft!.Written!, spot.File!, bytes, standing.File, ct) is var end and not DraftEnd.Done
+            async () => await drafts.AttachAsync(_reader!, spot.Of, spot.Draft!.Written!, spot.File!, bytes, standing.File, ct) is var end and not ChangeEnd.Done
                 ? new FsResult<string>.Err(WhyNotWritten(spot, end))
                 : new FsResult<string>.Ok($"It goes with the draft '{spot.Name}'."));
     }
@@ -374,7 +401,7 @@ public sealed partial class MailFileSystem
         return mailbox.Ended
             ? SignInEnded<FsRemoveResult>(mailbox)
             : await AskedAsync(mailbox, $"Outlook could not be reached, so whether '{path}' still goes with the draft is not known.", async () =>
-                await drafts.DetachAsync(_reader!, mailbox, attachment.Holding.Written!, attachment.File, ct) is DraftEnd.Done
+                await drafts.DetachAsync(_reader!, mailbox, attachment.Holding.Written!, attachment.File, ct) is ChangeEnd.Done
                     ? new FsResult<FsRemoveResult>.Ok(new FsRemoveResult
                     {
                         Status = "success", Message = "It goes with the draft no more. Where it was copied from it is as it was.", OriginalPath = path, TrashPath = ""

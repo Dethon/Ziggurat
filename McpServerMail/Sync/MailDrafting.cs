@@ -19,18 +19,18 @@ public sealed class MailDrafting(
 {
     private static readonly FileExtensionContentTypeProvider _mediaTypes = new();
 
-    public long MostFileBytes(Account owner, IndexedMailbox mailbox) => ProviderOf(owner, mailbox).MostFileBytes;
+    public long MostFileBytes(Account owner, IndexedMailbox mailbox) => providers.Open(owner, mailbox).MostFileBytes;
 
     public Task<IReadOnlyList<KeptDraft>> AllAsync(Account owner, string mailboxId, CancellationToken ct) =>
         drafts.AllAsync(owner, mailboxId, ct);
 
     public async Task<WrittenDraft> ReadAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, CancellationToken ct) =>
-        await ProviderOf(owner, mailbox).DraftAsync(draft.It.ProviderId, ct) is { Draft: { } now } ? Told(draft, now) : new WrittenDraft(DraftEnd.Gone);
+        await providers.Open(owner, mailbox).DraftAsync(draft.It.ProviderId, ct) is { Draft: { } now } ? Told(draft, now) : new WrittenDraft(ChangeEnd.Gone);
 
     public async Task<WrittenDraft> BeginAsync(
         Account owner, IndexedMailbox mailbox, string name, DraftFile what, IndexedMessage? answered, CancellationToken ct)
     {
-        var written = new WrittenDraft(DraftEnd.Gone);
+        var written = new WrittenDraft(ChangeEnd.Gone);
         await upkeep.InTurnAsync(owner, mailbox.Id, async (kept, provider) =>
         {
             var begun = answered is null
@@ -38,7 +38,7 @@ public sealed class MailDrafting(
                 : await provider.AnswerAsync(answered.ProviderId, what.ToAll, ct);
             if (begun.Draft is not { } draft || await index.KeepAsync(kept, draft.FolderId, draft.Envelope, ct) is not { } number)
             {
-                written = new WrittenDraft(begun.End == DraftEnd.Done ? DraftEnd.Gone : begun.End);
+                written = new WrittenDraft(begun.End == ChangeEnd.Done ? ChangeEnd.Gone : begun.End);
                 return;
             }
 
@@ -53,25 +53,25 @@ public sealed class MailDrafting(
     public async Task<WrittenDraft> WriteAsync(
         Account owner, IndexedMailbox mailbox, KeptDraft draft, DraftFile what, WrittenDraft? asRead, CancellationToken ct)
     {
-        var written = new WrittenDraft(DraftEnd.Gone);
+        var written = new WrittenDraft(ChangeEnd.Gone);
         await upkeep.InTurnAsync(owner, mailbox.Id, async (kept, provider) =>
         {
             var now = (await provider.DraftAsync(draft.It.ProviderId, ct)).Draft;
             // As it is known in this turn: somebody else here may have written it since it was found.
             var known = (await drafts.AllAsync(owner, mailbox.Id, ct)).FirstOrDefault(one => one.It.Number == draft.It.Number);
-            written = now is null || known is null ? new WrittenDraft(DraftEnd.Gone)
-                : asRead is not null && asRead.Version != now.Version || Told(known, now).IsTheirs ? Told(known, now) with { End = DraftEnd.Changed }
+            written = now is null || known is null ? new WrittenDraft(ChangeEnd.Gone)
+                : asRead is not null && asRead.Version != now.Version || Told(known, now).IsTheirs ? Told(known, now) with { End = ChangeEnd.Changed }
                 : await WriteAsync(kept, provider, known, now, what, ct);
         }, ct);
         return written;
     }
 
-    public async Task<DraftEnd> AttachAsync(
+    public async Task<ChangeEnd> AttachAsync(
         Account owner, IndexedMailbox mailbox, KeptDraft draft, string name, byte[] bytes, AttachedFile? instead, CancellationToken ct)
     {
-        var provider = ProviderOf(owner, mailbox);
+        var provider = providers.Open(owner, mailbox);
         // What was sent meanwhile would take a file too, and its person's copy would no longer be what they sent.
-        if (await provider.DraftAsync(draft.It.ProviderId, ct) is { End: not DraftEnd.Done } no)
+        if (await provider.DraftAsync(draft.It.ProviderId, ct) is { End: not ChangeEnd.Done } no)
         {
             return no.End;
         }
@@ -79,26 +79,26 @@ public sealed class MailDrafting(
         var type = _mediaTypes.TryGetContentType(name, out var known) ? known : "application/octet-stream";
         // Its person sees two for a moment, and never none.
         var end = await provider.AttachAsync(draft.It.ProviderId, new DraftAttachment(name, type, bytes), ct);
-        return end != DraftEnd.Done ? end
+        return end != ChangeEnd.Done ? end
             : instead is null ? await ToldOfFilesAsync(owner, mailbox, draft, ct)
             : await DetachAsync(owner, mailbox, draft, instead, ct);
     }
 
-    public async Task<DraftEnd> DetachAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, AttachedFile file, CancellationToken ct)
+    public async Task<ChangeEnd> DetachAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, AttachedFile file, CancellationToken ct)
     {
-        var provider = ProviderOf(owner, mailbox);
-        var end = (await provider.DraftAsync(draft.It.ProviderId, ct)).End is var drafted and not DraftEnd.Done
+        var provider = providers.Open(owner, mailbox);
+        var end = (await provider.DraftAsync(draft.It.ProviderId, ct)).End is var drafted and not ChangeEnd.Done
             ? drafted
             : await provider.DetachAsync(draft.It.ProviderId, file.It.Id, ct);
-        return end == DraftEnd.Done ? await ToldOfFilesAsync(owner, mailbox, draft, ct) : end;
+        return end == ChangeEnd.Done ? await ToldOfFilesAsync(owner, mailbox, draft, ct) : end;
     }
 
     public Task<DraftToSend?> ToSendAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, CancellationToken ct) =>
-        ToSendAsync(ProviderOf(owner, mailbox), draft, ct);
+        ToSendAsync(providers.Open(owner, mailbox), draft, ct);
 
     public async Task<DraftSending> SendAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, string seal, CancellationToken ct)
     {
-        var sending = new DraftSending(DraftEnd.Gone);
+        var sending = new DraftSending(ChangeEnd.Gone);
         await upkeep.InTurnAsync(owner, mailbox.Id, async (kept, provider) =>
         {
             if (await ToSendAsync(provider, draft, ct) is not { } now)
@@ -108,18 +108,18 @@ public sealed class MailDrafting(
 
             if (now.Seal != seal)
             {
-                sending = new DraftSending(DraftEnd.Changed);
+                sending = new DraftSending(ChangeEnd.Changed);
                 return;
             }
 
             // Before it goes: were this server gone before it hears, the next question still says that it may have.
             await drafts.TriedAsync(kept, draft.It.Number, clock.GetUtcNow(), ct);
             sending = await SendOnceAsync(provider, draft.It.ProviderId);
-            if (sending.End is DraftEnd.Done or DraftEnd.Gone)
+            if (sending.End is ChangeEnd.Done or ChangeEnd.Gone)
             {
                 await index.KeepAsync(kept, folderId: null, new MailEnvelope(draft.It.ProviderId) { IsDraft = false }, CancellationToken.None);
             }
-            else if (sending.End is not DraftEnd.Unknown)
+            else if (sending.End is not ChangeEnd.Unknown)
             {
                 await drafts.TriedAsync(kept, draft.It.Number, at: null, CancellationToken.None);
             }
@@ -135,7 +135,7 @@ public sealed class MailDrafting(
         }
         catch (MailUnavailableException)
         {
-            return new DraftSending(await WentAsync(provider, id) ? DraftEnd.Done : DraftEnd.Unknown);
+            return new DraftSending(await WentAsync(provider, id) ? ChangeEnd.Done : ChangeEnd.Unknown);
         }
     }
 
@@ -144,7 +144,7 @@ public sealed class MailDrafting(
     {
         try
         {
-            return (await provider.DraftAsync(id, CancellationToken.None)).End == DraftEnd.Gone;
+            return (await provider.DraftAsync(id, CancellationToken.None)).End == ChangeEnd.Gone;
         }
         catch (MailUnavailableException)
         {
@@ -170,7 +170,7 @@ public sealed class MailDrafting(
     private static string Sealed(IEnumerable<string> said) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\0', said))));
 
-    private async Task<DraftEnd> ToldOfFilesAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, CancellationToken ct)
+    private async Task<ChangeEnd> ToldOfFilesAsync(Account owner, IndexedMailbox mailbox, KeptDraft draft, CancellationToken ct)
     {
         await upkeep.InTurnAsync(owner, mailbox.Id, async (kept, provider) =>
         {
@@ -180,7 +180,7 @@ public sealed class MailDrafting(
                     kept, folderId: null, new MailEnvelope(draft.It.ProviderId) { HasAttachments = files.Any(file => !file.IsInline) }, ct);
             }
         }, ct);
-        return DraftEnd.Done;
+        return ChangeEnd.Done;
     }
 
     private async Task<WrittenDraft> WriteAsync(
@@ -209,7 +209,7 @@ public sealed class MailDrafting(
     {
         var text = html.Read(now.Html);
         var isTheirs = !draft.Written.Split(' ').Contains(DigestOf(now, new DraftParts()));
-        return new WrittenDraft(DraftEnd.Done, new DraftFile
+        return new WrittenDraft(ChangeEnd.Done, new DraftFile
         {
             To = now.Envelope.To,
             Cc = now.Envelope.Cc,
@@ -255,7 +255,4 @@ public sealed class MailDrafting(
         static string people(IReadOnlyList<MailAddress>? some) =>
             string.Join(' ', (some ?? []).Select(one => one.Address.ToLowerInvariant()).Order(StringComparer.Ordinal));
     }
-
-    private IMailProvider ProviderOf(Account owner, IndexedMailbox mailbox) =>
-        providers.Open(new LinkedMailbox(mailbox.Id, owner.TenantId, owner.UserId, mailbox.Provider, mailbox.Address));
 }

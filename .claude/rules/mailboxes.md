@@ -32,6 +32,9 @@ paths:
 - **A change is asked for only where its message or folder is as the operation says it was**: that one rule keeps what its person moved since, and what an undo may touch.
 - An operation's step is kept as asked before the provider is; one never answered is settled by the next whole reading of the mailbox, not asked again blindly. A restart ends what was going on.
 - **A draft is its person's to finish in Outlook**: nothing here writes over what they changed there. A draft is written only where what it says is what was last written here (a digest is kept, never its text), and only as the version that was looked at (`If-Match`).
+- **No rule that forwards, redirects or deletes for good is written or turned on here** (decided 2026-12-31), nor one with something `RuleTerms` has no name for. Made in Outlook, it can be turned off or removed.
+- A rule is written with `create` and `edit` alone, sealed as a send is: by the rule as it was and as it would be. The rules are the provider's to answer and in no index.
+- A term added to `RuleTerms` needs its provider's name (`GraphRule`), or it would be a condition nobody applies.
 - **Nothing is sent without the seal of what its person was shown** (`DraftToSend.Seal`): judged in the mailbox's turn against the draft as Outlook has it then. A send with none is refused, whoever asks.
 - **A send is asked for once** (`GraphCall.Once`): again only after a 429. One whose answer was lost is asked about, never repeated, and `TriedAt` has the next question say so.
 - The draft's own text is the first element of its HTML, found by its id (`IDraftHtml`), and is read back into Markdown from there. **What is written must read back the same**: `DraftHtmlTests` holds the two to each other.

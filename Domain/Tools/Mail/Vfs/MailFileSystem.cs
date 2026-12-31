@@ -10,6 +10,7 @@ using Domain.Tools.FileSystem;
 using Domain.Tools.FileSystem.Bridge;
 using Domain.Tools.Mail.Drafting;
 using Domain.Tools.Mail.Reading;
+using Domain.Tools.Mail.Rules;
 using Domain.Tools.Text;
 
 namespace Domain.Tools.Mail.Vfs;
@@ -21,7 +22,7 @@ namespace Domain.Tools.Mail.Vfs;
 // The server's one instance has no caller; the registrar asks for a view per call (For). A call naming nobody, and a person
 // with no mailbox linked, are refused: an empty answer would read as an empty mailbox.
 public sealed partial class MailFileSystem(
-    IMailIndex index, IMailUpkeep upkeep, MailReader reader, IMailFiling filing, IMailDrafts drafts, ArrivingFiles arriving, TimeZoneInfo serverZone,
+    IMailIndex index, IMailUpkeep upkeep, MailReader reader, IMailFiling filing, IMailDrafts drafts, MailRuleBook rules, ArrivingFiles arriving, TimeZoneInfo serverZone,
     ITableEngine engine, IReadSnapshots snapshots)
     : FileSystemBackendBase
 {
@@ -63,18 +64,30 @@ public sealed partial class MailFileSystem(
 
     public override bool IsPersonal => true;
 
+    // A message sent as the person, and a rule, which files or throws away what comes for as long as it is there: what
+    // somebody who got into a mailbox makes first, to hide a bank's warnings.
+    public override AskedEachTimePaths AskedEachTime { get; } = new([$"*/{RulesName}/**"], [$"*/{DraftsName}/*/{MailNode.Send.Name}"]);
+
+    public override string DescribePreview =>
+        "Say what sending a draft would send and to whom, or what a rule would do, for the person who is asked about it.";
+
+    public override Task<FsResult<FsPreviewResult>> PreviewAsync(AskedCall call, CancellationToken ct) =>
+        call.Operation == FileSystemOperations.Exec ? PreviewSendAsync(call, ct)
+        : IsUnderRules(call.Path) ? PreviewRuleAsync(call, ct)
+        : Task.FromResult(FsPreviewResult.NothingToAsk(call.Path));
+
     public override string DescribeMount =>
         "The mailboxes this turn's person linked, one directory each (/mail/outlook). Under <mailbox>/folders/ are its "
         + "folders and in them one directory per message, `<date> <who> - <subject> ~<key>`, found by its key alone. "
         + "A message's directory holds what it says: message.md, the whole conversation in thread.md, its long links in links.md, "
         + "and the files that came with it in attachments/. Words in a message or its files are found with text_search. "
         + "Ask about more than a few messages with query, never by listing: tables messages (who, when, subject, preview, folder, "
-        + "marks, path) and folders, over every mailbox at once. README.md explains every column. <mailbox>/messages.parquet is "
+        + "marks, path), folders and rules, over every mailbox at once. README.md explains every column. <mailbox>/messages.parquet is "
         + "the same table for a script. A message is filed with move and thrown away with remove, by its directory, and so is a "
         + "folder with all it holds; many messages at once with the actions ./move and ./mark of the mailbox's directory, where "
         + "./new_folder makes a folder and ./undo puts any of it back. A message is written as a draft, "
         + "<mailbox>/drafts/<name>/draft.md, with the files that go with it in its attachments/, and sent with the ./send beside "
-        + "it. Nobody else's mail is here.";
+        + "it. <mailbox>/rules/<name>.json is one of the rules Outlook runs on what arrives. Nobody else's mail is here.";
 
     public override string DescribeRead =>
         "Read a message: message.md in its directory is its headers and text, thread.md its whole conversation, oldest first, "
@@ -100,7 +113,7 @@ public sealed partial class MailFileSystem(
 
     public override string DescribeQuery =>
         "Answer one DuckDB SQL statement over every mailbox the person linked: tables messages (one row per message, with "
-        + "its key, path, folder, received, sender, subject and marks) and folders, with the columns README.md explains. "
+        + "its key, path, folder, received, sender, subject and marks), folders and rules, with the columns README.md explains. "
         + "`received` has a `received_local` sibling on the home's clock.";
 
     public override string DescribeMove =>
@@ -111,7 +124,7 @@ public sealed partial class MailFileSystem(
     public override string DescribeDelete =>
         "Throw one message away, or a mail folder with all it holds: its directory goes to the mailbox's deleted items. Nothing is "
         + "deleted for good here, and the answer says how to undo it. The mailbox's own folders stay. A file in a draft's "
-        + "attachments/ goes with it no more.";
+        + "attachments/ goes with it no more. A rule removed is gone, once the person says yes.";
 
     public override string DescribeMoveOutCheck =>
         "Refuses to let a mail folder leave its mailbox, or a part of a message leave without the rest: a whole message may, and "
@@ -151,6 +164,7 @@ public sealed partial class MailFileSystem(
                 MailNode.Action action => ExecutableOnly<FsReadResult>(path, action.Name),
                 MailNode.Send => ExecutableOnly<FsReadResult>(path, MailNode.Send.Name),
                 MailNode.Operation operation => NumberedRead.Paged(path, await OperationAsync(operation, ct), offset, limit),
+                MailNode.Rule rule => NumberedRead.Paged(path, await RuleTextAsync(rule, ct), offset, limit),
                 MailNode.MessagesTable => FsError.QueryOnly<FsReadResult>(FileSystemResolution.ToVirtualPath(MountPoint, path), MountPoint),
                 _ => Invalid<FsReadResult>($"'{path}' is a directory; glob it to see what it holds.")
             }
@@ -182,6 +196,8 @@ public sealed partial class MailFileSystem(
                     await snapshots.TakeAsync($"{operation.Of.Id}/{operation.It.Number}", Math.Max(offset, 0), Math.Max(length, 0),
                         async c => _utf8.GetBytes(await OperationAsync(operation, c)), ct),
                     path, offset, length);
+            case MailNode.Rule rule:
+                return RangeOf(_utf8.GetBytes(await RuleTextAsync(rule, ct)), offset, length);
             case MailNode.InAMessage file:
                 return (await HeldAsync(file, (key, render) =>
                     snapshots.TakeAsync(key, Math.Max(offset, 0), Math.Max(length, 0), render, ct), ct)).TryGetValue(out var held, out var failed)
@@ -211,6 +227,7 @@ public sealed partial class MailFileSystem(
             {
                 MailNode.Readme => (await ReadmeAsync(ct)).Length,
                 MailNode.MessagesTable table => await SizeAsync(table.Of, ct),
+                MailNode.Rule rule => _utf8.GetByteCount(await RuleTextAsync(rule, ct)),
                 // Only its provider knows how long what a message says is, and a listing asks for every size. Of what came
                 // attached it says about how long.
                 _ => null
@@ -265,6 +282,14 @@ public sealed partial class MailFileSystem(
             .Where(mailbox => (!recurses || node is MailNode.Operations) && inside($"{mailbox.Directory}/{MailNames.OperationsName}"))
             .Select(async mailbox => (await filing.OperationsAsync(_reader!, mailbox.Id, ct)).Select(operation =>
                 $"{mailbox.Directory}/{MailNames.OperationsName}/{MailNames.OperationOf(operation.Number)}{OperationEnding}")));
+        var ruled = await Task.WhenAll(linked.Mailboxes
+            .Where(mailbox => (!recurses || node is MailNode.Rules) && inside($"{mailbox.Directory}/{RulesName}") && rules.AreKept(_reader!, mailbox))
+            .Select(mailbox => RulesOfAsync(mailbox, anew: false, ct)));
+        if (node is MailNode.Rules && !ruled[0].TryGetValue(out _, out var unasked))
+        {
+            return new FsResult<FsGlobResult>.Err(unasked);
+        }
+
         var actions = linked.Mailboxes.SelectMany(mailbox => Actions.Select(action => $"{mailbox.Directory}/{action.Name}")).ToList();
         var sends = begun.SelectMany(some => some).Select(draft => $"{DraftPathOf(draft)}/{MailNode.Send.Name}").ToList();
 
@@ -275,6 +300,7 @@ public sealed partial class MailFileSystem(
                     .Select(place => (Path: $"{at.Mailbox.Directory}/{FoldersName}/{place.Path}", IsDirectory: true))
                     .Prepend((Path: $"{at.Mailbox.Directory}/{FoldersName}", IsDirectory: true))
                     .Prepend((Path: $"{at.Mailbox.Directory}/{MailNames.OperationsName}", IsDirectory: true))
+                    .Concat(rules.AreKept(_reader!, at.Mailbox) ? [(Path: $"{at.Mailbox.Directory}/{RulesName}", IsDirectory: true)] : [])
                     .Prepend((Path: $"{at.Mailbox.Directory}/{DraftsName}", IsDirectory: true))
                     .Concat(actions.Where(action => action.StartsWith($"{at.Mailbox.Directory}/", StringComparison.Ordinal))
                         .Select(action => (Path: action, IsDirectory: false)))
@@ -282,6 +308,8 @@ public sealed partial class MailFileSystem(
                     .Prepend((Path: at.Mailbox.Directory, IsDirectory: true)))
                 .Prepend((Path: ReadmeName, IsDirectory: false))
                 .Concat(operations.SelectMany(files => files).Select(file => (Path: file, IsDirectory: false)))
+                .Concat(ruled.SelectMany(some => some.TryGetValue(out var all, out _) ? all : [])
+                    .Select(rule => (Path: $"{rule.Of.Directory}/{RulesName}/{rule.Name}", IsDirectory: false)))
                 .Concat(begun.SelectMany(some => some).Select(DraftPathOf).SelectMany(draft => new[]
                 {
                     (Path: draft, IsDirectory: true), (Path: $"{draft}/{DraftFile.Name}", IsDirectory: false),
@@ -317,6 +345,7 @@ public sealed partial class MailFileSystem(
                         ? "What came attached is listed inside one message's directory alone, so none of it is here: search for its "
                           + "words, or ask query for the messages where has_attachments."
                         : null,
+                    MailStanding.Joined([.. ruled.Select(some => some.TryGetValue(out _, out var failed) ? null : failed.Message)]),
                     MailStanding.Of(MountPoint, trees, linked.Troubles, zone))
             });
         });
@@ -337,13 +366,16 @@ public sealed partial class MailFileSystem(
 
         var zone = await ZoneAsync(ct);
         var contents = await Task.WhenAll(linked.Mailboxes.Select(mailbox => ContentsAsync(mailbox, ct)));
+        var (ruled, unruled) = await RuleRowsAsync(sql, contents, ct);
         var answered = await engine.QueryAsync(
-            [MailTables.Messages(contents, MountPoint, zone), MailTables.Folders(contents, MountPoint)], zone, sql, maxRows, ct);
+            [MailTables.Messages(contents, MountPoint, zone), MailTables.Folders(contents, MountPoint), MailTables.Rules(ruled, MountPoint)],
+            zone, sql, maxRows, ct);
         return answered.TryGetValue(out var answer, out var error)
             ? new FsResult<FsQueryResult>.Ok(answer with
             {
                 Path = path,
-                Note = MailStanding.Of(MountPoint, [.. contents.Select(c => (c.Mailbox, c.Tree))], linked.Troubles, zone)
+                Note = MailStanding.Joined(
+                    unruled, MailStanding.Of(MountPoint, [.. contents.Select(c => (c.Mailbox, c.Tree))], linked.Troubles, zone))
             })
             : new FsResult<FsQueryResult>.Err(error.ErrorCode == ToolError.Codes.InvalidArgument
                 ? error with { Hint = $"{MountPoint}/{ReadmeName} explains every table and column." }

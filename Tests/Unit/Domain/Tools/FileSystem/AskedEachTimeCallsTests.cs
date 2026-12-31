@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Domain.Contracts;
 using Domain.DTOs;
+using Domain.DTOs.FileSystem;
 using Domain.Tools;
 using Domain.Tools.FileSystem;
 using Infrastructure.Agents;
@@ -13,14 +15,14 @@ namespace Tests.Unit.Domain.Tools.FileSystem;
 // what the mounts publish (AskedEachTimePaths).
 public class AskedEachTimeCallsTests
 {
-    private static IVirtualFileSystemRegistry Mounts(bool sandbox = true)
+    private static IVirtualFileSystemRegistry Mounts(bool sandbox = true, IFileSystemBackend? mail = null)
     {
         var registry = new VirtualFileSystemRegistry();
         registry.Mount(new FileSystemMount("mail", "/mail", "m")
         {
             Capabilities = ["file_read", "text_create", "exec"],
             AskedEachTime = new AskedEachTimePaths(["rules/**"], ["drafts/*/send"])
-        }, Mock.Of<IFileSystemBackend>());
+        }, mail ?? Mock.Of<IFileSystemBackend>());
         registry.Mount(new FileSystemMount("vault", "/vault", "v"), Mock.Of<IFileSystemBackend>());
         if (sandbox)
         {
@@ -103,6 +105,49 @@ public class AskedEachTimeCallsTests
     {
         Asked(Mounts(), VfsExecTool.Name, ("path", path), ("command", command)).ShouldBe(asked);
         Asked(Mounts(sandbox: false), VfsExecTool.Name, ("path", path), ("command", command)).ShouldBe(asked);
+    }
+
+    // The mount is asked what the call would do as it would be handed it: by its own path, and with what the model wrote.
+    public static TheoryData<string, Dictionary<string, object?>, AskedCall> Handed => new()
+    {
+        {
+            VfsTextCreateTool.Name, new() { ["filePath"] = "/mail/rules/a.json", ["content"] = JsonSerializer.SerializeToElement(new { on = true }), ["overwrite"] = true },
+            new AskedCall(FileSystemOperations.Create, "rules/a.json") { Content = """{"on":true}""", Overwrite = true }
+        },
+        {
+            VfsTextEditTool.Name, new() { ["filePath"] = "/mail/rules/a.json", ["edits"] = JsonSerializer.SerializeToElement(new[] { new { oldString = "a", newString = "b" } }) },
+            new AskedCall(FileSystemOperations.Edit, "rules/a.json") { Edits = [new TextEdit("a", "b")] }
+        },
+        { VfsRemoveTool.Name, new() { ["path"] = "/mail/rules/a.json" }, new AskedCall(FileSystemOperations.Delete, "rules/a.json") },
+        {
+            VfsMoveTool.Name, new() { ["sourcePath"] = "/vault/a.json", ["destinationPath"] = "/mail/rules/a.json" },
+            new AskedCall(FileSystemOperations.Move, "rules/a.json")
+        },
+        {
+            VfsCopyTool.Name, new() { ["sourcePath"] = "/vault/a.json", ["destinationPath"] = "/mail/rules/a.json" },
+            new AskedCall(FileSystemOperations.Copy, "rules/a.json")
+        },
+        { VfsExecTool.Name, new() { ["path"] = "/mail/drafts/a", ["command"] = "./send" }, new AskedCall(FileSystemOperations.Exec, "drafts/a") { Command = "./send" } }
+    };
+
+    [Theory]
+    [MemberData(nameof(Handed))]
+    public async Task WhatACallWouldDo_IsAskedOfItsMount(string tool, Dictionary<string, object?> arguments, AskedCall handed)
+    {
+        AskedCall? asked = null;
+        var mail = new Mock<IFileSystemBackend>();
+        mail.Setup(mount => mount.PreviewAsync(It.IsAny<AskedCall>(), It.IsAny<CancellationToken>()))
+            .Callback((AskedCall call, CancellationToken _) => asked = call)
+            .ReturnsAsync(FsPreviewResult.NothingToAsk("x"));
+        var function = new FileSystemToolFeature(Mounts(mail: mail.Object), bridge: Mock.Of<IVfsBridge>())
+            .GetTools(new FeatureConfig()).Single(t => t.Name == FileSystemToolFeature.Callable(tool));
+
+        (await AskedEachTime.PreviewAsync(function, arguments, caller: null, CancellationToken.None)).TryGetValue(out var preview, out _).ShouldBeTrue();
+
+        preview!.Asks.ShouldBeFalse();
+        asked.ShouldNotBeNull().ShouldBe(handed with { Edits = asked!.Edits, Path = asked.Path });
+        asked.Path.Trim('/').ShouldBe(handed.Path);
+        (asked.Edits ?? []).ShouldBe(handed.Edits ?? []);
     }
 
     // Any other line runs in the sandbox, where the bridge refuses the action. With no sandbox it goes to the mount as

@@ -124,7 +124,7 @@ public sealed class MailUpkeep(
         await _listing.WaitAsync(ct);
         try
         {
-            if (clock.GetUtcNow() - _listedAt <= age)
+            if (!IsOlder(_listedAt, age))
             {
                 return;
             }
@@ -354,7 +354,10 @@ public sealed class MailUpkeep(
 
     // By when it was last tried too, so a provider that is away is not asked at every question.
     private bool IsDue(Mailbox mailbox, Course course, TimeSpan age) =>
-        clock.GetUtcNow() - new[] { mailbox.RefreshedAt ?? DateTimeOffset.MinValue, course.TriedAt }.Max() > age;
+        IsOlder(new[] { mailbox.RefreshedAt ?? DateTimeOffset.MinValue, course.TriedAt }.Max(), age);
+
+    // A time still to come is of before the clock was set back, and nobody knows how old.
+    private bool IsOlder(DateTimeOffset at, TimeSpan age) => clock.GetUtcNow() - at is var passed && (passed < TimeSpan.Zero || passed >= age);
 
     private Course CourseOf(Mailbox mailbox) => _courses.GetOrAdd(mailbox.LinkId, _ => new Course());
 

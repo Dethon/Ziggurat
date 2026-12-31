@@ -11,6 +11,8 @@ namespace Domain.Tools.Mail;
 public static partial class MailNames
 {
     public const string OperationsName = "operations";
+    public const string RulesName = "rules";
+    public const string RuleEnding = ".json";
 
     private const string Digits = "0123456789abcdefghijklmnopqrstuvwxyz";
     private const string DateFormat = "yyyy-MM-dd'T'HHmm";
@@ -106,6 +108,20 @@ public static partial class MailNames
                         .First(taken.Add),
                     attachment);
             })
+        ];
+    }
+
+    // The rules as the files of rules/, by the names they have, a second of one name by its number.
+    public static IReadOnlyList<(string File, MailRule It)> Rules(IReadOnlyList<MailRule> rules)
+    {
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return
+        [
+            .. rules.Select(rule => (
+                Enumerable.Range(1, rules.Count)
+                    .Select(n => $"{Cut(rule.Name.Trim() is { Length: > 0 } name ? FolderSegment(name) : "rule", StemBytes)}{(n == 1 ? "" : $" ({n})")}{RuleEnding}")
+                    .First(taken.Add),
+                rule))
         ];
     }
 

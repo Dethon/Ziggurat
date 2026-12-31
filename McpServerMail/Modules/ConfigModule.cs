@@ -2,6 +2,7 @@ using Domain.Contracts;
 using Domain.Prompts;
 using Domain.Tools.Files;
 using Domain.Tools.Mail.Reading;
+using Domain.Tools.Mail.Rules;
 using Domain.Tools.Mail.Vfs;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.HtmlProcessing;
@@ -44,9 +45,10 @@ public static class ConfigModule
             .AddSingleton<IReadSnapshots>(sp => new ReadSnapshots(sp.GetRequiredService<TimeProvider>()))
             .AddSingleton<IMailHtml, MailHtml>()
             .AddSingleton<MailReader>()
+            .AddSingleton<MailRuleBook>()
             .AddSingleton(sp => new MailFileSystem(
                 sp.GetRequiredService<IMailIndex>(), sp.GetRequiredService<IMailUpkeep>(), sp.GetRequiredService<MailReader>(),
-                sp.GetRequiredService<IMailFiling>(), sp.GetRequiredService<IMailDrafts>(),
+                sp.GetRequiredService<IMailFiling>(), sp.GetRequiredService<IMailDrafts>(), sp.GetRequiredService<MailRuleBook>(),
                 // In memory, as the compose file mounts it: what goes with a message is on no disk of this server's.
                 new ArrivingFiles(beside: null, sp.GetRequiredService<TimeProvider>()), TimeZoneInfo.Local,
                 sp.GetRequiredService<ITableEngine>(), sp.GetRequiredService<IReadSnapshots>()))

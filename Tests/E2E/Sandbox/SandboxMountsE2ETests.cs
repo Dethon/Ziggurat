@@ -12,6 +12,7 @@ using Domain.Security;
 using Domain.Tools.Files;
 using Domain.Tools.FileSystem.Bridge;
 using Domain.Tools.Mail.Reading;
+using Domain.Tools.Mail.Rules;
 using Domain.Tools.Mail.Vfs;
 using Domain.Tools.Sugary.Vfs;
 using Domain.Tools.Web.Vfs;
@@ -173,7 +174,7 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
         var index = new InMemoryMailIndex(messages, newest);
         var mail = new MailFileSystem(
                 index, new NoMailUpkeep(), new MailReader(index, new InMemoryMailbox(), new MailHtml(), TimeProvider.System), Mock.Of<IMailFiling>(),
-                new InMemoryDrafts(newest), new ArrivingFiles(beside: null, TimeProvider.System), TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid"),
+                new InMemoryDrafts(newest), new MailRuleBook(new InMemoryMailbox(), TimeProvider.System), new ArrivingFiles(beside: null, TimeProvider.System), TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid"),
                 new DuckDbTableEngine(), new ReadSnapshots(TimeProvider.System))
             .For(new FileSystemCaller(MailServer.TurnOf(MailServer.Ana), Bridge: null));
         var call = Mint((mail, "/mail", null));
@@ -208,7 +209,7 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
         });
         var mail = new MailFileSystem(
                 index, new NoMailUpkeep(), new MailReader(index, mailbox, new MailHtml(), TimeProvider.System), Mock.Of<IMailFiling>(),
-                new InMemoryDrafts(TimeProvider.System.GetUtcNow()), new ArrivingFiles(beside: null, TimeProvider.System), TimeZoneInfo.Utc,
+                new InMemoryDrafts(TimeProvider.System.GetUtcNow()), new MailRuleBook(mailbox, TimeProvider.System), new ArrivingFiles(beside: null, TimeProvider.System), TimeZoneInfo.Utc,
                 new DuckDbTableEngine(), new ReadSnapshots(TimeProvider.System))
             .For(new FileSystemCaller(MailServer.TurnOf(MailServer.Ana), Bridge: null));
 
