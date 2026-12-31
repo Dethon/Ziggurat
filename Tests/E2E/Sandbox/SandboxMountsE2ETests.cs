@@ -9,6 +9,7 @@ using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
 using Domain.DTOs.Sugary;
 using Domain.Security;
+using Domain.Tools.Files;
 using Domain.Tools.FileSystem.Bridge;
 using Domain.Tools.Mail.Reading;
 using Domain.Tools.Mail.Vfs;
@@ -172,7 +173,7 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
         var index = new InMemoryMailIndex(messages, newest);
         var mail = new MailFileSystem(
                 index, new NoMailUpkeep(), new MailReader(index, new InMemoryMailbox(), new MailHtml(), TimeProvider.System), Mock.Of<IMailFiling>(),
-                TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid"),
+                new InMemoryDrafts(newest), new ArrivingFiles(beside: null, TimeProvider.System), TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid"),
                 new DuckDbTableEngine(), new ReadSnapshots(TimeProvider.System))
             .For(new FileSystemCaller(MailServer.TurnOf(MailServer.Ana), Bridge: null));
         var call = Mint((mail, "/mail", null));
@@ -185,7 +186,7 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
             call, cts.Token);
 
         Stdout(result).ShouldBe(
-            "/mail:\nREADME.md\noutlook\n\n/mail/outlook:\nfolders\nmark\nmessages.parquet\nmove\nnew_folder\noperations\nundo\n200\n50000\ndirectory\n"
+            "/mail:\nREADME.md\noutlook\n\n/mail/outlook:\ndrafts\nfolders\nmark\nmessages.parquet\nmove\nnew_folder\noperations\nundo\n200\n50000\ndirectory\n"
             + "links.md\nmessage.md\nthread.md\n1\n", result.ToString());
     }
 
@@ -206,7 +207,8 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
             _ => null
         });
         var mail = new MailFileSystem(
-                index, new NoMailUpkeep(), new MailReader(index, mailbox, new MailHtml(), TimeProvider.System), Mock.Of<IMailFiling>(), TimeZoneInfo.Utc,
+                index, new NoMailUpkeep(), new MailReader(index, mailbox, new MailHtml(), TimeProvider.System), Mock.Of<IMailFiling>(),
+                new InMemoryDrafts(TimeProvider.System.GetUtcNow()), new ArrivingFiles(beside: null, TimeProvider.System), TimeZoneInfo.Utc,
                 new DuckDbTableEngine(), new ReadSnapshots(TimeProvider.System))
             .For(new FileSystemCaller(MailServer.TurnOf(MailServer.Ana), Bridge: null));
 
@@ -304,6 +306,61 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
         call.Changes.Count(change => change.Note?.Contains("./undo ") == true).ShouldBe(3, result.ToString());
         // A removal is made once the command ends, so what is refused is said in its record alone.
         call.Changes.Single(change => change.Status == "refused").Error!.ToJsonString().ShouldContain("own folders");
+    }
+
+    // A draft written, changed and given its files as a script does it to files on a disk.
+    [SkippableFact]
+    public async Task ADraftWrittenByACommand_IsAsItLeftIt_WithItsFiles()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+        await using var server = await MailServer.StartAsync();
+        var mailbox = server.Links.Link(MailServer.Ana).Mailbox;
+        var asked = mailbox.Receive("Cita", DateTimeOffset.Parse("2026-12-31T12:00:00Z"), html: "<p>¿El jueves?</p>", files: [new GraphFile("plano.pdf", [1, 2, 3])]);
+        await server.CopyAsync();
+        var mail = server.Service<MailFileSystem>().For(new FileSystemCaller(MailServer.TurnOf(MailServer.Ana), Bridge: null));
+        var call = Mint((mail, "/mail", null));
+        var result = await ExecAsync(client,
+            """
+            cd /mail/outlook
+            cita=$(ls -d folders/*/*Cita*)
+            mkdir -p "drafts/El jueves/attachments"
+            printf -- '---\nreply_to: %s\n---\n\nEl **jueves** a las 9.\n' "$(basename "$cita")" > "drafts/El jueves/draft.md"
+            head -c 5000000 /dev/zero > /tmp/grande.bin
+            cp /tmp/grande.bin "$cita/attachments/plano.pdf" "drafts/El jueves/attachments/"
+            sed -i 's/a las 9/a las 10/' "drafts/El jueves/draft.md"
+            ls -R drafts
+            tail -1 "drafts/El jueves/draft.md"
+            """, Mint((mail, "/mail", null)), cts.Token);
+
+        Stdout(result).ShouldBe(
+            "drafts:\nEl jueves\n\ndrafts/El jueves:\nattachments\ndraft.md\n\ndrafts/El jueves/attachments:\ngrande.bin\nplano.pdf\n"
+            + "El **jueves** a las 10.\n", result.ToString());
+        var draft = mailbox.Drafts.ShouldHaveSingleItem();
+        draft.ShouldNotBe(asked);
+        var (to, _, _, subject, html) = mailbox.Shown(draft);
+        (to, subject).ShouldBe(("Facturas@iberdrola.example", "Re: Cita"));
+        html.ShouldContain("<strong>jueves</strong> a las 10.");
+        html.ShouldContain("¿El jueves?");
+        mailbox.FilesOf(draft).Select(file => (file.Name, file.Bytes!.Length)).ShouldBe([("grande.bin", 5_000_000), ("plano.pdf", 3)], ignoreOrder: true);
+
+        // The next command finds it as it is in Outlook, and what a shell closes without a look is refused in its record.
+        var changed = await ExecAsync(client,
+            """
+            cd "/mail/outlook/drafts/El jueves"
+            sed -i 's/a las 10/a las 11/' draft.md && rm attachments/plano.pdf
+            printf -- '---\nto: nadie\n---\nx\n' > draft.md
+            mkdir -p ../otro && echo x > ../otro/suelto.txt
+            """, call, cts.Token);
+
+        mailbox.Drafts.ShouldBe([draft]);
+        mailbox.Shown(draft).Html.ShouldContain("<strong>jueves</strong> a las 11.");
+        mailbox.FilesOf(draft).ShouldHaveSingleItem().Name.ShouldBe("grande.bin");
+        var refused = call.Changes.Where(change => change.Status == "refused").Select(change => $"{change.Error!["message"]}").ToList();
+        refused.Count.ShouldBe(2, changed.ToString());
+        refused.ShouldContain(message => message.StartsWith("'nadie' in to is no address"));
+        refused.ShouldContain(message => message.Contains("a draft is a directory", StringComparison.OrdinalIgnoreCase));
     }
 
     private static byte[] Invoice(int total)

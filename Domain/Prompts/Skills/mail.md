@@ -1,8 +1,8 @@
 ---
 name: mail
-description: Reading and tidying the asking person's own email under `/mail` — who writes to them, what is unread, a message, a sender or an attachment they ask about, filing, marking or throwing away mail, their mail folders, and undoing it ("any mail from the bank", "the plumber's invoice", "put everything from Iberdrola in Facturas"). How to ask a mailbox of thousands without listing it.
+description: Reading, tidying and writing the asking person's own email under `/mail` — who writes to them, what is unread, a message, a sender or an attachment they ask about, filing, marking or throwing away mail, their mail folders, and drafting a message or an answer ("any mail from the bank", "put everything from Iberdrola in Facturas", "answer Ana that Thursday works"). How to ask a mailbox of thousands without listing it.
 description-budget: 120
-body-budget: 700
+body-budget: 820
 served-by: mcp-mail
 claims:
 - mail.loads-for-a-mail-request: A request about the person's email loads the mail skill before /mail is touched, and the browser is not opened for it.
@@ -27,6 +27,13 @@ One directory per mailbox they linked (`/mail/outlook`). Another person's mail i
 - With `--dry-run` it only says how many and which. Do that first when the person's words leave room for a wrong one, and say what it would take.
 - One message alone is moved or removed by its directory. So is a folder with all it holds: moving it renames it or puts it in another. `./new_folder "Facturas/2026"` makes one. Removing puts it in the deleted items; nothing is deleted for good.
 - Each answers an operation's id and `./undo <id>` puts it back. Say what was moved and that it can be undone. `more_match` means run it again.
+
+**To write or answer**, create `/mail/outlook/drafts/<a short name>/draft.md`: `to` and `subject` between two lines of `---`, then the text in Markdown.
+
+- An answer has `reply_to: ~k3f9` or `reply_to_all`, and no `to` or `subject`: Outlook fills them in and quotes the message.
+- An address comes from the person or from `from_address`, never from a guess.
+- Then copy files into its `attachments/`. To change it, edit it; make no second one.
+- It waits in their Outlook drafts, unsent. Say so.
 
 An answer's `note` says what is missing: a mailbox still being copied counts only what is here yet, so say how far back it goes.
 

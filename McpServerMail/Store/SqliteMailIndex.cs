@@ -71,7 +71,7 @@ public sealed class SqliteMailIndex(MailStore store) : IMailIndex
             .ToListAsync(ct);
     }
 
-    private static IQueryable<IndexedMessage> Indexed(IQueryable<Message> messages) => messages.Select(m => new IndexedMessage
+    internal static IQueryable<IndexedMessage> Indexed(IQueryable<Message> messages) => messages.Select(m => new IndexedMessage
     {
         Number = m.Number,
         ProviderId = m.ProviderId,

@@ -31,6 +31,10 @@ paths:
 - **A mailbox is written in its turn alone** (`MailUpkeep.InTurnAsync`), from its provider's own answer to a change, and never from a page read before it.
 - **A change is asked for only where its message or folder is as the operation says it was**: that one rule keeps what its person moved since, and what an undo may touch.
 - An operation's step is kept as asked before the provider is; one never answered is settled by the next whole reading of the mailbox, not asked again blindly. A restart ends what was going on.
+- **A draft is its person's to finish in Outlook**: nothing here writes over what they changed there. A draft is written only where what it says is what was last written here (a digest is kept, never its text), and only as the version that was looked at (`If-Match`).
+- The draft's own text is the first element of its HTML, found by its id (`IDraftHtml`), and is read back into Markdown from there. **What is written must read back the same**: `DraftHtmlTests` holds the two to each other.
+- An address is judged here: Outlook takes any words for one and says nothing.
+- A file on its way into a draft waits in the container's `/tmp`, which the compose file mounts in memory.
 - **Steps of messages go many at once and in no order; those of folders one at a time, in theirs.** A step that stands on another is a folder's.
 - The mailbox's own folders are told by `IsOwn` (Graph's `wellKnownName`), never by a name or by having a `Role`: Outlook has more of them than there are roles.
 - A long action answers before a sandbox command's own end (`Filing.AnswerWithin` in the server's `appsettings.json`, 60 s in the sandbox).
@@ -46,5 +50,7 @@ paths:
 - **Two folders of one name are never side by side, whatever their case**: making one is 409, renaming 400 and moving **500 `ErrorMoveCopyFailed`**, as a folder moved into itself is. Moving one to the deleted items fails so where its name is there already. A folder's id, and its messages', stay through all of it; `msgfolderroot` is where to move one to the top.
 - A move answers with the whole message, body included, whatever `$select` says; `Prefer: return=minimal` answers 204 with nothing. A folder that is gone is 404 `ErrorToFolderNotFound`, a message 404 `ErrorItemNotFound`.
 - **A search answers the newest 275 messages, in one folder or in all, and says nothing of there being more**: `$top` and paging do not pass it. It reads attachments too (a CSV seen), ignores accents, and matches a bare word by how it begins but a quoted one whole.
+- **A draft changed since it was read answers 412** to `If-Match` with its etag, and one asked without it is written over. Its HTML comes back as it was sent, ids and styles kept.
+- A file over 3 MB goes in parts to an address of its own, **asked with no token**. 36 MB is taken; one of 40 is refused at the part that passes 37.5, never when it is begun.
 - An attachment's `size` is its bytes and some 190 more, and `hasAttachments` is false for a message with only pictures in its text.
 - Folder changes come newest first, 512 a page at most, and name only what changed; a message's size cannot be asked there. `/me/mailFolders/delta` answers every folder at any depth, with `wellKnownName`.

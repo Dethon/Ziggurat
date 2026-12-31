@@ -18,6 +18,7 @@ public sealed class MailDbContext(DbContextOptions<MailDbContext> options) : DbC
     public DbSet<Mailbox> Mailboxes => Set<Mailbox>();
     public DbSet<Folder> Folders => Set<Folder>();
     public DbSet<Message> Messages => Set<Message>();
+    public DbSet<Draft> Drafts => Set<Draft>();
     public DbSet<Operation> Operations => Set<Operation>();
     public DbSet<OperationStep> Steps => Set<OperationStep>();
 
@@ -43,6 +44,11 @@ public sealed class MailDbContext(DbContextOptions<MailDbContext> options) : DbC
         message.Property(m => m.Importance).HasConversion<string>();
         message.HasOne(m => m.Folder).WithMany().HasForeignKey(m => m.FolderId).OnDelete(DeleteBehavior.SetNull);
         message.HasQueryFilter(m => m.Mailbox.UserId == OwnerUserId && m.Mailbox.TenantId == OwnerTenantId);
+
+        var draft = modelBuilder.Entity<Draft>();
+        draft.HasKey(d => new { d.MailboxId, d.Number });
+        draft.HasOne(d => d.Message).WithOne().HasForeignKey<Draft>(d => new { d.MailboxId, d.Number });
+        draft.HasQueryFilter(d => d.Message.Mailbox.UserId == OwnerUserId && d.Message.Mailbox.TenantId == OwnerTenantId);
 
         var operation = modelBuilder.Entity<Operation>();
         operation.HasKey(o => new { o.MailboxId, o.Number });

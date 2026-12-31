@@ -23,6 +23,12 @@ public sealed partial class MailFileSystem
             return unmovable;
         }
 
+        if (node is MailNode.Message { Written: not null })
+        {
+            return Fail<FsMoveResult>(ToolError.Codes.UnsupportedOperation, "A draft keeps its name and stays among the drafts until it is sent.",
+                "To throw it away, remove it.");
+        }
+
         if (node is MailNode.Folder folder)
         {
             return await MoveFolderAsync(folder, sourcePath, destinationPath, ct);
@@ -51,6 +57,11 @@ public sealed partial class MailFileSystem
         if (!(await ResolveAsync(path, ct)).TryGetValue(out var node, out var refused))
         {
             return new FsResult<FsRemoveResult>.Err(refused);
+        }
+
+        if (node is MailNode.Attachment { Holding.Written: not null } attachment)
+        {
+            return await DetachAsync(attachment, path, ct);
         }
 
         if (Unmovable<FsRemoveResult>(node, path) is { } unmovable)
@@ -254,6 +265,8 @@ public sealed partial class MailFileSystem
         MailNode.Folder => Fail<T>(ToolError.Codes.UnsupportedOperation,
             $"'{path}' is one of the mailbox's own folders, which are never renamed, moved or removed.", "What is in it can be moved, and folders made in it."),
         MailNode.Action action => ExecutableOnly<T>(path, action.Name),
+        _ when MessageOf(node) is { Written: { } draft } => Fail<T>(ToolError.Codes.UnsupportedOperation,
+            $"'{path}' is part of the draft '{draft.Name}', and is not moved or removed alone.", "Remove the draft's directory to throw it away."),
         _ when MessageOf(node) is { } whole => Fail<T>(ToolError.Codes.UnsupportedOperation,
             $"'{path}' is part of a message, and is not moved or removed alone.",
             $"Move or remove the whole message, {MailNames.KeyOf(whole.It.Number)}, by its directory. To have this file somewhere else too, copy it."),

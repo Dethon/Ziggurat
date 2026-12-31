@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace McpServerMail.Store.Migrations;
 
 /// <inheritdoc />
-public partial class _20261231161617_Initial : Migration
+public partial class _20261231164838_Initial : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -152,6 +152,27 @@ public partial class _20261231161617_Initial : Migration
                     onDelete: ReferentialAction.Cascade);
             });
 
+        migrationBuilder.CreateTable(
+            name: "Drafts",
+            columns: table => new
+            {
+                MailboxId = table.Column<int>(type: "INTEGER", nullable: false),
+                Number = table.Column<int>(type: "INTEGER", nullable: false),
+                Name = table.Column<string>(type: "TEXT", nullable: false),
+                Answers = table.Column<int>(type: "INTEGER", nullable: true),
+                Written = table.Column<string>(type: "TEXT", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_Drafts", x => new { x.MailboxId, x.Number });
+                table.ForeignKey(
+                    name: "FK_Drafts_Messages_MailboxId_Number",
+                    columns: x => new { x.MailboxId, x.Number },
+                    principalTable: "Messages",
+                    principalColumns: new[] { "MailboxId", "Number" },
+                    onDelete: ReferentialAction.Cascade);
+            });
+
         migrationBuilder.CreateIndex(
             name: "IX_Folders_MailboxId_ProviderId",
             table: "Folders",
@@ -197,16 +218,19 @@ public partial class _20261231161617_Initial : Migration
     protected override void Down(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.DropTable(
-            name: "Messages");
+            name: "Drafts");
 
         migrationBuilder.DropTable(
             name: "Steps");
 
         migrationBuilder.DropTable(
-            name: "Folders");
+            name: "Messages");
 
         migrationBuilder.DropTable(
             name: "Operations");
+
+        migrationBuilder.DropTable(
+            name: "Folders");
 
         migrationBuilder.DropTable(
             name: "Mailboxes");

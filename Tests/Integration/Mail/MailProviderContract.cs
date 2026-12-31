@@ -25,6 +25,10 @@ public abstract class MailProviderContract
         void LoseCursors();
         void AddFolder(string name, string under);
         void RemoveFolder(string id);
+        // Whom a draft is to as its person sees it, and what about; and changed, or sent, by them.
+        (string To, string Cc, string Bcc, string Subject) Shown(string draft);
+        void Rewrite(string draft, string subject);
+        void Send(string draft);
         void SignInEnds();
         void GoesAway();
     }
@@ -172,6 +176,99 @@ public abstract class MailProviderContract
         (await mailbox.Provider.ChangeAsync([new MailChange.MoveFolder(year.Id, bills.Id)], CancellationToken.None)).ShouldBe([MailChanged.FolderGone]);
         (await mailbox.Provider.MakeFolderAsync(bills.Id, "x", CancellationToken.None)).ShouldBeNull();
         (await mailbox.Provider.FoldersAsync(CancellationToken.None)).Single(folder => folder.Id == mailbox.Archive).IsOwn.ShouldBeTrue();
+    }
+
+    // Among the drafts of the mailbox, and written over only as the version that was read.
+    [Fact]
+    public async Task ADraft_IsMade_Read_AndWrittenOver_AndNotWhereItIsAnotherByNow()
+    {
+        var mailbox = await OpenAsync();
+        var made = await mailbox.Provider.MakeDraftAsync(new DraftParts
+        {
+            To = [new MailAddress("Ana García", "ana@example.com"), new MailAddress("", "luis@example.com")],
+            Cc = [], Bcc = [new MailAddress("", "eva@example.com")], Subject = "El jueves", Html = "<p>Hola</p>"
+        }, CancellationToken.None);
+
+        made.End.ShouldBe(DraftEnd.Done);
+        var draft = made.Draft!;
+        var id = draft.Envelope.Id;
+        mailbox.Shown(id).ShouldBe(("ana@example.com, luis@example.com", "", "eva@example.com", "El jueves"));
+        (draft.Envelope.IsWhole, draft.Envelope.IsDraft, draft.FolderId).ShouldBe((true, true, mailbox.FolderOf(id)));
+        (await foldersAsync())[MailFolderRole.Drafts].ShouldBe(draft.FolderId);
+        var read = (await mailbox.Provider.DraftAsync(id, CancellationToken.None)).Draft!;
+        (read.Version, read.Html, read.Envelope.Subject).ShouldBe((draft.Version, draft.Html, "El jueves"));
+        read.Html.ShouldContain("<p>Hola</p>");
+        read.Envelope.To!.Select(one => one.Address).ShouldBe(["ana@example.com", "luis@example.com"]);
+        read.Bcc.ShouldHaveSingleItem().Address.ShouldBe("eva@example.com");
+
+        // What is not said stays.
+        var changed = await mailbox.Provider.ChangeDraftAsync(
+            id, read.Version, new DraftParts { To = [], Html = "<p>Adiós</p>" }, CancellationToken.None);
+        (changed.End, changed.Draft!.Version == read.Version).ShouldBe((DraftEnd.Done, false));
+        changed.Draft.Html.ShouldContain("<p>Adiós</p>");
+        mailbox.Shown(id).ShouldBe(("", "", "eva@example.com", "El jueves"));
+
+        mailbox.Rewrite(id, "El viernes");
+        (await mailbox.Provider.ChangeDraftAsync(id, changed.Draft.Version, new DraftParts { Subject = "x" }, CancellationToken.None))
+            .ShouldBe(new DraftAnswer(DraftEnd.Changed));
+        mailbox.Shown(id).Subject.ShouldBe("El viernes");
+
+        mailbox.Send(id);
+        (await mailbox.Provider.DraftAsync(id, CancellationToken.None)).ShouldBe(new DraftAnswer(DraftEnd.Gone));
+        mailbox.Erase(id);
+        (await mailbox.Provider.DraftAsync(id, CancellationToken.None)).End.ShouldBe(DraftEnd.Gone);
+        (await mailbox.Provider.ChangeDraftAsync(id, read.Version, new DraftParts { Subject = "x" }, CancellationToken.None))
+            .End.ShouldBe(DraftEnd.Gone);
+
+        async Task<Dictionary<MailFolderRole, string>> foldersAsync() =>
+            (await mailbox.Provider.FoldersAsync(CancellationToken.None)).Where(f => f.Role is not null).ToDictionary(f => f.Role!.Value, f => f.Id);
+    }
+
+    [Fact]
+    public async Task AnAnswer_IsBegunInItsThread_ToWhoeverWrote_WithWhatItAnswers()
+    {
+        var mailbox = await OpenAsync();
+        var asked = mailbox.Receive("¿El jueves?", _noon, html: "<p>¿Te viene bien?</p>");
+        var thread = (await ReadAsync(mailbox, cursor: null)).Pages[0].Messages.Single().ThreadId;
+
+        foreach (var toAll in new[] { false, true })
+        {
+            var begun = (await mailbox.Provider.AnswerAsync(asked, toAll, CancellationToken.None)).Draft!;
+
+            (begun.Envelope.ThreadId, begun.Envelope.IsDraft).ShouldBe((thread, true));
+            begun.Html.ShouldContain("¿Te viene bien?");
+            mailbox.Shown(begun.Envelope.Id).ShouldBe(("Facturas@iberdrola.example", "", "", "Re: ¿El jueves?"));
+        }
+
+        mailbox.Erase(asked);
+        (await mailbox.Provider.AnswerAsync(asked, toAll: false, CancellationToken.None)).ShouldBe(new DraftAnswer(DraftEnd.Gone));
+    }
+
+    // Of any size it says it takes, whole, and taken out again.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    [InlineData(3 * 1024 * 1024 - 1)]
+    [InlineData(3 * 1024 * 1024)]
+    [InlineData(7_000_001)]
+    public async Task AFile_GoesWithADraft_AndIsTakenOut(int size)
+    {
+        var mailbox = await OpenAsync();
+        size.ShouldBeLessThan((int)mailbox.Provider.MostFileBytes);
+        var bytes = new byte[size];
+        new Random(size).NextBytes(bytes);
+        var id = (await mailbox.Provider.MakeDraftAsync(new DraftParts { Subject = "x" }, CancellationToken.None)).Draft!.Envelope.Id;
+
+        (await mailbox.Provider.AttachAsync(id, new DraftAttachment("el año.pdf", "application/pdf", bytes), CancellationToken.None)).ShouldBe(DraftEnd.Done);
+
+        var file = (await mailbox.Provider.AttachmentsAsync(id, CancellationToken.None)).ShouldHaveSingleItem();
+        (file.Name, file.MediaType, file.IsInline).ShouldBe(("el año.pdf", "application/pdf", false));
+        (await mailbox.Provider.OpenAsync(id, file, CancellationToken.None)).ShouldBeOfType<AttachmentContent.File>().Bytes.ShouldBe(bytes);
+        (await mailbox.Provider.DetachAsync(id, file.Id, CancellationToken.None)).ShouldBe(DraftEnd.Done);
+        (await mailbox.Provider.AttachmentsAsync(id, CancellationToken.None)).ShouldBeEmpty();
+        (await mailbox.Provider.DetachAsync(id, file.Id, CancellationToken.None)).ShouldBe(DraftEnd.Gone);
+        mailbox.Erase(id);
+        (await mailbox.Provider.AttachAsync(id, new DraftAttachment("x", "text/plain", bytes), CancellationToken.None)).ShouldBe(DraftEnd.Gone);
     }
 
     [Fact]

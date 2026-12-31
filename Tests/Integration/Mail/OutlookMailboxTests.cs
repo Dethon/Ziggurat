@@ -125,6 +125,30 @@ public sealed class OutlookMailboxTests : MailProviderContract, IAsyncLifetime
         (await provider.FoldersAsync(CancellationToken.None)).ShouldNotBeEmpty();
     }
 
+    // A file goes on from what Outlook has of it, and no part of it is sent for good twice.
+    [Fact]
+    public async Task APartOfAFilePutOff_GoesOnFromWhatWasTaken()
+    {
+        var clock = new LeapingClock();
+        var (link, mailbox) = _links.Link(MailServer.Ana);
+        var provider = Open(link, clock);
+        var id = mailbox.Draft("x");
+        var bytes = new byte[8_000_000];
+        new Random(1).NextBytes(bytes);
+        _graph.UploadsPutOff = 2;
+
+        (await provider.AttachAsync(id, new DraftAttachment("a.bin", "application/octet-stream", bytes), CancellationToken.None))
+            .ShouldBe(DraftEnd.Done);
+
+        mailbox.FilesOf(id).ShouldHaveSingleItem().Bytes.ShouldBe(bytes);
+        clock.Waits.ShouldBe([TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1)]);
+
+        _graph.UploadsPutOff = 1_000;
+        await Should.ThrowAsync<MailUnavailableException>(
+            () => provider.AttachAsync(id, new DraftAttachment("b.bin", "application/octet-stream", bytes), CancellationToken.None));
+        mailbox.FilesOf(id).ShouldHaveSingleItem();
+    }
+
     // Outlook takes four at once for one mailbox, and a batch of 20.
     [Fact]
     public async Task ManyFolders_GoInBatchesOfTwenty_FourAtATime()
@@ -260,6 +284,10 @@ public sealed class OutlookMailboxTests : MailProviderContract, IAsyncLifetime
         public void LoseCursors() => mailbox.LoseCursors();
         public void AddFolder(string name, string under) => mailbox.AddFolder(name, under);
         public void RemoveFolder(string id) => mailbox.RemoveFolder(id);
+        public (string To, string Cc, string Bcc, string Subject) Shown(string draft) =>
+            mailbox.Shown(draft) is var (to, cc, bcc, subject, _) ? (to, cc, bcc, subject) : default;
+        public void Rewrite(string draft, string subject) => mailbox.Write(draft, subject);
+        public void Send(string draft) => mailbox.Send(draft);
         public void SignInEnds() => tests._links.Refuse(MailboxRefusal.Ended);
         public void GoesAway() => tests._graph.Failing = (0, 1, HttpStatusCode.BadGateway, null);
     }

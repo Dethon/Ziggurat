@@ -14,12 +14,36 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231161617_Initial";
+    public override string LastMigrationId => "20261231164838_Initial";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder.HasAnnotation("ProductVersion", "11.0.1");
+
+        modelBuilder.Entity("McpServerMail.Store.Draft", b =>
+            {
+                b.Property<int>("MailboxId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Number")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("Answers")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Written")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("MailboxId", "Number");
+
+                b.ToTable("Drafts");
+            });
 
         modelBuilder.Entity("McpServerMail.Store.Folder", b =>
             {
@@ -274,6 +298,17 @@ partial class MailDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("MailboxId", "OperationNumber", "Place");
 
                 b.ToTable("Steps");
+            });
+
+        modelBuilder.Entity("McpServerMail.Store.Draft", b =>
+            {
+                b.HasOne("McpServerMail.Store.Message", "Message")
+                    .WithOne()
+                    .HasForeignKey("McpServerMail.Store.Draft", "MailboxId", "Number")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Message");
             });
 
         modelBuilder.Entity("McpServerMail.Store.Folder", b =>

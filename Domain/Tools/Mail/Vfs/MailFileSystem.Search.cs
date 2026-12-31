@@ -3,6 +3,7 @@ using Domain.DTOs;
 using Domain.DTOs.FileSystem;
 using Domain.DTOs.Mail;
 using Domain.Tools.FileSystem;
+using Domain.Tools.Mail.Drafting;
 using Domain.Tools.Mail.Reading;
 using Domain.Tools.Text;
 
@@ -39,6 +40,10 @@ public sealed partial class MailFileSystem
             MailNode.Action action => ExecutableOnly<FsSearchResult>(scan.Path, action.Name),
             MailNode.Operation operation => await SearchNodesAsync(
                 [scan.Path], async (file, c) => (file, await OperationAsync(operation, c)), scan, ct),
+            MailNode.Drafts at => await SearchNodesAsync(
+                (await DraftsInAsync(at.Of, await TreeAsync(at.Of, ct), ct)).Select(draft => new MailNode.MessageFile(draft, DraftFile.Name)),
+                async (file, c) => ($"/{DraftPathOf(file.Holding)}/{file.Name}", (await WrittenAsync(file, c)).TryGetValue(out var said, out _) ? TextFile.Of(said) : null),
+                scan, ct),
             MailNode.Operations => Invalid<FsSearchResult>(
                 $"What was done is not searched: list {scan.Path}, newest first, and read the one you need."),
             _ when regex => Fail<FsSearchResult>(ToolError.Codes.InvalidArgument,
@@ -195,7 +200,7 @@ public sealed partial class MailFileSystem
         return (await AttachedAsync(message, ct)).TryGetValue(out var attached, out var failed)
             ? new FsResult<IReadOnlyList<MailNode.InAMessage>>.Ok(
             [
-                .. node is MailNode.Message ? _messageFiles.Select(name => new MailNode.MessageFile(message, name)) : [],
+                .. node is MailNode.Message ? TextsOf(message).Select(name => new MailNode.MessageFile(message, name)) : [],
                 .. attached.Select(file => new MailNode.Attachment(message, file))
             ])
             : new FsResult<IReadOnlyList<MailNode.InAMessage>>.Err(failed);

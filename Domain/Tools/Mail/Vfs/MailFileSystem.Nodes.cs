@@ -38,6 +38,10 @@ public sealed partial class MailFileSystem
                 [var name] when Actions.Any(action => action.Name == name) => Found(new MailNode.Action(mailbox, name)),
                 [MailNames.OperationsName] => Found(new MailNode.Operations(mailbox)),
                 [MailNames.OperationsName, var name] => await OperationAtAsync(mailbox, path!, name, ct),
+                [DraftsName] => Found(new MailNode.Drafts(mailbox)),
+                [DraftsName, var name, .. var within] => await DraftNamedAsync(mailbox, name, ct) is { } draft
+                    ? await InAMessageAsync(draft, path!, within, ct)
+                    : NotFound<MailNode>(path!),
                 [FoldersName] => Found(new MailNode.Folders(mailbox)),
                 [FoldersName, .. var under] => await InFoldersAsync(mailbox, path!, under, ct),
                 _ => NotFound<MailNode>(path!)
@@ -80,10 +84,10 @@ public sealed partial class MailFileSystem
         {
             case []:
                 return Found(message);
-            case [var name] when _messageFiles.Contains(name):
+            case [var name] when TextsOf(message).Contains(name):
                 return Found(new MailNode.MessageFile(message, name));
             // Outlook does not mark a message that has only pictures shown in its text.
-            case [MailNode.Attachments.Name] when message.It.HasAttachments:
+            case [MailNode.Attachments.Name] when message.It.HasAttachments || message.Written is not null:
                 return Found(new MailNode.Attachments(message));
             case [MailNode.Attachments.Name] or [MailNode.Attachments.Name, _]:
                 if (!(await AttachedAsync(message, ct)).TryGetValue(out var attached, out var failed))

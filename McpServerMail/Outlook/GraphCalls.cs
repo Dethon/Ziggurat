@@ -27,6 +27,9 @@ public sealed class GraphCalls(
     // Where Outlook asks to be left alone and does not say for how long.
     private static readonly TimeSpan _unsaidWait = TimeSpan.FromSeconds(5);
 
+    // Outlook takes a file's parts in lengths that divide by 320 KB, and few MB at a time.
+    private const int PartOfAFile = 10 * 320 * 1024;
+
     private readonly Uri _graph = new(settings.GraphUrl);
     private readonly SemaphoreSlim _atOnce = new(MostAtOnce, MostAtOnce);
     private readonly SemaphoreSlim _borrowing = new(1, 1);
@@ -70,6 +73,67 @@ public sealed class GraphCalls(
         }
 
         return answers;
+    }
+
+    // A file sent in parts to where Outlook said to, gone on with from where it has it wherever a part was put off. That address
+    // opens by itself, and it is none of Graph's own: no token goes with it.
+    public async Task<GraphAnswer> UploadAsync(string address, byte[] file, CancellationToken ct)
+    {
+        var at = new Uri(address);
+        if (at.Scheme != _graph.Scheme)
+        {
+            throw new MailUnavailableException("Outlook answered no address of its own for a file");
+        }
+
+        var (from, waited) = (0, TimeSpan.Zero);
+        while (true)
+        {
+            var part = new ReadOnlyMemory<byte>(file, from, Math.Min(PartOfAFile, file.Length - from));
+            using var put = new HttpRequestMessage(HttpMethod.Put, at) { Content = new ReadOnlyMemoryContent(part) };
+            put.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+            put.Content.Headers.ContentRange = new ContentRangeHeaderValue(from, from + part.Length - 1, file.Length);
+            var answer = await ExchangeInTurnAsync(put, ct);
+            if (answer.IsSuccess)
+            {
+                from += part.Length;
+                if (from == file.Length)
+                {
+                    return answer;
+                }
+
+                continue;
+            }
+
+            var wait = answer.Wait ?? _unsaidWait;
+            if (answer is { IsPutOff: false, Status: < 500 } || waited + wait > settings.MostWait)
+            {
+                return answer;
+            }
+
+            await Task.Delay(wait, clock, ct);
+            waited += wait;
+            using var ask = new HttpRequestMessage(HttpMethod.Get, at);
+            var standing = await ExchangeInTurnAsync(ask, ct);
+            if (!standing.IsSuccess || standing.As<GraphUpload>().ExpectedFrom is not { } expected || expected >= file.Length)
+            {
+                return answer;
+            }
+
+            from = expected;
+        }
+    }
+
+    private async Task<GraphAnswer> ExchangeInTurnAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        await _atOnce.WaitAsync(ct);
+        try
+        {
+            return await AnswerToAsync(request, isRaw: false, ct);
+        }
+        finally
+        {
+            _atOnce.Release();
+        }
     }
 
     private async Task<IReadOnlyList<GraphAnswer>> SendAsync(IReadOnlyList<GraphCall> calls, CancellationToken ct)
@@ -136,8 +200,17 @@ public sealed class GraphCalls(
         if (calls is [var alone])
         {
             request.Headers.TryAddWithoutValidation("Prefer", alone.Prefer);
+            if (alone.IfStill is { } version)
+            {
+                request.Headers.TryAddWithoutValidation("If-Match", version);
+            }
         }
 
+        return await AnswerToAsync(request, isRaw: calls is [{ IsRaw: true }], ct);
+    }
+
+    private async Task<GraphAnswer> AnswerToAsync(HttpRequestMessage request, bool isRaw, CancellationToken ct)
+    {
         try
         {
             using var response = await http.SendAsync(request, ct);
@@ -145,7 +218,9 @@ public sealed class GraphCalls(
             return !response.IsSuccessStatusCode
                     ? new GraphAnswer(status, await RefusalAsync(response, ct), WaitOf(status, response.Headers.RetryAfter))
                 : response.StatusCode == HttpStatusCode.NoContent ? new GraphAnswer(status, default)
-                : calls is [{ IsRaw: true }] ? new GraphAnswer(status, default) { Bytes = await response.Content.ReadAsByteArrayAsync(ct) }
+                : isRaw ? new GraphAnswer(status, default) { Bytes = await response.Content.ReadAsByteArrayAsync(ct) }
+                // The last part of a file is answered with where it is, and nothing said of it.
+                : response.Content.Headers.ContentLength == 0 ? new GraphAnswer(status, default)
                 : new GraphAnswer(status, await response.Content.ReadFromJsonAsync<JsonElement>(ct));
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException || ex is TaskCanceledException && !ct.IsCancellationRequested)
@@ -182,6 +257,11 @@ public sealed class GraphCalls(
                 ["url"] = $"/{call.Address[_graph.AbsoluteUri.Length..]}",
                 ["headers"] = new JsonObject { ["Prefer"] = call.Prefer }
             };
+            if (call.IfStill is { } version)
+            {
+                request["headers"]!["If-Match"] = version;
+            }
+
             if (call.Body is { } body)
             {
                 request["body"] = body.DeepClone();
@@ -276,6 +356,9 @@ public sealed record GraphCall(string Address)
 
     // A change that is answered with what it made.
     public bool Makes { get; init; }
+
+    // The version a change is made to, and to no other: 412 where it is another by now.
+    public string? IfStill { get; init; }
 
     // Any other answers that it was made, and not the whole message it was made to.
     public string Prefer => string.Create(CultureInfo.InvariantCulture,

@@ -8,6 +8,7 @@ using Domain.DTOs.Tables;
 using Domain.Tools.Files;
 using Domain.Tools.FileSystem;
 using Domain.Tools.FileSystem.Bridge;
+using Domain.Tools.Mail.Drafting;
 using Domain.Tools.Mail.Reading;
 using Domain.Tools.Text;
 
@@ -20,7 +21,8 @@ namespace Domain.Tools.Mail.Vfs;
 // The server's one instance has no caller; the registrar asks for a view per call (For). A call naming nobody, and a person
 // with no mailbox linked, are refused: an empty answer would read as an empty mailbox.
 public sealed partial class MailFileSystem(
-    IMailIndex index, IMailUpkeep upkeep, MailReader reader, IMailFiling filing, TimeZoneInfo serverZone, ITableEngine engine, IReadSnapshots snapshots)
+    IMailIndex index, IMailUpkeep upkeep, MailReader reader, IMailFiling filing, IMailDrafts drafts, ArrivingFiles arriving, TimeZoneInfo serverZone,
+    ITableEngine engine, IReadSnapshots snapshots)
     : FileSystemBackendBase
 {
     public const string Name = "mail";
@@ -68,7 +70,8 @@ public sealed partial class MailFileSystem(
         + "marks, path) and folders, over every mailbox at once. README.md explains every column. <mailbox>/messages.parquet is "
         + "the same table for a script. A message is filed with move and thrown away with remove, by its directory, and so is a "
         + "folder with all it holds; many messages at once with the actions ./move and ./mark of the mailbox's directory, where "
-        + "./new_folder makes a folder and ./undo puts any of it back. Nobody else's mail is here.";
+        + "./new_folder makes a folder and ./undo puts any of it back. A message is written as a draft, "
+        + "<mailbox>/drafts/<name>/draft.md, with the files that go with it in its attachments/. Nobody else's mail is here.";
 
     public override string DescribeRead =>
         "Read a message: message.md in its directory is its headers and text, thread.md its whole conversation, oldest first, "
@@ -104,7 +107,8 @@ public sealed partial class MailFileSystem(
 
     public override string DescribeDelete =>
         "Throw one message away, or a mail folder with all it holds: its directory goes to the mailbox's deleted items. Nothing is "
-        + "deleted for good here, and the answer says how to undo it. The mailbox's own folders stay.";
+        + "deleted for good here, and the answer says how to undo it. The mailbox's own folders stay. A file in a draft's "
+        + "attachments/ goes with it no more.";
 
     public override string DescribeMoveOutCheck =>
         "Refuses to let a mail folder leave its mailbox, or a part of a message leave without the rest: a whole message may, and "
@@ -249,6 +253,7 @@ public sealed partial class MailFileSystem(
                 [.. at.Tree.Folders.Where(place => inside($"{at.Mailbox.Directory}/{FoldersName}/{place.Path}"))], ct))))
             .SelectMany(found => found)
             .OrderByDescending(found => found.It.ReceivedAt);
+        var begun = await Task.WhenAll(trees.Where(at => inside($"{at.Mailbox.Directory}/{DraftsName}")).Select(at => DraftsInAsync(at.Mailbox, at.Tree, ct)));
         var operations = await Task.WhenAll(linked.Mailboxes
             .Where(mailbox => (!recurses || node is MailNode.Operations) && inside($"{mailbox.Directory}/{MailNames.OperationsName}"))
             .Select(async mailbox => (await filing.OperationsAsync(_reader!, mailbox.Id, ct)).Select(operation =>
@@ -262,19 +267,25 @@ public sealed partial class MailFileSystem(
                     .Select(place => (Path: $"{at.Mailbox.Directory}/{FoldersName}/{place.Path}", IsDirectory: true))
                     .Prepend((Path: $"{at.Mailbox.Directory}/{FoldersName}", IsDirectory: true))
                     .Prepend((Path: $"{at.Mailbox.Directory}/{MailNames.OperationsName}", IsDirectory: true))
+                    .Prepend((Path: $"{at.Mailbox.Directory}/{DraftsName}", IsDirectory: true))
                     .Concat(actions.Where(action => action.StartsWith($"{at.Mailbox.Directory}/", StringComparison.Ordinal))
                         .Select(action => (Path: action, IsDirectory: false)))
                     .Prepend((Path: $"{at.Mailbox.Directory}/{TableName}", IsDirectory: false))
                     .Prepend((Path: at.Mailbox.Directory, IsDirectory: true)))
                 .Prepend((Path: ReadmeName, IsDirectory: false))
                 .Concat(operations.SelectMany(files => files).Select(file => (Path: file, IsDirectory: false)))
+                .Concat(begun.SelectMany(some => some).Select(DraftPathOf).SelectMany(draft => new[]
+                {
+                    (Path: draft, IsDirectory: true), (Path: $"{draft}/{DraftFile.Name}", IsDirectory: false),
+                    (Path: $"{draft}/{MailNode.Attachments.Name}", IsDirectory: true)
+                }))
                 .Where(entry => (!dirsOnly || entry.IsDirectory) && matches(entry.Path))
                 .Select(entry => entry.IsDirectory ? $"/{entry.Path}/" : $"/{entry.Path}")
                 .ToList();
             var found = messages
                 .Select(message => (Path: PathOf(message.Of, message.Place, message.It, zone), message.It))
                 .SelectMany(at => (matches(at.Path) ? [$"/{at.Path}/"] : Array.Empty<string>())
-                    .Concat(goesInside ? HeldBy(at.Path, at.It.HasAttachments, scope) : []))
+                    .Concat(goesInside ? HeldBy(at.Path, _messageFiles, at.It.HasAttachments, scope) : []))
                 .ToList();
             var total = fixedEntries.Count + found.Count;
             var left = total - GlobFilesTool.FileResultCap;

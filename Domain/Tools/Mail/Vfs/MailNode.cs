@@ -42,7 +42,14 @@ internal abstract record MailNode
 
     public sealed record Folder(IndexedMailbox Of, MailPlace Place) : MailNode;
 
-    public sealed record Message(IndexedMailbox Of, MailPlace Place, IndexedMessage It) : MailNode;
+    // The mailbox's drafts that were begun here.
+    public sealed record Drafts(IndexedMailbox Of) : MailNode;
+
+    public sealed record Message(IndexedMailbox Of, MailPlace Place, IndexedMessage It) : MailNode
+    {
+        // Reached among the drafts: its directory is the draft's then, by this name.
+        public KeptDraft? Written { get; init; }
+    }
 
     // `Within`: where it is in the message's directory.
     public abstract record InAMessage(Message Holding, string Within) : MailNode

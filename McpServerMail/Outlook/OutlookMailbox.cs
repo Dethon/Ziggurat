@@ -12,6 +12,12 @@ public sealed class OutlookMailbox(GraphCalls graph, OutlookSettings settings) :
     // The most messages a page holds where several folders are asked in one batch, which answers once all of them have.
     private const int PageInABatch = 100;
 
+    // It takes a larger file when asked to, and refuses it once 37.5 MB of it are sent (2026-12-31).
+    private const long MostOfAFile = 36 * 1024 * 1024;
+
+    // One of more is sent in parts.
+    private const int MostInOneCall = 3 * 1024 * 1024 - 1;
+
     private const string ToFolderNotFound = "ErrorToFolderNotFound";
 
     // What Graph takes for the folder that holds those in no other.
@@ -127,6 +133,76 @@ public sealed class OutlookMailbox(GraphCalls graph, OutlookSettings settings) :
             _ => null
         };
     }
+
+    public long MostFileBytes => MostOfAFile;
+
+    public async Task<DraftAnswer> MakeDraftAsync(DraftParts parts, CancellationToken ct) =>
+        AsDraft(await MakeAsync("me/messages", GraphDraft.Written(parts), ct));
+
+    public async Task<DraftAnswer> AnswerAsync(string id, bool toAll, CancellationToken ct) =>
+        AsDraft(await MakeAsync($"{MessageAt(id)}/{(toAll ? "createReplyAll" : "createReply")}", [], ct));
+
+    public async Task<DraftAnswer> DraftAsync(string id, CancellationToken ct) =>
+        AsDraft(await AskAsync($"{MessageAt(id)}?{GraphDraft.Asked}", ct));
+
+    public async Task<DraftAnswer> ChangeDraftAsync(string id, string version, DraftParts parts, CancellationToken ct) =>
+        AsDraft((await graph.AskAsync(
+            [
+                new GraphCall(MessageAt(id))
+                {
+                    Method = HttpMethod.Patch, Body = GraphDraft.Written(parts), Makes = true, IfStill = version
+                }
+            ], ct))[0]);
+
+    public async Task<DraftEnd> AttachAsync(string id, DraftAttachment file, CancellationToken ct)
+    {
+        var at = $"{MessageAt(id)}/attachments";
+        if (file.Bytes.Length <= MostInOneCall)
+        {
+            return EndOf(await MakeAsync(at, new JsonObject
+            {
+                ["@odata.type"] = "#microsoft.graph.fileAttachment",
+                ["name"] = file.Name,
+                ["contentType"] = file.MediaType,
+                ["contentBytes"] = Convert.ToBase64String(file.Bytes)
+            }, ct));
+        }
+
+        var begun = await MakeAsync($"{at}/createUploadSession", new JsonObject
+        {
+            ["AttachmentItem"] = new JsonObject
+            {
+                ["attachmentType"] = "file", ["name"] = file.Name, ["contentType"] = file.MediaType, ["size"] = file.Bytes.Length
+            }
+        }, ct);
+        return !begun.IsSuccess ? EndOf(begun)
+            : begun.As<GraphUpload>().UploadUrl is { Length: > 0 } where ? EndOf(await graph.UploadAsync(where, file.Bytes, ct))
+            : throw new MailUnavailableException("Outlook did not say where to send a file");
+    }
+
+    public async Task<DraftEnd> DetachAsync(string id, string attachmentId, CancellationToken ct) =>
+        EndOf((await graph.AskAsync(
+            [new GraphCall($"{MessageAt(id)}/attachments/{Uri.EscapeDataString(attachmentId)}") { Method = HttpMethod.Delete }], ct))[0]);
+
+    private async Task<GraphAnswer> MakeAsync(string at, JsonObject body, CancellationToken ct) =>
+        (await graph.AskAsync([new GraphCall(at) { Method = HttpMethod.Post, Body = body, Makes = true }], ct))[0];
+
+    // One sent meanwhile is a message still, and no draft.
+    private static DraftAnswer AsDraft(GraphAnswer answer) => EndOf(answer) switch
+    {
+        DraftEnd.Done when GraphDraft.From(answer) is { Envelope.IsDraft: not false } draft => new DraftAnswer(DraftEnd.Done, draft),
+        DraftEnd.Done => new DraftAnswer(DraftEnd.Gone),
+        var end => new DraftAnswer(end)
+    };
+
+    private static DraftEnd EndOf(GraphAnswer answer) => answer switch
+    {
+        { IsSuccess: true } => DraftEnd.Done,
+        { Status: (int)HttpStatusCode.NotFound } => DraftEnd.Gone,
+        { Status: (int)HttpStatusCode.PreconditionFailed or (int)HttpStatusCode.Conflict } => DraftEnd.Changed,
+        { IsPutOff: true } or { Status: >= 500 } => throw Unavailable(answer),
+        _ => DraftEnd.Refused
+    };
 
     private static GraphCall AsCall(MailChange change) => change switch
     {

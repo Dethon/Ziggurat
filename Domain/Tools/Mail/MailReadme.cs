@@ -1,4 +1,5 @@
 using Domain.DTOs.Tables;
+using Domain.Tools.Mail.Drafting;
 using Domain.Tools.Mail.Filing;
 
 namespace Domain.Tools.Mail;
@@ -21,6 +22,7 @@ public static class MailReadme
             - `thread.md` — the whole conversation, oldest first, each message once.
             - `links.md` — its long links, whole, by the number the text gives them.
             - `attachments/` — the files that came with it, by the names `message.md` gives them.
+          - `<mailbox>/drafts/<name>/` — a draft written here: `draft.md`, and in `attachments/` the files that go with it.
           - `<mailbox>/messages.parquet` — every message of the mailbox, one row each, for a script.
           - `<mailbox>/{{string.Join("`, `", actions.Select(action => action.Name))}}` — what changes many messages at once, makes a folder and undoes any of it.
           - `<mailbox>/operations/<id>.json` — each change made from here, newest first: what was where, and how far it got.
@@ -67,6 +69,25 @@ public static class MailReadme
 
           Every change answers with its operation's id. A long one answers before its end and goes on by itself; its file says
           when it is done. What is thrown away goes to the mailbox's deleted items: nothing here deletes for good.
+
+          ## Writing
+
+          A message is written as a draft: create `<mailbox>/drafts/<a name of yours>/draft.md`, as
+
+          ```
+          {{DraftFile.Example.ReplaceLineEndings("\n          ")}}
+          ```
+
+          - `to`, `cc` and `bcc` hold addresses, a comma between two. Somebody who wrote before is in `from_address` of `messages`.
+          - **An answer** has `reply_to: ~k3f9`, the key of the message it answers, or `reply_to_all` for everybody it went to. It
+            stays in that conversation and quotes it by itself. Leave `to`, `cc` and `subject` out and they are as Outlook has them;
+            with `to`, it goes to those alone.
+          - The text is Markdown: paragraphs, lists, tables, links and emphasis are drawn. A line break is one.
+          - A file goes with it by being copied into the draft's `attachments/` once its `draft.md` is there, from anywhere, 36 MB at
+            most, and no more by being removed from there. What came with another message is copied from its `attachments/`.
+          - It is among the drafts in Outlook too, where its person can finish and send it. **Nothing is sent by writing it.** Changed
+            there, or begun there, it is read here and no longer written.
+          - To change it, edit its `draft.md`; to throw it away, remove its directory.
 
           Times are on this clock: {{zone.Id}}. Beside `received` is `received_local`, its wall time, for a day or an hour:
           `received_local::date = '2026-12-31'`.

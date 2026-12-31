@@ -124,15 +124,7 @@ public sealed class MailIndexWriter(MailStore store, IDbContextFactory<MailDbCon
             .ToDictionaryAsync(m => m.ProviderId, ct);
         foreach (var envelope in changes.Messages.Where(m => m.IsWhole || known.ContainsKey(m.Id)))
         {
-            if (!known.TryGetValue(envelope.Id, out var message))
-            {
-                message = new Message { MailboxId = mailbox.Id, Number = ++row.LastNumber, ProviderId = envelope.Id };
-                known[envelope.Id] = message;
-                db.Messages.Add(message);
-            }
-
-            (message.FolderId, message.LeftAt, message.IsDoubted) = (place.Id, null, false);
-            Lay(envelope, message);
+            known[envelope.Id] = Put(envelope, known.GetValueOrDefault(envelope.Id), place, row, db);
         }
 
         // Only what is still here: one that already arrived in another folder is there.
@@ -155,6 +147,36 @@ public sealed class MailIndexWriter(MailStore store, IDbContextFactory<MailDbCon
         }
 
         await transaction.CommitAsync(ct);
+    }
+
+    // One message as its provider answered it to a change made here, and its number. Null for one of a folder, or a message,
+    // that nobody here knows of yet: the next reading brings it.
+    public async Task<int?> KeepAsync(Mailbox mailbox, string? folderId, MailEnvelope envelope, CancellationToken ct)
+    {
+        await using var db = For(mailbox);
+        var row = await db.Mailboxes.SingleAsync(m => m.Id == mailbox.Id, ct);
+        var known = await db.Messages.SingleOrDefaultAsync(m => m.MailboxId == mailbox.Id && m.ProviderId == envelope.Id, ct);
+        if (folderId is not null && await db.Folders.SingleOrDefaultAsync(f => f.MailboxId == mailbox.Id && f.ProviderId == folderId, ct) is { } place
+            && (envelope.IsWhole || known is not null))
+        {
+            known = Put(envelope, known, place, row, db);
+        }
+        else if (known is not null)
+        {
+            Lay(envelope, known);
+        }
+
+        await db.SaveChangesAsync(ct);
+        return known?.Number;
+    }
+
+    private static Message Put(MailEnvelope envelope, Message? known, Folder place, Mailbox row, MailDbContext db)
+    {
+        var message = known
+                      ?? db.Messages.Add(new Message { MailboxId = row.Id, Number = ++row.LastNumber, ProviderId = envelope.Id }).Entity;
+        (message.FolderId, message.LeftAt, message.IsDoubted) = (place.Id, null, false);
+        Lay(envelope, message);
+        return message;
     }
 
     // Read again from its start. Its messages stay, and with them their keys: what is come to again is laid over them, and

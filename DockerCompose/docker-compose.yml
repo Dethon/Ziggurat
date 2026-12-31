@@ -338,6 +338,9 @@ services:
     user: ${PUID:-1654}:${PGID:-1654}
     volumes:
       - ./volumes/mail:/data
+    # Where a file on its way into a draft waits until all of it has come: in memory, and on no disk.
+    tmpfs:
+      - /tmp
     environment:
       # The secrets this service reads, by name: it is never handed the whole .env.
       <<: *timezone

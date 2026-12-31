@@ -27,7 +27,8 @@ public sealed partial class MailFileSystem
         {
             IReadOnlyList<string> entries =
             [
-                .. HeldBy(directory, attached is null ? message.It.HasAttachments : attached.Count > 0, scope),
+                .. HeldBy(directory, TextsOf(message),
+                    message.Written is not null || (attached is null ? message.It.HasAttachments : attached.Count > 0), scope),
                 .. (attached ?? []).Select(file => $"{directory}/{MailNode.Attachments.Name}/{file.Name}").Where(scope.Matches).Select(path => $"/{path}")
             ];
             return new FsResult<FsGlobResult>.Ok(new FsGlobResult { Entries = entries, Truncated = false, Total = entries.Count });
@@ -35,9 +36,9 @@ public sealed partial class MailFileSystem
     }
 
     // What is directly in a message's directory.
-    private static IEnumerable<string> HeldBy(string directory, bool hasAttachments, GlobScope scope) =>
+    private static IEnumerable<string> HeldBy(string directory, IReadOnlyList<string> texts, bool hasAttachments, GlobScope scope) =>
     [
-        .. scope.DirsOnly ? [] : _messageFiles.Select(name => $"{directory}/{name}").Where(scope.Matches).Select(path => $"/{path}"),
+        .. scope.DirsOnly ? [] : texts.Select(name => $"{directory}/{name}").Where(scope.Matches).Select(path => $"/{path}"),
         .. hasAttachments && $"{directory}/{MailNode.Attachments.Name}" is var attachments && scope.Matches(attachments) ? [$"/{attachments}/"] : Array.Empty<string>()
     ];
 
@@ -93,7 +94,11 @@ public sealed partial class MailFileSystem
         return await AskedAsync(mailbox,
             $"What {MailNames.KeyOf(message.Number)} holds could not be fetched for {MountPoint}/{mailbox.Directory} just now. Who it is from, "
             + "its subject and how it begins are in `messages`.",
-            async () => await hold($"{KeyOf(mailbox, zone)}/{message.Number}/{file.Within}", c => FileAsync(file, zone, c)) is var held
+            // What is written over a moment after it was read is another file.
+            async () => await hold(
+                            $"{KeyOf(mailbox, zone)}/{message.Number}/{file.Within}/"
+                            + $"{(file as MailNode.Attachment)?.File.It.Id ?? file.Holding.Written?.Written}",
+                            c => FileAsync(file, zone, c)) is var held
                         && held is { Bytes: null, Lost: false }
                 ? Gone<HeldBytes>(message)
                 : new FsResult<HeldBytes>.Ok(held));
@@ -118,7 +123,9 @@ public sealed partial class MailFileSystem
     }
 
     private static FsResult<T> Gone<T>(IndexedMessage message) where T : class =>
-        Fail<T>(ToolError.Codes.NotFound, $"{MailNames.KeyOf(message.Number)} is no longer in the mailbox.");
+        Fail<T>(ToolError.Codes.NotFound, message.IsDraft
+            ? $"{MailNames.KeyOf(message.Number)} is a draft no more: it was sent, or thrown away."
+            : $"{MailNames.KeyOf(message.Number)} is no longer in the mailbox.");
 
     private async Task<byte[]?> FileAsync(MailNode.InAMessage file, TimeZoneInfo zone, CancellationToken ct)
     {
@@ -126,6 +133,11 @@ public sealed partial class MailFileSystem
         if (file is MailNode.Attachment { File: var attached })
         {
             return await reader.FileAsync(_reader!, mailbox, message, attached, zone, ct);
+        }
+
+        if (file.Holding.Written is { } draft)
+        {
+            return (await drafts.ReadAsync(_reader!, mailbox, draft, ct)).File is { } written ? _utf8.GetBytes(written.Write()) : null;
         }
 
         var pathOf = PathsIn(mailbox, await TreeAsync(mailbox, ct), zone);

@@ -35,6 +35,26 @@ public interface IMailProvider
     // A folder made in another, or at the top. Null where it is refused: the name is taken there, or is no name for one.
     // Where it throws, it may have been made.
     Task<MailFolder?> MakeFolderAsync(string? parentId, string name, CancellationToken ct);
+
+    // The most bytes a file attached to a draft may have.
+    long MostFileBytes { get; }
+
+    // A draft of its own, among the mailbox's. Where it throws, it may have been made.
+    Task<DraftAnswer> MakeDraftAsync(DraftParts parts, CancellationToken ct);
+
+    // One that answers a message, or everybody it went to, as its provider begins it: to whom, with what subject, and what
+    // it quotes. Gone where the message is. Where it throws, it may have been made.
+    Task<DraftAnswer> AnswerAsync(string id, bool toAll, CancellationToken ct);
+
+    // As it is now. Gone where it is a draft no more.
+    Task<DraftAnswer> DraftAsync(string id, CancellationToken ct);
+
+    // Written over only while it is still that version of it.
+    Task<DraftAnswer> ChangeDraftAsync(string id, string version, DraftParts parts, CancellationToken ct);
+
+    Task<DraftEnd> AttachAsync(string id, DraftAttachment file, CancellationToken ct);
+
+    Task<DraftEnd> DetachAsync(string id, string attachmentId, CancellationToken ct);
 }
 
 public interface IMailProviders

@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Domain.DTOs.Mail;
 
@@ -90,6 +92,57 @@ internal sealed record GraphText(string? InternetMessageId, GraphBody? Body, IRe
     {
         Attachments = [.. (Attachments ?? []).Select(attachment => attachment.AsAttachment())]
     };
+}
+
+internal sealed record GraphDraft(
+    string? ParentFolderId, IReadOnlyList<GraphRecipient>? BccRecipients, [property: JsonPropertyName("@odata.etag")] string? Version)
+{
+    public const string Asked = $"$select={GraphMessage.Fields},bccRecipients,parentFolderId,body";
+
+    public static MailDraft From(GraphAnswer answer)
+    {
+        var draft = answer.As<GraphDraft>();
+        return new MailDraft(answer.As<GraphMessage>().AsEnvelope(), draft.Version ?? "", draft.ParentFolderId ?? "")
+        {
+            Bcc = [.. (draft.BccRecipients ?? []).Select(recipient => recipient.AsAddress())], Html = answer.As<GraphText>().Body?.Content ?? ""
+        };
+    }
+
+    public static JsonObject Written(DraftParts parts)
+    {
+        var written = new JsonObject();
+        foreach (var (name, people) in new[] { ("toRecipients", parts.To), ("ccRecipients", parts.Cc), ("bccRecipients", parts.Bcc) })
+        {
+            if (people is not null)
+            {
+                written[name] = new JsonArray([.. people.Select(one => new JsonObject
+                {
+                    ["emailAddress"] = one.Name.Length == 0
+                        ? new JsonObject { ["address"] = one.Address }
+                        : new JsonObject { ["address"] = one.Address, ["name"] = one.Name }
+                })]);
+            }
+        }
+
+        if (parts.Subject is { } subject)
+        {
+            written["subject"] = subject;
+        }
+
+        if (parts.Html is { } html)
+        {
+            written["body"] = new JsonObject { ["contentType"] = "html", ["content"] = html };
+        }
+
+        return written;
+    }
+}
+
+// Where a file is sent in parts, and what of it is still to come: `0-2097151` or `2097152-`.
+internal sealed record GraphUpload(string? UploadUrl, IReadOnlyList<string>? NextExpectedRanges)
+{
+    public int? ExpectedFrom =>
+        int.TryParse(NextExpectedRanges?.FirstOrDefault()?.Split('-')[0], CultureInfo.InvariantCulture, out var from) ? from : null;
 }
 
 internal sealed record GraphAttachment(

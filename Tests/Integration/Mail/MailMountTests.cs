@@ -29,7 +29,7 @@ public class MailMountTests
         (await server.ListAsync("/", "*")).ShouldBe(["/README.md", "/outlook/"]);
         (await server.ListAsync("/outlook", "*")).ShouldBe(
         [
-            "/outlook/messages.parquet", "/outlook/operations/", "/outlook/folders/", "/outlook/move", "/outlook/mark", "/outlook/new_folder", "/outlook/undo"
+            "/outlook/messages.parquet", "/outlook/drafts/", "/outlook/operations/", "/outlook/folders/", "/outlook/move", "/outlook/mark", "/outlook/new_folder", "/outlook/undo"
         ]);
         (await server.ListAsync("/outlook/folders", "*")).ShouldBe(
         [

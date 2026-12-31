@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.Prompts;
+using Domain.Tools.Files;
 using Domain.Tools.Mail.Reading;
 using Domain.Tools.Mail.Vfs;
 using Infrastructure.Clients.Accounts;
@@ -36,13 +37,18 @@ public static class ConfigModule
             // Before the loop: what an ended server left going on is ended first.
             .AddHostedService(sp => sp.GetRequiredService<MailFiling>())
             .AddHostedService<MailUpkeepLoop>()
+            .AddSingleton<MailDraftStore>()
+            .AddSingleton<IDraftHtml, DraftHtml>()
+            .AddSingleton<IMailDrafts, MailDrafting>()
             .AddSingleton<ITableEngine, DuckDbTableEngine>()
             .AddSingleton<IReadSnapshots>(sp => new ReadSnapshots(sp.GetRequiredService<TimeProvider>()))
             .AddSingleton<IMailHtml, MailHtml>()
             .AddSingleton<MailReader>()
             .AddSingleton(sp => new MailFileSystem(
                 sp.GetRequiredService<IMailIndex>(), sp.GetRequiredService<IMailUpkeep>(), sp.GetRequiredService<MailReader>(),
-                sp.GetRequiredService<IMailFiling>(), TimeZoneInfo.Local,
+                sp.GetRequiredService<IMailFiling>(), sp.GetRequiredService<IMailDrafts>(),
+                // In memory, as the compose file mounts it: what goes with a message is on no disk of this server's.
+                new ArrivingFiles(beside: null, sp.GetRequiredService<TimeProvider>()), TimeZoneInfo.Local,
                 sp.GetRequiredService<ITableEngine>(), sp.GetRequiredService<IReadSnapshots>()))
             // The calling household's zone, which its people's dates are read in.
             .AddHouseholdConfiguration(settings.Accounts, settings.Mcp.SharedSecret);

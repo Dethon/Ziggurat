@@ -27,8 +27,10 @@ public sealed class FakeGraph : IAsyncDisposable
     private readonly ConcurrentDictionary<string, GraphMailbox> _tokens = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<string> _asked = new();
     private readonly ConcurrentQueue<int> _batches = new();
+    private readonly ConcurrentDictionary<string, Upload> _uploads = new(StringComparer.Ordinal);
     private WebApplication _app = null!;
     private int _port;
+    private readonly Lock _underGate = new();
     private int _under;
 
     public string Url => $"http://127.0.0.1:{_port}/v1.0/";
@@ -48,6 +50,9 @@ public sealed class FakeGraph : IAsyncDisposable
 
     // The next batches are put off whole, none of their calls run.
     public (int Times, int RetryAfter) RefusingBatches { get; set; }
+
+    // The next parts of a file are half taken, and answered to come later.
+    public int UploadsPutOff { get; set; }
 
     // Whatever is asked to be changed is not, and answered so.
     public HttpStatusCode? FailingChanges { get; set; }
@@ -72,17 +77,26 @@ public sealed class FakeGraph : IAsyncDisposable
             var app = builder.Build();
             app.Use(async (_, next) =>
             {
-                fake.MostAtOnce = Math.Max(fake.MostAtOnce, Interlocked.Increment(ref fake._under));
+                lock (fake._underGate)
+                {
+                    fake.MostAtOnce = Math.Max(fake.MostAtOnce, ++fake._under);
+                }
+
                 try
                 {
                     await next();
                 }
                 finally
                 {
-                    Interlocked.Decrement(ref fake._under);
+                    lock (fake._underGate)
+                    {
+                        fake._under--;
+                    }
                 }
             });
-            app.MapMethods("/v1.0/{**rest}", ["GET", "POST", "PATCH"],
+            app.MapMethods("/upload/{session}", ["GET", "PUT"],
+                (string session, HttpContext http, CancellationToken ct) => fake.UploadAsync(session, http, ct));
+            app.MapMethods("/v1.0/{**rest}", ["GET", "POST", "PATCH", "DELETE"],
                 (HttpContext http, CancellationToken ct) => fake.AnswerAsync(http, ct));
             app.MapPost("/v1.0/$batch", (HttpContext http, CancellationToken ct) => fake.AnswerBatchAsync(http, ct));
             return app;
@@ -104,9 +118,9 @@ public sealed class FakeGraph : IAsyncDisposable
     {
         await Holding.WaitAsync(ct);
         var method = http.Request.Method;
-        var asked = method == "GET" ? null : await http.Request.ReadFromJsonAsync<JsonObject>(ct);
-        var answer = Serve(
-            MailboxOf(http), method, http.Request.Path + http.Request.QueryString, http.Request.Headers["Prefer"].ToString(), asked);
+        var asked = method is "GET" or "DELETE" ? null : await http.Request.ReadFromJsonAsync<JsonObject>(ct);
+        var answer = Serve(MailboxOf(http), method, http.Request.Path + http.Request.QueryString, http.Request.Headers["Prefer"].ToString(), asked,
+            http.Request.Headers.IfMatch.ToString());
         await HoldingAnswers.WaitAsync(ct);
         return Written(http, answer, isChange: method != "GET");
     }
@@ -146,7 +160,8 @@ public sealed class FakeGraph : IAsyncDisposable
                 : Serve(mailbox, call["method"]!.GetValue<string>(), "/v1.0" + call["url"]!.GetValue<string>(),
                     call["headers"]?["Prefer"]?.GetValue<string>() ?? "",
                     // Outlook reads a body only where it is told what it is.
-                    call["headers"]?["Content-Type"]?.GetValue<string>() == "application/json" ? call["body"]?.AsObject() : null);
+                    call["headers"]?["Content-Type"]?.GetValue<string>() == "application/json" ? call["body"]?.AsObject() : null,
+                    call["headers"]?["If-Match"]?.GetValue<string>() ?? "");
             statuses[id] = answer.Status;
             answers.Add(new
             {
@@ -166,7 +181,51 @@ public sealed class FakeGraph : IAsyncDisposable
             isChange: calls.Any(call => call["method"]!.GetValue<string>() != "GET"));
     }
 
-    private Answer Serve(GraphMailbox? mailbox, string method, string address, string prefer, JsonObject? body)
+    // A part of a file, at the address its session was given: whoever has that needs no token, and Outlook refuses one with it.
+    // The next parts are put off instead, `UploadsPutOff` of them, half of each taken all the same.
+    private async Task<IResult> UploadAsync(string session, HttpContext http, CancellationToken ct)
+    {
+        _asked.Enqueue($"{http.Request.Method} /upload");
+        if (http.Request.Headers.Authorization.Count > 0 || !_uploads.TryGetValue(session, out var upload))
+        {
+            return Written(http, Error(http.Request.Headers.Authorization.Count > 0 ? StatusCodes.Status401Unauthorized : StatusCodes.Status404NotFound, "x"));
+        }
+
+        if (http.Request.Method == "PUT")
+        {
+            using var part = new MemoryStream();
+            await http.Request.Body.CopyToAsync(part, ct);
+            var range = http.Request.Headers.ContentRange.ToString();
+            if (range != $"bytes {upload.Bytes.Count}-{upload.Bytes.Count + part.Length - 1}/{upload.Size}" || part.Length > 4 * 1024 * 1024)
+            {
+                return Written(http, Error(StatusCodes.Status416RangeNotSatisfiable, "ErrorInvalidRange"));
+            }
+
+            if (UploadsPutOff > 0)
+            {
+                UploadsPutOff--;
+                upload.Bytes.AddRange(part.ToArray()[..(int)(part.Length / 2)]);
+                return Written(http, Error(StatusCodes.Status503ServiceUnavailable, "x", 1));
+            }
+
+            upload.Bytes.AddRange(part.ToArray());
+            if (upload.Bytes.Count == upload.Size)
+            {
+                _uploads.TryRemove(session, out _);
+                upload.Mailbox.Attach(upload.Message, new GraphFile(upload.Name, [.. upload.Bytes]) { MediaType = upload.MediaType });
+                return Results.StatusCode(StatusCodes.Status201Created);
+            }
+        }
+
+        return Written(http, new Answer(StatusCodes.Status200OK, new { nextExpectedRanges = new[] { $"{upload.Bytes.Count}-" } }));
+    }
+
+    private sealed record Upload(GraphMailbox Mailbox, string Message, string Name, string MediaType, int Size)
+    {
+        public List<byte> Bytes { get; } = [];
+    }
+
+    private Answer Serve(GraphMailbox? mailbox, string method, string address, string prefer, JsonObject? body, string version)
     {
         _asked.Enqueue(address);
         if (Failing is { Times: > 0 } failing)
@@ -189,7 +248,8 @@ public sealed class FakeGraph : IAsyncDisposable
             { HasNoMailbox: true } => Error(StatusCodes.Status404NotFound, "MailboxNotEnabledForRESTAPI"),
             _ when method != "GET" && FailingChanges is { } failure => Error((int)failure, "Failing"),
             _ when method != "GET" => Change(
-                mailbox, method, [.. path.Split('/', StringSplitOptions.RemoveEmptyEntries)[1..].Select(Uri.UnescapeDataString)], prefer, body),
+                mailbox, method, [.. path.Split('/', StringSplitOptions.RemoveEmptyEntries)[1..].Select(Uri.UnescapeDataString)], prefer, body,
+                version),
             _ => path.Split('/', StringSplitOptions.RemoveEmptyEntries)[1..] switch
             {
                 ["me", "mailFolders", "delta"] => Folders(mailbox),
@@ -207,8 +267,13 @@ public sealed class FakeGraph : IAsyncDisposable
         };
     }
 
-    private static Answer Change(GraphMailbox mailbox, string method, string[] path, string prefer, JsonObject? body)
+    private Answer Change(GraphMailbox mailbox, string method, string[] path, string prefer, JsonObject? body, string version)
     {
+        if (path is ["me", "messages", ..] && ChangeDraft(mailbox, method, path[2..], body, version) is { } drafted)
+        {
+            return drafted;
+        }
+
         if (path is ["me", "mailFolders", ..] && body is not null)
         {
             return ChangeFolder(mailbox, method, path[2..], prefer, body);
@@ -246,6 +311,57 @@ public sealed class FakeGraph : IAsyncDisposable
         return prefer.Contains("return=minimal", StringComparison.Ordinal)
             ? new Answer(StatusCodes.Status204NoContent, null)
             : new Answer(StatusCodes.Status200OK, new { id });
+    }
+
+    // Null for what is no draft's.
+    private Answer? ChangeDraft(GraphMailbox mailbox, string method, string[] path, JsonObject? body, string version)
+    {
+        if ((method, path) is ("POST", []))
+        {
+            return new Answer(StatusCodes.Status201Created, mailbox.Told(mailbox.Draft(body!)));
+        }
+
+        if (path is not [var id, ..] || mailbox.TextOf(id) is not { } text)
+        {
+            return null;
+        }
+
+        switch (method, path[1..])
+        {
+            case ("POST", ["createReply" or "createReplyAll"]):
+                return new Answer(StatusCodes.Status201Created, mailbox.Told(mailbox.Answer(id, toAll: path[1] == "createReplyAll")));
+            case ("PATCH", []) when version.Length > 0 && version != mailbox.VersionOf(id):
+                return Error(StatusCodes.Status412PreconditionFailed, "ErrorIrresolvableConflict");
+            case ("PATCH", []) when body!.Any(field => field.Key is "body" or "subject" or "toRecipients" or "ccRecipients" or "bccRecipients"):
+                if (!mailbox.IsDraft(id))
+                {
+                    return Error(StatusCodes.Status400BadRequest, "ErrorInvalidPropertySet");
+                }
+
+                mailbox.Write(id, body!);
+                return new Answer(StatusCodes.Status200OK, mailbox.Told(id));
+            case ("POST", ["attachments"]) when body!["contentBytes"]?.GetValue<string>() is { Length: < 4_200_000 } bytes:
+                mailbox.Attach(id, new GraphFile(body["name"]!.GetValue<string>(), Convert.FromBase64String(bytes))
+                {
+                    MediaType = body["contentType"]!.GetValue<string>()
+                });
+                return new Answer(StatusCodes.Status201Created, new { id = "made" });
+            case ("POST", ["attachments", "createUploadSession"]) when body!["AttachmentItem"] is { } item:
+                var session = Guid.NewGuid().ToString("N");
+                _uploads[session] = new Upload(mailbox, id, item["name"]!.GetValue<string>(), item["contentType"]!.GetValue<string>(),
+                    item["size"]!.GetValue<int>());
+                return new Answer(StatusCodes.Status201Created, new { uploadUrl = $"http://127.0.0.1:{_port}/upload/{session}" });
+            case ("DELETE", ["attachments", var file]):
+                if (text.Files.All(one => one.Id != file))
+                {
+                    return Error(StatusCodes.Status404NotFound, "ErrorItemNotFound");
+                }
+
+                mailbox.Detach(id, file);
+                return new Answer(StatusCodes.Status204NoContent, null);
+            default:
+                return null;
+        }
     }
 
     // As Outlook was seen to: two of one name side by side are refused, whatever their case, in another way for each change.
@@ -330,12 +446,7 @@ public sealed class FakeGraph : IAsyncDisposable
             return Error(StatusCodes.Status404NotFound, "ErrorItemNotFound");
         }
 
-        var body = new Dictionary<string, object?>
-        {
-            ["id"] = id,
-            ["internetMessageId"] = text.MessageId,
-            ["body"] = new { contentType = text.IsHtml ? "html" : "text", content = text.Content }
-        };
+        var body = mailbox.Told(id);
         if (withAttachments)
         {
             body["attachments"] = text.Files.Select(Told);
@@ -482,6 +593,7 @@ public sealed partial class GraphMailbox
     private int _epoch;
     private int _received;
     private int _made;
+    private int _attached;
 
     public IReadOnlyList<GraphFolder> Folders
     {
@@ -565,7 +677,7 @@ public sealed partial class GraphMailbox
                 ["conversationId"] = thread.Length == 0 ? $"thread of {id}" : thread,
                 ["receivedDateTime"] = at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
                 ["from"] = Address(from),
-                ["toRecipients"] = to.Split(", ", StringSplitOptions.RemoveEmptyEntries).Select(Address).ToArray(),
+                ["toRecipients"] = AddressesIn(to),
                 ["ccRecipients"] = Array.Empty<object>(),
                 ["subject"] = subject,
                 ["isRead"] = read,
@@ -576,7 +688,7 @@ public sealed partial class GraphMailbox
                 ["categories"] = Array.Empty<string>(),
                 ["bodyPreview"] = preview ?? text[..Math.Min(text.Length, 255)]
             }, at, new GraphWords(html.Length > 0 ? html : text, html.Length > 0, messageId ?? $"<{id}@mail.example>",
-                [.. (files ?? []).Select((file, n) => file with { Id = $"a-{n + 1}/of={id}" })]));
+                [.. (files ?? []).Select(file => file with { Id = $"a-{++_attached}/of={id}" })]));
             _log.Add((folder, id, null));
             return id;
         }
@@ -616,19 +728,183 @@ public sealed partial class GraphMailbox
     }
 
     // Something is put into a message, as into a draft being written.
-    public void Attach(string id, GraphFile file)
+    public void Attach(string id, GraphFile file) =>
+        Hold(id, files => [.. files, file with { Id = $"a-{++_attached}/of={id}" }]);
+
+    public void Detach(string id, string file) => Hold(id, files => [.. files.Where(one => one.Id != file)]);
+
+    private void Hold(string id, Func<IReadOnlyList<GraphFile>, IReadOnlyList<GraphFile>> change)
     {
         lock (_gate)
         {
             var kept = _messages[id];
-            _messages[id] = kept with
-            {
-                Words = kept.Words with { Files = [.. kept.Words.Files, file with { Id = $"a-{kept.Words.Files.Count + 1}/of={id}" }] }
-            };
-            kept.Fields["hasAttachments"] = true;
+            _messages[id] = kept with { Words = kept.Words with { Files = change(kept.Words.Files) } };
+            kept.Fields["hasAttachments"] = _messages[id].Words.Files.Any(file => !file.IsInline);
             _log.Add((kept.Folder, id, "hasAttachments"));
         }
     }
+
+    // The files of a message, as its person sees them.
+    public IReadOnlyList<GraphFile> FilesOf(string id) => TextOf(id)!.Files;
+
+    // A draft its person begins, or this server for them.
+    public string Draft(string subject, string to = "", string html = "", string cc = "")
+    {
+        lock (_gate)
+        {
+            // Outlook dates a draft by when it was begun.
+            var id = Receive(subject, DateTimeOffset.UtcNow, from: "Ana <ana@outlook.example>", folder: "f-drafts", to: to, read: true, html: html);
+            _messages[id].Fields["ccRecipients"] = AddressesIn(cc);
+            return id;
+        }
+    }
+
+    internal string Draft(JsonObject said)
+    {
+        lock (_gate)
+        {
+            var id = Draft("");
+            Write(id, said);
+            return id;
+        }
+    }
+
+    // As Outlook begins one: to whoever sent it, or to everybody but the mailbox's own, with what it answers quoted under a line.
+    internal string Answer(string answered, bool toAll)
+    {
+        lock (_gate)
+        {
+            var (to, it) = (_messages[answered], _messages[answered].Fields);
+            var subject = (string)it["subject"]!;
+            var id = Receive(subject.StartsWith("Re: ", StringComparison.Ordinal) ? subject : $"Re: {subject}", DateTimeOffset.UtcNow,
+                from: "Ana <ana@outlook.example>", folder: "f-drafts", to: "", thread: (string)it["conversationId"]!, read: true,
+                html: $"<html><head></head><body><hr><div id=\"divRplyFwdMsg\"><b>From:</b> {JsonSerializer.Serialize(it["from"], _asWritten)}</div>"
+                      + $"<div>{to.Words.Content}</div></body></html>");
+            string addressOf(object one) => JsonSerializer.SerializeToNode(one)!["emailAddress"]!["address"]!.GetValue<string>();
+            object[] others(string field) => [.. ((object[])it[field]!).Where(one => toAll && addressOf(one) != "ana@outlook.example")];
+            _messages[id].Fields["toRecipients"] = others("toRecipients").Prepend(it["from"]!).ToArray();
+            _messages[id].Fields["ccRecipients"] = others("ccRecipients");
+            return id;
+        }
+    }
+
+    // Its person sees it so in Outlook: whom it goes to, what about, and its HTML.
+    public (string To, string Cc, string Bcc, string Subject, string Html) Shown(string id)
+    {
+        lock (_gate)
+        {
+            var (fields, words) = (_messages[id].Fields, _messages[id].Words);
+            string people(string field) => string.Join(", ", JsonSerializer.SerializeToNode(fields.GetValueOrDefault(field) ?? Array.Empty<object>())!.AsArray()
+                .Select(one => one!["emailAddress"]!["address"]!.GetValue<string>()));
+            return (people("toRecipients"), people("ccRecipients"), people("bccRecipients"), (string)fields["subject"]!, words.Content);
+        }
+    }
+
+    // Every draft there is, the first begun first.
+    public IReadOnlyList<string> Drafts
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _messages.Where(message => message.Value.Folder == "f-drafts").Select(message => message.Key)];
+            }
+        }
+    }
+
+    // Its person writes it over in Outlook.
+    public void Write(string id, string? subject = null, string? html = null)
+    {
+        var said = new JsonObject();
+        if (subject is not null)
+        {
+            said["subject"] = subject;
+        }
+
+        if (html is not null)
+        {
+            said["body"] = new JsonObject { ["contentType"] = "html", ["content"] = html };
+        }
+
+        Write(id, said);
+    }
+
+    // Its person sends it: the same message, among those sent and no draft.
+    public void Send(string id)
+    {
+        lock (_gate)
+        {
+            _messages[id].Fields["isDraft"] = false;
+            Move(id, "f-sent");
+        }
+    }
+
+    internal bool IsDraft(string id)
+    {
+        lock (_gate)
+        {
+            return (bool)_messages[id].Fields["isDraft"]!;
+        }
+    }
+
+    // Another after anything about the message changed.
+    internal string VersionOf(string id)
+    {
+        lock (_gate)
+        {
+            return $"W/\"{id}.{_log.Count(entry => entry.Id == id)}\"";
+        }
+    }
+
+    internal void Write(string id, JsonObject said)
+    {
+        lock (_gate)
+        {
+            var kept = _messages[id];
+            foreach (var (field, value) in said)
+            {
+                if (field == "body")
+                {
+                    var html = value!["content"]!.GetValue<string>();
+                    _messages[id] = kept with { Words = kept.Words with { Content = html, IsHtml = true } };
+                    kept.Fields["bodyPreview"] = Tag().Replace(html, " ").Trim() is var words ? words[..Math.Min(words.Length, 255)] : "";
+                }
+                else
+                {
+                    // A name left out is filled in with the address.
+                    kept.Fields[field] = field == "subject" ? value!.GetValue<string>() : value!.AsArray().Select(one => (object)new
+                    {
+                        emailAddress = new
+                        {
+                            name = one!["emailAddress"]!["name"]?.GetValue<string>() ?? one["emailAddress"]!["address"]!.GetValue<string>(),
+                            address = one["emailAddress"]!["address"]!.GetValue<string>()
+                        }
+                    }).ToArray();
+                }
+
+                _log.Add((kept.Folder, id, field == "body" ? "bodyPreview" : field));
+            }
+        }
+    }
+
+    internal Dictionary<string, object?> Told(string id)
+    {
+        lock (_gate)
+        {
+            var words = _messages[id].Words;
+            return new Dictionary<string, object?>(_messages[id].Fields)
+            {
+                ["@odata.etag"] = VersionOf(id),
+                ["internetMessageId"] = words.MessageId,
+                ["body"] = new { contentType = words.IsHtml ? "html" : "text", content = words.Content }
+            };
+        }
+    }
+
+    private static object[] AddressesIn(string written) => [.. written.Split(", ", StringSplitOptions.RemoveEmptyEntries).Select(Address)];
+
+    [GeneratedRegex("<[^>]*>")]
+    private static partial Regex Tag();
 
     private static readonly JsonSerializerOptions _asWritten = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 

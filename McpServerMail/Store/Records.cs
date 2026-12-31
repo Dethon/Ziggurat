@@ -81,6 +81,21 @@ public sealed class Message
     public string Preview { get; set; } = "";
 }
 
+// A draft begun here, by the name it was given. Its text is in the mailbox alone.
+public sealed class Draft
+{
+    public int MailboxId { get; init; }
+    public int Number { get; init; }
+    public Message Message { get; init; } = null!;
+    public required string Name { get; init; }
+
+    // The number of the message it replies to, which it may outlive.
+    public int? Answers { get; init; }
+
+    // KeptDraft.Written.
+    public required string Written { get; set; }
+}
+
 // Changes made here as one: what was where, kept for a while so that it can be put back.
 public sealed class Operation
 {
