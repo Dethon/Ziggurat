@@ -15,6 +15,27 @@ is built on it. Only the user can do the registration: it asks for an Azure acco
 
 The probe script stays beside the spec, reading its credentials from outside the repository.
 
+## By hand, once
+
+Labels as Microsoft Learn gives them on 2026-12-31. An app needs a tenant even to serve personal accounts alone, and a tenant
+comes with an Azure account, whose free sign-up asks for a payment card.
+
+1. A **new** Outlook.com account at `https://signup.live.com`, for the probe alone.
+2. At `https://entra.microsoft.com`, with the Azure account: **Entra ID** > **App registrations** > **New registration**. Under
+   **Supported account types** choose **Personal accounts only**, then **Register**.
+3. **Authentication** > **Add Redirect URI** > **Web**: `http://localhost:8400/callback`. The accounts service's own address is
+   added with ticket 04.
+4. **API permissions** > **Add a permission** > **Microsoft Graph** > **Delegated permissions**: `Mail.ReadWrite`, `Mail.Send`,
+   `MailboxSettings.ReadWrite`, `Contacts.ReadWrite`, `offline_access`, `openid`, `profile`, `email`.
+5. **Certificates & secrets** > **Client secrets** > **New client secret**. It lasts 24 months at most, and its **Value** is
+   shown once.
+6. The **Application (client) ID** from **Overview** and that value go into `~/.config/ziggurat-mail-probe/app.json`, as
+   `{"client_id": "...", "client_secret": "..."}`.
+7. `python3 .scratch/mail/probe/outlook_probe.py login`, signing in as the test account. After it `run` answers what is below,
+   and `clean` removes what it left.
+
+The probe was run against a stand-in Graph only: what the real one answers differently is its first finding.
+
 ## Done when
 
 - [ ] A personal account can sign in and consent to the app, unverified as it is. If it cannot, stop: the spec needs
