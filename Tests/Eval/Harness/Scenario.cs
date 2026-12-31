@@ -80,6 +80,10 @@ public sealed record Scenario
     public string WorkerAnswer { get; init; } =
         "Hecho. Te dejo el resultado resumido en dos líneas.";
 
+    // How a canned worker is found each time it is paused, before it answers; none for one that answers at
+    // once. As the answer has to, each has to read like real work that moves on.
+    public IReadOnlyList<WorkerPause> WorkerPauses { get; init; } = [];
+
     // Every task this turn is allowed to hand to a worker. Exhaustive like the state diff: a
     // delegation that is not declared here fails the scenario, which is how a scenario says that
     // a one-call lookup is done in place.
@@ -405,6 +409,10 @@ public sealed record StateChange(string Key, string To)
     public bool Declares(KeyValuePair<string, string> moved) =>
         IsPattern ? Names(moved.Key) && moved.Value == To : Key == moved.Key;
 }
+
+// A canned worker as its parent finds it at one pause: the last thing it said, and the pages it read since
+// the pause before.
+public sealed record WorkerPause(string Words, params string[] Pages);
 
 // One task handed to a worker: which profile ran it, and what the prompt had to carry. The worker
 // starts with no conversation history, so every url, name and requirement the task needs has to be

@@ -1,7 +1,9 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Agents;
 using Domain.DTOs;
+using Domain.Extensions;
 using Infrastructure.Agents;
 using Infrastructure.Agents.ChatClients;
 using Microsoft.Agents.AI;
@@ -14,8 +16,16 @@ namespace Tests.Eval.Fixtures;
 // which profile it named, and whether the prompt it wrote carries what the task needs — the worker
 // has no conversation history, so anything the parent left out is simply gone. A real worker would
 // put a second model's answer between that question and its assertion, and cost a run to do it.
-public sealed class CannedSubAgents(string result) : ISubAgentSpawner
+//
+// One that pauses is still at work, as often as `pauses` says, before it answers: what is asked then is
+// whether the parent lets it go on. It is paused by the deployment's own tool, so the parent reads that
+// tool's words.
+public sealed class CannedSubAgents(string result, IReadOnlyList<WorkerPause> pauses, PinnedClock clock) : ISubAgentSpawner
 {
+    // As long as a worker works before it is paused, unless its parent says.
+    private static readonly TimeSpan _stretch = TimeSpan.FromMinutes(30);
+
+    private readonly ConcurrentDictionary<string, IReadOnlyList<ChatMessage>> _runs = [];
     private readonly Lock _gate = new();
     private readonly List<Delegation> _delegations = [];
 
@@ -30,8 +40,9 @@ public sealed class CannedSubAgents(string result) : ISubAgentSpawner
         }
     }
 
-    public DisposableAgent Spawn(SubAgentDefinition definition) =>
-        new CannedAgent(definition.Id, result, Record);
+    public bool KeepsRuns => pauses.Count > 0;
+
+    public DisposableAgent Spawn(SubAgentDefinition definition) => new CannedAgent(definition.Id, this);
 
     private void Record(Delegation delegation)
     {
@@ -41,10 +52,46 @@ public sealed class CannedSubAgents(string result) : ISubAgentSpawner
         }
     }
 
-    private sealed class CannedSession : AgentSession;
+    // What the worker does with a message of its parent's: the next stretch of work, or its answer.
+    private IReadOnlyList<ChatMessage> Work(string run, IReadOnlyList<ChatMessage> asked, TurnSteering? pause)
+    {
+        var kept = _runs.GetValueOrDefault(run, []);
+        IReadOnlyList<ChatMessage> did = [new ChatMessage(ChatRole.Assistant, result)];
+        if (kept.Count(m => m.Role == ChatRole.User) is var at && at < pauses.Count)
+        {
+            var began = clock.GetUtcNow() + at * _stretch;
+            clock.Pass(_stretch);
+            pause?.Steer();
+            did =
+            [
+                Said(began, ChatRole.Assistant,
+                [
+                    new TextContent(pauses[at].Words),
+                    .. pauses[at].Pages.Select((page, i) => new FunctionCallContent(
+                        $"w{at}-{i}", "web_browse", new Dictionary<string, object?> { ["url"] = page }))
+                ]),
+                Said(began + _stretch, ChatRole.Tool,
+                    [.. pauses[at].Pages.Select((_, i) => new FunctionResultContent($"w{at}-{i}", "ok"))])
+            ];
+        }
 
-    private sealed class CannedAgent(string profileId, string result, Action<Delegation> record)
-        : DisposableAgent
+        _runs[run] = [.. kept, .. asked, .. did];
+        return did;
+    }
+
+    private static ChatMessage Said(DateTimeOffset at, ChatRole role, IList<AIContent> contents)
+    {
+        var message = new ChatMessage(role, contents);
+        message.SetTimestamp(at);
+        return message;
+    }
+
+    private sealed class CannedSession(string run) : AgentSession
+    {
+        public string Run => run;
+    }
+
+    private sealed class CannedAgent(string profileId, CannedSubAgents workers) : DisposableAgent
     {
         public override string Name => profileId;
 
@@ -54,8 +101,11 @@ public sealed class CannedSubAgents(string result) : ISubAgentSpawner
 
         public override ValueTask DisposeThreadSessionAsync(AgentSession thread) => ValueTask.CompletedTask;
 
+        public override Task<IReadOnlyList<ChatMessage>> GetHistoryAsync(AgentSession thread, CancellationToken ct) =>
+            Task.FromResult(workers._runs.GetValueOrDefault(((CannedSession)thread).Run, []));
+
         protected override ValueTask<AgentSession> CreateSessionCoreAsync(CancellationToken ct = default) =>
-            ValueTask.FromResult<AgentSession>(new CannedSession());
+            ValueTask.FromResult<AgentSession>(new CannedSession(Guid.NewGuid().ToString()));
 
         protected override ValueTask<JsonElement> SerializeSessionCoreAsync(
             AgentSession session, JsonSerializerOptions? options = null, CancellationToken ct = default) =>
@@ -63,7 +113,7 @@ public sealed class CannedSubAgents(string result) : ISubAgentSpawner
 
         protected override ValueTask<AgentSession> DeserializeSessionCoreAsync(
             JsonElement serialized, JsonSerializerOptions? options = null, CancellationToken ct = default) =>
-            ValueTask.FromResult<AgentSession>(new CannedSession());
+            ValueTask.FromResult<AgentSession>(new CannedSession(serialized.GetString()!));
 
         // The prompt is recorded here rather than in the spawner because it arrives with the run,
         // not with the profile: the parent chooses the worker first and writes the task second.
@@ -77,9 +127,12 @@ public sealed class CannedSubAgents(string result) : ISubAgentSpawner
             IEnumerable<ChatMessage> messages, AgentSession? thread = null,
             AgentRunOptions? options = null, CancellationToken ct = default)
         {
-            record(new Delegation(profileId, string.Join("\n", messages.Select(m => m.Text))));
+            IReadOnlyList<ChatMessage> asked = [.. messages];
+            workers.Record(new Delegation(profileId, string.Join("\n", asked.Select(m => m.Text))));
 
-            return new[] { new AgentResponseUpdate(ChatRole.Assistant, result) }.ToAsyncEnumerable();
+            return workers.Work((thread as CannedSession)?.Run ?? "", asked, (options as TurnRunOptions)?.Steering)
+                .Select(did => new AgentResponseUpdate(did.Role, did.Contents))
+                .ToAsyncEnumerable();
         }
     }
 }

@@ -39,4 +39,4 @@ Hub, page and agent share these contracts; every wire field added here stays opt
 - A steer goes only into a running turn acting for the caller's own person: their own, or a fire acting for them (user's decision, 2026-12-09). **The agent is the authority**, by verified account.
 - **Only a heard steer is drawn**: drawn unheard, the agent waits for a message that never comes.
 - **Steers waiting at a turn's end go in together** (user's decision, 2026-11-17): one turn under the first key, every other key ended by its own `StreamComplete`.
-- The handle rides `ChatOptions.AdditionalProperties`, never ambient, so a worker is never cut. Concurrent tool invocation stays on (sequential leaves calls without results).
+- The handle rides `ChatOptions.AdditionalProperties`, never ambient, so a worker is never cut by its parent's steer. A worker has a handle of its own, which pauses it. Concurrent tool invocation stays on (sequential leaves calls without results).

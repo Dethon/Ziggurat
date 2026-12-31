@@ -93,7 +93,8 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
     }
 
     // An agent that dies mid-turn clears no mark, and a conversation that kept one for good could never be
-    // rewritten again: the mark a turn runs under ends by itself, later than any turn does.
+    // rewritten again: the mark a turn runs under ends by itself, later than any turn does. One that hands work
+    // to a worker and carries it on through its pauses runs for hours.
     [Fact]
     public async Task TheMarkATurnRunsUnder_EndsByItself_AndGoesWithItsTurn()
     {
@@ -105,7 +106,7 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
 
         await RunAsync(model, "Hola");
 
-        left.ShouldNotBeNull().ShouldBeInRange(TimeSpan.FromHours(1), TimeSpan.FromHours(2));
+        left.ShouldNotBeNull().ShouldBeInRange(TimeSpan.FromHours(23), TimeSpan.FromHours(24));
         (await Db.KeyExistsAsync(RedisThreadStateStore.TurnInFlightKey(Key))).ShouldBeFalse();
     }
 

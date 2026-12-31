@@ -171,15 +171,15 @@ public class SubAgentTests(RedisFixture redisFixture)
             .Count(m => m.Role == ChatRole.User).ShouldBe(2);
     }
 
-    // The answer of a run that ran out of time tells the model it can be continued: so what the worker
-    // had said by then has to be on its run, and the run has to take more.
+    // A run paused in a step that did not end says it can be continued: so what the worker had said by then
+    // has to be on its run, and the run has to take more.
     [Fact]
-    public async Task ARunThatRanOutOfTime_KeepsWhatItSaid_AndIsContinued()
+    public async Task ARunCutShortInAStep_KeepsWhatItSaid_AndIsContinued()
     {
         var subAgentDef = new SubAgentDefinition
         {
             Id = "finder", Name = "Finder", McpServerEndpoints = [], CustomInstructions = "You find things.",
-            MaxExecutionSeconds = 3
+            PauseAfter = TimeSpan.FromSeconds(1), MaxStep = TimeSpan.FromSeconds(2)
         };
         var stateStore = new RedisThreadStateStore(
             redisFixture.Connection, new RetentionSettings { PurgeHorizon = TimeSpan.FromMinutes(5) }, TimeProvider.System);
@@ -199,17 +199,17 @@ public class SubAgentTests(RedisFixture redisFixture)
 
         // The fake model's story is far longer in the telling than the worker is given.
         const string task = "Tell me a very long and detailed story.";
-        var timedOut = await tool.RunAsync("finder", task);
+        var paused = await tool.RunAsync("finder", task);
 
-        timedOut["errorCode"].ShouldNotBeNull(timedOut.ToJsonString()).GetValue<string>().ShouldBe(ToolError.Codes.Timeout);
-        var runId = timedOut["runId"].ShouldNotBeNull().GetValue<string>();
+        paused["status"].ShouldNotBeNull(paused.ToJsonString()).GetValue<string>().ShouldBe("paused");
+        var runId = paused["runId"].ShouldNotBeNull().GetValue<string>();
         var kept = (await stateStore.GetMessagesAsync(new WorkerRunKey(parent, runId).ToString())).ShouldNotBeNull();
         kept[0].Text.ShouldBe(task);
         kept[^1].Role.ShouldBe(ChatRole.Assistant);
         kept[^1].Text.ShouldNotBeNullOrWhiteSpace();
 
         _model.Script(_ => FakeOpenRouter.Saying("It is a.txt"));
-        var carriedOn = await tool.RunAsync("finder", "Carry on", runId: runId);
+        var carriedOn = await tool.RunAsync("finder", runId: runId);
 
         carriedOn["status"]!.GetValue<string>().ShouldBe("completed");
         _model.Requests[^1].Body.ToJsonString().ShouldContain(task);

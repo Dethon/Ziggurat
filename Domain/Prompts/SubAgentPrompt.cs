@@ -23,6 +23,9 @@ public static class SubAgentPrompt
     public static readonly PromptClaim TheResultIsNotRedone =
         _document.Claim("subagents.the-result-is-not-redone");
 
+    public static readonly PromptClaim APausedWorkerIsLetGoOn =
+        _document.Claim("subagents.a-paused-worker-is-let-go-on");
+
     public static readonly PromptClaim AnswerIsSynthesised =
         _document.Claim("subagents.answer-is-synthesised");
 

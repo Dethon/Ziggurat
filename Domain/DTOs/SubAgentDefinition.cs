@@ -26,7 +26,18 @@ public record SubAgentDefinition
     // for an agent, applied a second time because the list of subagents is shared by every agent
     // that enables the feature. See docs/adr/0028.
     public bool UsesOutposts { get; init; }
-    public int MaxExecutionSeconds { get; init; } = 120;
+
+    // How long a run works before it is paused between two of its steps, for its parent to look at how it goes
+    // (PausedRun): a guard against one that goes in circles, never a deadline, since a long task is no fault.
+    public TimeSpan PauseAfter { get; init; } = TimeSpan.FromMinutes(30);
+
+    // The longest a parent may ask for in its place, or the look would never come.
+    public TimeSpan MaxPauseAfter { get; init; } = TimeSpan.FromMinutes(120);
+
+    // How long the step under way as the pause comes may still take before it is cut short. As long as the
+    // longest command a sandbox runs (its MaxTimeoutSeconds), so one that is allowed is let finish.
+    public TimeSpan MaxStep { get; init; } = TimeSpan.FromMinutes(30);
+
     public int? MaxContextTokens { get; init; }
 
     // No model and no provider routing: a worker runs the model its parent runs, served by
