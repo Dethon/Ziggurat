@@ -1,5 +1,6 @@
 using Accounts.ChatGpt;
 using Accounts.Configuration;
+using Accounts.OAuth;
 using Domain.DTOs.Admin;
 
 namespace Accounts.Admin;
@@ -104,7 +105,7 @@ public static class ChatGptPlanAdmin
         {
             return KeysAdmin.SecretsUnavailable();
         }
-        catch (Exception ex) when (!ct.IsCancellationRequested && (ChatGptPlans.Unreachable(ex) || ex is ChatGptRefusedException))
+        catch (Exception ex) when (!ct.IsCancellationRequested && (OAuthProvider.Unreachable(ex) || ex is OAuthRefusedException))
         {
             return Results.Json(
                 new AdminRefusal("OpenAI could not be asked just now, so nothing was changed: try again in a moment.", []),

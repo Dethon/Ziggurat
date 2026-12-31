@@ -1,5 +1,6 @@
 using Accounts.Configuration;
 using Accounts.Links;
+using Accounts.Mailboxes;
 using Accounts.Members;
 using Accounts.Passkeys;
 using Accounts.People;
@@ -14,8 +15,8 @@ namespace Accounts.Pages;
 
 // A person's own page: the name and picture they show the household; the passkeys they hold and the
 // devices they are signed in on, each revocable; adding a passkey; the code that links their
-// Telegram; the command that enrolls their voice; and who in the household sees every conversation,
-// which everyone in it may know.
+// Telegram; the mailboxes they linked (MailboxPages); the command that enrolls their voice; and who
+// in the household sees every conversation, which everyone in it may know.
 public sealed class AccountPage(
     PageGuard guard,
     SessionStore sessions,
@@ -28,6 +29,7 @@ public sealed class AccountPage(
     AccountsClock clock,
     HouseholdConfigStore configuration,
     TunnelCredentialStore tunnels,
+    MailboxSignIns mailboxes,
     SessionEndings endings,
     AccountsSettings settings)
 {
@@ -51,10 +53,13 @@ public sealed class AccountPage(
     // every form, error page and redirect carries it on, so a save does not lose the way back.
     private string? ReturnUrl(HttpContext http) => ReturnUrls.Allowed(settings, http.Request.Query["returnUrl"]);
 
-    private string Query(HttpContext http) =>
-        ReturnUrl(http) is { } back ? $"?returnUrl={Uri.EscapeDataString(back)}" : "";
+    // The page, still leading back where it was opened from.
+    public static string UrlBackTo(string? returnUrl) => Url + QueryBackTo(returnUrl);
 
-    private string Here(HttpContext http) => Url + Query(http);
+    private static string QueryBackTo(string? returnUrl) =>
+        returnUrl is null ? "" : $"?returnUrl={Uri.EscapeDataString(returnUrl)}";
+
+    private string Here(HttpContext http) => UrlBackTo(ReturnUrl(http));
 
     // Back: to the app, or to the front of whichever host this page is on — the chat's, Sugary's, the
     // dashboard's — rather than one of them for all.
@@ -189,13 +194,14 @@ public sealed class AccountPage(
             Devices = await sessions.ListAsync(viewer.UserId, ct),
             ThisSession = viewer.SessionId,
             TelegramLinked = await telegram.IsLinkedAsync(viewer.UserId, ct),
+            Mailboxes = mailboxes.IsOffered ? await mailboxes.OfPersonAsync(viewer.UserId, ct) : null,
             // The home's voice server is the deployment's own; any other household's is one it set up.
             HasVoice = configured is { IsHome: true }
                        || (await tunnels.SetUpServersAsync(viewer.TenantId, ct)).Contains(HouseholdServerNames.Voice),
             SeesAll = [.. household.Where(m => m.SeesAllConversations && !m.Disabled).Select(m => m.DisplayName)],
             ReadsSugaryLogs = [.. household.Where(m => m.ReadsSugaryLogs && !m.Disabled).Select(m => m.DisplayName)],
             Back = Back(http),
-            Query = Query(http),
+            Query = QueryBackTo(ReturnUrl(http)),
             FormField = guard.FormField(http),
             RequestToken = guard.RequestToken(http),
             Zone = await zones.ZoneAsync(viewer.TenantId, ct),

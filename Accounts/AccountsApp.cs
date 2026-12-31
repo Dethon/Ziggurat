@@ -6,6 +6,7 @@ using Accounts.Configuration;
 using Accounts.Internal;
 using Accounts.Keys;
 using Accounts.Links;
+using Accounts.Mailboxes;
 using Accounts.Members;
 using Accounts.Pages;
 using Accounts.Passkeys;
@@ -45,6 +46,8 @@ public static class AccountsApp
             .AddKeyProbes()
             .AddSingleton<ChatGptClient>()
             .AddSingleton<ChatGptPlans>()
+            .AddSingleton<OutlookClient>()
+            .AddSingleton<MailboxSignIns>()
             .AddSingleton<RunningAgent>()
             .AddSingleton<ConnectedServersClient>()
             .AddSingleton<AgentHolders>()
@@ -74,6 +77,7 @@ public static class AccountsApp
                 fido2.Origins = settings.AllowedOrigins.Select(o => o.TrimEnd('/')).ToHashSet();
             });
         services.AddHttpClient(ChatGptClient.ClientName).RemoveAllLoggers();
+        services.AddHttpClient(OutlookClient.ClientName).RemoveAllLoggers();
         // Beside the store, in the volume, so a restart leaves the pages' open forms valid.
         services.AddDataProtection().PersistKeysToFileSystem(
             new DirectoryInfo(Path.Combine(settings.DataDirectory, "keys")));
@@ -121,6 +125,7 @@ public static class AccountsApp
         SignedInPerson.Map(accounts);
         AccountsPages.Map(accounts);
         AccountPage.Map(accounts);
+        MailboxPages.Map(accounts);
         MembersPage.Map(accounts);
         AppSignInRoute.Map(accounts);
         PasskeyEndpoints.Map(accounts);

@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
-using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using Accounts.Configuration;
+using Accounts.OAuth;
 using Accounts.Settings;
 using Accounts.Store;
 using Domain.DTOs;
@@ -85,7 +85,7 @@ public sealed class ChatGptPlans(
             }
 
             var attempt = new Attempt(
-                householdId, Secret(), Secret(), Secret(), another ? null : section.Account,
+                householdId, OAuthProvider.Secret(), OAuthProvider.Secret(), OAuthProvider.Secret(), another ? null : section.Account,
                 clock.Time.GetUtcNow() + settings.ChatGptPlan.SignInLifetime);
             _attempts[userId] = attempt;
             return openAi.AuthorizeUrl(section.HostId!, attempt.Account, attempt.State, attempt.Nonce, attempt.Verifier);
@@ -153,7 +153,7 @@ public sealed class ChatGptPlans(
                 {
                     session = await RefreshAsync(householdId, section, account, session);
                 }
-                catch (Exception ex) when (!isRefused && left > TimeSpan.Zero && Unreachable(ex))
+                catch (Exception ex) when (!isRefused && left > TimeSpan.Zero && OAuthProvider.Unreachable(ex))
                 {
                     logger.LogWarning("The ChatGPT sign-in could not be refreshed, and its token still has {Left}: {Reason}", left, ex.Message);
                 }
@@ -204,12 +204,12 @@ public sealed class ChatGptPlans(
 
     private async Task<string?> ConnectAsync(Attempt attempt, string clientId, string code)
     {
-        ChatGptTokens tokens;
+        OAuthTokens tokens;
         try
         {
             tokens = await openAi.ExchangeAsync(clientId, code, attempt.Verifier, CancellationToken.None);
         }
-        catch (ChatGptRefusedException ex)
+        catch (OAuthRefusedException ex)
         {
             throw new ChatGptSignInException($"ChatGPT did not finish the sign-in ({ex.Code}): continue with ChatGPT again.");
         }
@@ -217,7 +217,7 @@ public sealed class ChatGptPlans(
         try
         {
             if (tokens.RefreshToken is not { Length: > 0 } refreshToken
-                || tokens.Scope?.Split(' ').Contains(ChatGptClient.PlanScope) != true)
+                || !tokens.Allows(ChatGptClient.PlanScope))
             {
                 throw new ChatGptSignInException(
                     "You signed in, but did not allow the use of the ChatGPT plan, which is all this is for: continue again and allow it.");
@@ -264,7 +264,7 @@ public sealed class ChatGptPlans(
                 ? models
                 : throw new ChatGptSignInException("This ChatGPT account's plan offers no models to use here.");
         }
-        catch (ChatGptRefusedException ex)
+        catch (OAuthRefusedException ex)
         {
             throw new ChatGptSignInException($"This ChatGPT account's plan cannot be used here ({ex.Code}).");
         }
@@ -276,12 +276,12 @@ public sealed class ChatGptPlans(
     private async Task<ChatGptSession?> RefreshAsync(
         string householdId, ChatGptPlanSection section, ChatGptAccount account, ChatGptSession session)
     {
-        ChatGptTokens tokens;
+        OAuthTokens tokens;
         try
         {
             tokens = await openAi.RefreshAsync(account.ClientId, session.RefreshToken, CancellationToken.None);
         }
-        catch (ChatGptRefusedException ex) when (ex.Ends)
+        catch (OAuthRefusedException ex) when (ex.Ends)
         {
             logger.LogWarning("The ChatGPT sign-in of household {Household} is over ({Code})", householdId, ex.Code);
             await SaveAsync(
@@ -307,7 +307,7 @@ public sealed class ChatGptPlans(
                 await SaveAsync(householdId, section with { Session = refreshed }, announce: true, CancellationToken.None);
             }
         }
-        catch (Exception ex) when (Unreachable(ex) || ex is ChatGptRefusedException)
+        catch (Exception ex) when (OAuthProvider.Unreachable(ex) || ex is OAuthRefusedException)
         {
             logger.LogWarning("The ChatGPT plan's models could not be read, so those known stand: {Reason}", ex.Message);
         }
@@ -322,16 +322,12 @@ public sealed class ChatGptPlans(
             await openAi.RevokeAsync(clientId, refreshToken, CancellationToken.None);
             return true;
         }
-        catch (Exception ex) when (Unreachable(ex) || ex is ChatGptRefusedException)
+        catch (Exception ex) when (OAuthProvider.Unreachable(ex) || ex is OAuthRefusedException)
         {
             logger.LogWarning("OpenAI did not confirm the end of a ChatGPT sign-in: {Reason}", ex.Message);
             return false;
         }
     }
-
-    // OpenAI could not be reached or could not answer. Its own timeout arrives as a cancellation, and
-    // nothing here asks with a caller's.
-    public static bool Unreachable(Exception ex) => ex is HttpRequestException or SocketException or TaskCanceledException;
 
     private async Task<ChatGptPlanSection> ReadAsync(string householdId, CancellationToken ct) =>
         await store.ReadAsync(householdId, ChatGptPlanSection.Schema, ct) ?? new ChatGptPlanSection();
@@ -354,8 +350,6 @@ public sealed class ChatGptPlans(
             _changing.Release();
         }
     }
-
-    private static string Secret() => WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
 
     private sealed record Attempt(
         string HouseholdId, string State, string Nonce, string Verifier, ChatGptAccount? Account, DateTimeOffset Until);

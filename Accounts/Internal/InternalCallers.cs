@@ -28,6 +28,12 @@ public static class InternalCallers
     // person's channel: tunnel credentials are what it may ask about, and nothing else may.
     public const string Agent = "agent";
 
+    // The mail server, which alone is lent a way into the mailboxes people linked, and asks about nothing else.
+    public const string Mail = "mcp-mail";
+
+    // Not a channel either: what the mail server asks about, in the same table for the same reason.
+    public const string Mailboxes = "mailboxes";
+
     // Not a channel: what the relay asks about, kept in the same table so a channel server's
     // credential is refused it as it is refused another channel.
     public const string Tunnels = "tunnels";
@@ -65,6 +71,7 @@ public static class InternalCallers
         [Telegram] = [TelegramLinks.Channel],
         [Voice] = [ChannelIds.Voice],
         [Agent] = [Tunnels],
+        [Mail] = [Mailboxes],
         [HouseholdServer] = [ChannelIds.Voice],
         // Sugary asks whether the session that subscribed a phone still lives, before a reminder.
         [Sugary] = [SugaryChannel],

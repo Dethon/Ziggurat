@@ -1,6 +1,6 @@
 # A person links their Outlook mailbox
 
-Status: ready-for-agent
+Status: done
 Blocked by: 01
 
 ## What
@@ -18,10 +18,10 @@ same line says since when it has been failing, and unlinks it.
 
 ## Done when
 
-- [ ] Link, see it, unlink, each as a person does on the page, on a phone's width too.
-- [ ] Declined at Microsoft, an expired attempt and an answer for another attempt each say so and change nothing.
-- [ ] A sign-in Microsoft ended reads as needing to be linked again, and never as linked.
-- [ ] Only the mail server is lent a token, and only for the person and household it asks for; every other caller is
+- [x] Link, see it, unlink, each as a person does on the page, on a phone's width too.
+- [x] Declined at Microsoft, an expired attempt and an answer for another attempt each say so and change nothing.
+- [x] A sign-in Microsoft ended reads as needing to be linked again, and never as linked.
+- [x] Only the mail server is lent a token, and only for the person and household it asks for; every other caller is
       refused.
-- [ ] A disabled member or a suspended household is lent nothing.
-- [ ] Copied onto another person's row, a sealed sign-in does not open.
+- [x] A disabled member or a suspended household is lent nothing.
+- [x] Copied onto another person's row, a sealed sign-in does not open.

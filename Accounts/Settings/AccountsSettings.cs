@@ -53,6 +53,9 @@ public record AccountsSettings
     // How the home signs in with ChatGPT, so OpenAI's models are paid for by its plan.
     public ChatGptPlanSettings ChatGptPlan { get; init; } = new();
 
+    // The app a person links their Outlook mailbox through.
+    public OutlookSettings Outlook { get; init; } = new();
+
     // Where the agent publishes the keys its call tokens verify with: a shared server proves which
     // household it asks about with the call token it was handed, and the agent proves it is the agent
     // with one of its own. Per deployment (AGENTKEYSURL in compose); the default is compose's value.
@@ -231,6 +234,28 @@ public record ChatGptPlanSettings
     public TimeSpan RefreshMargin { get; init; } = TimeSpan.FromMinutes(5);
 
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(20);
+}
+
+public record OutlookSettings
+{
+    // The app registered with Microsoft (README, "Outlook mailboxes"), per deployment. Without both nobody is
+    // offered a mailbox to link.
+    public string ClientId { get; init; } = "";
+    public string ClientSecret { get; init; } = "";
+
+    // Microsoft's sign-in for personal accounts, and the issuer their ID tokens name.
+    public string AuthUrl { get; init; } = "https://login.microsoftonline.com/consumers/";
+    public string Issuer { get; init; } = "https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0";
+
+    // How long a person has to come back from Microsoft's page.
+    public TimeSpan SignInLifetime { get; init; } = TimeSpan.FromMinutes(15);
+
+    // An access token with less than this left is refreshed before it is lent.
+    public TimeSpan RefreshMargin { get; init; } = TimeSpan.FromMinutes(5);
+
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(20);
+
+    public bool IsRegistered => ClientId.Length > 0 && ClientSecret.Length > 0;
 }
 
 public record RedisSettings

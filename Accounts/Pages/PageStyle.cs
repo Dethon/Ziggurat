@@ -155,7 +155,7 @@ public static class PageStyle
         .row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
         .row-title { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; }
         .row-name { font-weight: 600; overflow-wrap: anywhere; }
-        .row-meta { font-size: .875rem; line-height: 1.45; color: var(--muted); }
+        .row-meta { font-size: .875rem; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
         .row-body, .row-body form { display: flex; flex-direction: column; gap: 1rem; }
         .row-body { padding: .25rem 1.25rem 1.25rem; }
         .row-value { flex: 0 1 17rem; text-align: right; overflow-wrap: anywhere; }
@@ -163,6 +163,7 @@ public static class PageStyle
         .badge { padding: .05rem .5rem; border-radius: 999px; background: var(--accent-light); font-size: .75rem; font-weight: 600; white-space: nowrap; }
         .pill { display: inline-flex; align-items: center; gap: .4rem; flex: none; font-size: .875rem; font-weight: 600; white-space: nowrap; }
         .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+        .pill.failing::before { background: var(--warning); }
         .pill.none { font-weight: 400; color: var(--muted); }
         .pill.none::before { background: none; border: 1.5px solid var(--muted); }
 

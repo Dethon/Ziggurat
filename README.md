@@ -506,13 +506,25 @@ Tokens, set it as `HOMEASSISTANT__TOKEN` in `TenantKit/.env` and recreate the ki
 `mcp-homeassistant` (`up -d`). Alarms and watches also need the
 [bridges](docs/home-assistant-bridges.md), provisioned by hand.
 
+### Outlook mailboxes
+
+People link their own Outlook.com mailbox from their account page once the deployment has an app registered with
+Microsoft. It is registered once, at <https://entra.microsoft.com>, with an Azure account:
+
+1. **App registrations** → **New registration**. **Supported account types**: **Personal accounts only**.
+   **Redirect URI**: **Web**, `https://<main host>/accounts/account/mailboxes/outlook/callback`.
+2. **API permissions** → **Microsoft Graph** → **Delegated permissions**: `Mail.ReadWrite`, `Mail.Send`,
+   `MailboxSettings.ReadWrite`, `Contacts.ReadWrite`, `offline_access`, `openid`, `profile`, `email`.
+3. **Certificates & secrets** → **New client secret**. Its value and the application (client) id go into
+   `DockerCompose/.env` as `OUTLOOK__CLIENTSECRET` and `OUTLOOK__CLIENTID`.
+
 ### Persistence
 
 | Where                                   | What                                                                                       |
 |-----------------------------------------|--------------------------------------------------------------------------------------------|
 | Deployment Redis                        | Conversation history, topics, memories (vector search), schedules, registered agents, push subscriptions, metrics, service health |
 | Kit Redis                               | Web search's remembered logins and links, the library's download routing                    |
-| `volumes/accounts` (SQLite)             | Households, people, passkeys, sessions, configuration, tunnel credentials                  |
+| `volumes/accounts` (SQLite)             | Households, people, passkeys, sessions, configuration, tunnel credentials, linked mailboxes' sign-ins |
 | `volumes/sugary` (SQLite)               | The Sugary log                                                                              |
 | `volumes/apps`                          | The built apps: a git repository each, and what they keep                                   |
 | The `chat-uploads` volume               | Files sent in WebChat, kept as long as their conversation                                   |

@@ -750,6 +750,10 @@ services:
       # The master key every household's data key is wrapped with, which seals that household's
       # secrets (its OpenRouter key, Idealista's keys, its Telegram bots). This service's alone.
       HOUSEHOLDCONFIG__MASTERKEY: ${HOUSEHOLD_CONFIG_MASTER_KEY}
+      # The app people link their Outlook mailboxes through. This service's alone: it keeps every sign-in
+      # and lends the mail server a token at a time.
+      OUTLOOK__CLIENTID: ${OUTLOOK__CLIENTID}
+      OUTLOOK__CLIENTSECRET: ${OUTLOOK__CLIENTSECRET}
       # Where the agent publishes the keys its call tokens verify with: a shared server proves which
       # household it asks about with the call token it was handed, and the agent proves it is the
       # agent with one of its own.

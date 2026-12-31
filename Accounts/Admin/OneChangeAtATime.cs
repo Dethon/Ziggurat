@@ -11,7 +11,7 @@ namespace Accounts.Admin;
 // are not held. One accounts service holds the store (SQLite in its volume), so the queue is its own.
 public sealed class OneChangeAtATime
 {
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _households = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _turns = new(StringComparer.Ordinal);
 
     public static void Apply(RouteGroupBuilder household) =>
         household.AddEndpointFilter(async (context, next) =>
@@ -27,12 +27,12 @@ public sealed class OneChangeAtATime
                 .InTurnAsync(caller.HouseholdId, () => next(context).AsTask(), http.RequestAborted);
         });
 
-    // A change of the household named, made once the one before it is done. An operator's route that
+    // A change of whose id is given, made once the one before it is done. An operator's route that
     // saves a section an owner's change also saves (the apps feature) takes the turn of the household
-    // its path names, not of its caller's.
-    public async Task<T> InTurnAsync<T>(string householdId, Func<Task<T>> change, CancellationToken ct)
+    // its path names, not of its caller's. A person's mailboxes take the person's (MailboxSignIns).
+    public async Task<T> InTurnAsync<T>(string id, Func<Task<T>> change, CancellationToken ct)
     {
-        var turn = _households.GetOrAdd(householdId, _ => new SemaphoreSlim(1, 1));
+        var turn = _turns.GetOrAdd(id, _ => new SemaphoreSlim(1, 1));
         await turn.WaitAsync(ct);
         try
         {
