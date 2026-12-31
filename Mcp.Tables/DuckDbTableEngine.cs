@@ -10,7 +10,7 @@ using Domain.Tools;
 using DuckDB.NET.Data;
 using DuckDB.NET.Native;
 
-namespace McpServerSugary.Tables;
+namespace Mcp.Tables;
 
 // The tables in a DuckDB of their own, opened for one statement and thrown away after it. The
 // configuration is fixed when the database opens and locked there, before a single table is loaded:
@@ -188,7 +188,7 @@ public sealed class DuckDbTableEngine(TimeSpan? timeout = null) : ITableEngine
     }
 
     // Each value as its column's type says to write it: an instant on the home clock with its offset
-    // (the stamp her CSV and the glucose history carry), a wall time and a day without one, numbers
+    // (the stamp a mount's own files carry), a wall time and a day without one, numbers
     // and booleans as JSON's own.
     private static JsonNode? Cell(DuckDBDataReader reader, int i, TimeZoneInfo clock)
     {

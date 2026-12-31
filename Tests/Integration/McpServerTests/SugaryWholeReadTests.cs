@@ -1,8 +1,8 @@
 using System.Text.Json.Nodes;
 using Domain.Contracts;
 using Domain.DTOs.Sugary;
+using Mcp.Tables;
 using McpServerSugary.Store;
-using McpServerSugary.Tables;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;

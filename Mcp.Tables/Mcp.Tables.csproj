@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>15</LangVersion>
+    <RootNamespace>Mcp.Tables</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Tests" />
+  </ItemGroup>
+
+  <!-- What a mount with tables answers SQL with. A project of its own because of what this package brings:
+       a server takes it when it has tables, and Infrastructure or Mcp.Hosting taking it would put DuckDB's
+       native library in every container and in the outpost. base-sdk does not build it, so the image of a
+       server that takes it brings it in itself. The sandbox image pins the same DuckDB version
+       (McpServerSandbox/Dockerfile), so a statement means the same in both. -->
+  <ItemGroup>
+    <PackageReference Include="DuckDB.NET.Data.Full" Version="2.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Domain\Domain.csproj" />
+  </ItemGroup>
+
+</Project>

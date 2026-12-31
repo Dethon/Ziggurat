@@ -51,8 +51,8 @@ fetches it.
    A listing of a mail folder, a recursive one too, stops at the messages and never asks the provider; only a message's own
    directory does, for the names of its attachments.
 3. **`query` is the way into a mailbox**: DuckDB SQL over `messages`, `folders`, `contacts` and `rules`, across every linked
-   mailbox, with a `mailbox` column. "Who fills my inbox" is one `GROUP BY`. `DuckDbTableEngine` moves from
-   `McpServerSugary` to `Infrastructure` and both servers use it.
+   mailbox, with a `mailbox` column. "Who fills my inbox" is one `GROUP BY`. The engine is `Mcp.Tables`, which
+   Sugary and mail take and nothing shared does: its native library would otherwise be in every container.
 4. **`text_search` searches bodies at the provider** (`$search`: at most 1,000 results, newest first). A regex is refused,
    pointing to `query`.
 5. **Sandbox commands reach `/mail` as they reach every other mount, with no limit of its own** (user's decision,

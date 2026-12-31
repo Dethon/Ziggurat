@@ -1,9 +1,9 @@
 using System.Collections.Concurrent;
 using Domain.Contracts;
 
-namespace McpServerSugary.Tables;
+namespace Mcp.Tables;
 
-// The versions of /sugary's files being read. A read in chunks asks for each next chunk at exactly the
+// The versions of a mount's rendered files being read. A read in chunks asks for each next chunk at exactly the
 // offset its last one ended, so a version knows its reads by where each stopped (its cursors): a call
 // past the start is served the version with a read stopped at that offset, the newest if two are, and
 // moves that read on. Two reads of one file at once each keep their own version, however the file

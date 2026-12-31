@@ -407,6 +407,7 @@ the operator. Its pages:
 | `Domain`                 | Business logic, contracts, prompts, skills and templates, the channel protocol, signing         |
 | `Infrastructure`         | Adapters: MCP clients, OpenRouter, the ChatGPT plan, Lemonade, Redis, tunnels, metrics sinks, IPP, Playwright      |
 | `Mcp.Hosting`            | What being an MCP server means: settings binding, channel servers, the tunnel, call-token checks |
+| `Mcp.Tables`             | SQL over a mount's tables (DuckDB), for the servers that have them                              |
 | `Accounts`               | Households, people, passkeys, sessions, assertions, household configuration, tunnel credentials, the admin API |
 | `McpChannelSignalR` / `McpChannelTelegram` / `McpChannelVoice` | Channel servers                                                  |
 | `McpServerVault` / `McpServerSandbox` / `McpServerWebSearch` / `McpServerLibrary` / `McpServerHomeAssistant` / `McpServerPrinter` | A household's own servers |

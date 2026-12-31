@@ -13,7 +13,7 @@ paths:
 
 # MCP server hosting
 
-- **`Mcp.Hosting` never references Infrastructure**; a server needing an adapter takes the reference itself.
+- **`Mcp.Hosting` never references Infrastructure**; a server needing an adapter takes the reference itself. **Nothing shared references `Mcp.Tables`** (DuckDB's native library): a server with tables does, and its image builds it.
 - **User secrets win over environment variables** (`docs/adr/0005`; reversing it silently switches off CapSolver, web push and Music Assistant in containers). A `required` setting fails startup on null only, never empty.
 - **The host installs the `/mcp` gate, on exactly `"/mcp"`**: any other endpoint must carry its own token.
 - **No credential follows a registration to an address of its choosing**: `McpCredentials` serves only endpoints the deployment's settings name. A server is keyed by `ServerAddress`, never a URL's host.

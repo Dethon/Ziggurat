@@ -12,7 +12,7 @@ using Domain.Tools.Web.Vfs;
 using Infrastructure.Clients;
 using Infrastructure.Utils;
 using Mcp.Hosting;
-using McpServerSugary.Tables;
+using Mcp.Tables;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;

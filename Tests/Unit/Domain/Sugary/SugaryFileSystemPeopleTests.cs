@@ -9,7 +9,7 @@ using Domain.Tools;
 using Domain.Tools.FileSystem;
 using Domain.Tools.Sugary.Vfs;
 using Infrastructure.Agents;
-using McpServerSugary.Tables;
+using Mcp.Tables;
 using Moq;
 using Shouldly;
 

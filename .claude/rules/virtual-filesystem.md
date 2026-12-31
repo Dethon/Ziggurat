@@ -19,7 +19,7 @@ paths:
   - "Infrastructure/Agents/VfsBridge.cs"
   - "Infrastructure/Agents/OutpostEndpoints.cs"
   - "Infrastructure/Clients/LocalFileSystemClient.cs"
-  - "McpServerSugary/Tables/**"
+  - "Mcp.Tables/**"
 ---
 
 # Virtual filesystem

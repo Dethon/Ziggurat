@@ -9,7 +9,7 @@ using Domain.Tools.Sugary;
 using Domain.Tools.Sugary.Vfs;
 using DuckDB.NET.Data;
 using Infrastructure.Agents;
-using McpServerSugary.Tables;
+using Mcp.Tables;
 using Shouldly;
 
 namespace Tests.Unit.Domain.Sugary;
