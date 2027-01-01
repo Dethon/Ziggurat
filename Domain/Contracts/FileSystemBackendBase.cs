@@ -84,6 +84,11 @@ public abstract class FileSystemBackendBase
     // does neither, so what must never happen unasked this mount refuses for itself too. Null, the default, for none.
     public virtual AskedEachTimePaths? AskedEachTime => null;
 
+    // The table of this mount's (QueryAsync) whose rows are what a move takes here by a condition (MoveMatchingAsync), or
+    // null where a move takes none. Published, so the agent offers `where` for the mounts that have one and refuses it
+    // anywhere else, where it would be left out of account unsaid.
+    public virtual string? MoveTable => null;
+
     // Whether what is here is one person's alone, down to the names of its files: nothing that names or quotes it is
     // written where the deployment's operator reads (PersonalCalls), and this server logs none of it.
     public virtual bool IsPersonal => false;
@@ -120,6 +125,11 @@ public abstract class FileSystemBackendBase
 
     public virtual Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) =>
         Task.FromResult(Unsupported<FsMoveResult>(VfsMoveTool.Name));
+
+    // Overridden by a mount that moves many as one change of its own, which publishes MoveTable with it.
+    public virtual Task<FsResult<FsMoveMatchingResult>> MoveMatchingAsync(
+        string sourcePath, string destinationPath, MoveSelection which, bool createDirectories, CancellationToken ct) =>
+        Task.FromResult(Unsupported<FsMoveMatchingResult>(FileSystemOperations.MoveMatching));
 
     public virtual Task<FsResult<FsRemoveResult>> DeleteAsync(string path, CancellationToken ct) =>
         Task.FromResult(Unsupported<FsRemoveResult>(VfsRemoveTool.Name));
@@ -195,6 +205,7 @@ public abstract class FileSystemBackendBase
         + "contextLines, and outputMode (content|filesOnly).";
 
     public virtual string DescribeMove => "Move or rename a file or directory within this filesystem.";
+    public virtual string DescribeMoveMatching => "Move what matches in one directory of this filesystem into another, as one change.";
     public virtual string DescribeDelete => "Delete a file or directory from this filesystem.";
     public virtual string DescribeExec => "Run a command in this filesystem.";
     public virtual string DescribeCopy => "Copy a file or directory within this filesystem.";

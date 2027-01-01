@@ -55,6 +55,22 @@ public class FileSystemOperationsTests
             ignoreOrder: true);
     }
 
+    // The table a move picks from and the move that picks by it are one promise, made in two places: either alone would
+    // offer a condition nobody answers, or a move of many nobody asks for.
+    [Fact]
+    public void AMountThatMovesByItself_SaysByWhichTable_AndNoOtherDoes()
+    {
+        var mounts = new[] { typeof(FileSystemBackendBase).Assembly, typeof(global::McpServerApps.Vfs.AppsFileSystem).Assembly }
+            .SelectMany(assembly => assembly.GetTypes())
+            .Where(type => type is { IsAbstract: false } && type.IsSubclassOf(typeof(FileSystemBackendBase)));
+
+        foreach (var mount in mounts)
+        {
+            FileSystemOperations.SupportedBy(mount).Any(o => o.ToolName == FileSystemOperations.MoveMatching)
+                .ShouldBe(mount.GetProperty(nameof(FileSystemBackendBase.MoveTable))!.DeclaringType != typeof(FileSystemBackendBase), mount.Name);
+        }
+    }
+
     // A backend that implements everything advertises everything: the registrar reads the same list.
     [Fact]
     public void Registrar_CanAdvertiseEveryOperationInTheOneList()
@@ -93,6 +109,10 @@ public class FileSystemOperationsTests
 
         public override Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) =>
             base.MoveAsync(sourcePath, destinationPath, overwrite, createDirectories, ct);
+
+        public override Task<FsResult<FsMoveMatchingResult>> MoveMatchingAsync(
+            string sourcePath, string destinationPath, MoveSelection which, bool createDirectories, CancellationToken ct) =>
+            base.MoveMatchingAsync(sourcePath, destinationPath, which, createDirectories, ct);
 
         public override Task<FsResult<FsRemoveResult>> DeleteAsync(string path, CancellationToken ct) =>
             base.DeleteAsync(path, ct);

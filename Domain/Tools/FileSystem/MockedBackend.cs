@@ -132,6 +132,13 @@ internal sealed class MockedBackend(IFileSystemBackend inner, FileSystemMount? m
             Destination = destinationPath
         });
 
+    // Judged as a move of the directory looked in: which of it the mount would take is not asked.
+    public async Task<FsResult<FsMoveMatchingResult>> MoveMatchingAsync(
+        string sourcePath, string destinationPath, MoveSelection which, bool createDirectories, CancellationToken ct) =>
+        Unoffered<FsMoveMatchingResult>(VfsMoveTool.Name)
+        ?? await ThereAsync<FsMoveMatchingResult>(sourcePath, ct)
+        ?? Judged(new FsMoveMatchingResult { Moved = 0, Failed = 0, Note = "Nothing was moved: this call's writes are made nowhere." });
+
     // The mount's own copy, judged as its move is.
     public async Task<FsResult<FsCopyResult>> CopyAsync(
         string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) =>

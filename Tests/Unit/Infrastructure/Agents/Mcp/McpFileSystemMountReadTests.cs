@@ -64,6 +64,15 @@ public class McpFileSystemMountReadTests
         McpFileSystemDiscovery.ReadMount(json, new HashSet<string> { "fs_read", "fs_blob_write" })
             .ShouldNotBeNull().Mount.TakesBytes.ShouldBe(expected);
 
+    // A table to move by is the mount's only with the operation that moves by it: a server from before has neither.
+    [Theory]
+    [InlineData("""{"name":"box","mountPoint":"/box","description":"d","moveTable":"letters","operations":["fs_move_matching"]}""", "letters")]
+    [InlineData("""{"name":"box","mountPoint":"/box","description":"d","moveTable":"letters","operations":["fs_read"]}""", null)]
+    [InlineData("""{"name":"box","mountPoint":"/box","description":"d"}""", null)]
+    public void TheTableAMovePicksFrom_IsCarriedOnTheMount(string json, string? expected) =>
+        McpFileSystemDiscovery.ReadMount(json, new HashSet<string> { "fs_read", "fs_move_matching" })
+            .ShouldNotBeNull().Mount.MoveTable.ShouldBe(expected);
+
     // An outpost from before the claim writes a file as it comes, which is what an agent then says of one cut short.
     [Theory]
     [InlineData("""{"name":"box","mountPoint":"/box","description":"d","arrivesWhole":true}""", true)]

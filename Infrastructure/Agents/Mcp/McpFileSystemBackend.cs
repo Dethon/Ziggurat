@@ -145,6 +145,19 @@ internal class McpFileSystemBackend(
         }), delegated, ct));
     }
 
+    public Task<FsResult<FsMoveMatchingResult>> MoveMatchingAsync(
+        string sourcePath, string destinationPath, MoveSelection which, bool createDirectories, CancellationToken ct) =>
+        LeavesALaterTurnRefused(destinationPath) is { } refused
+            ? Task.FromResult<FsResult<FsMoveMatchingResult>>(new FsResult<FsMoveMatchingResult>.Err(refused))
+            : CallTypedAsync<FsMoveMatchingResult>(FileSystemOperations.MoveMatching, WithFilesystem(new Dictionary<string, object?>
+            {
+                ["sourcePath"] = sourcePath,
+                ["destinationPath"] = destinationPath,
+                ["patterns"] = which.Patterns,
+                ["where"] = which.Where,
+                ["createDirectories"] = createDirectories
+            }), ct);
+
     public Task<FsResult<FsRemoveResult>> DeleteAsync(string path, CancellationToken ct) =>
         CallTypedAsync<FsRemoveResult>("fs_delete", WithFilesystem(new Dictionary<string, object?>
         {

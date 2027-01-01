@@ -43,6 +43,7 @@ public class McpFileSystemBackendFilesystemArgTests
         await backend.GlobAsync("", "*", ct);
         await backend.SearchAsync("q", false, null, null, null, 5, 1, VfsTextSearchOutputMode.Content, ct);
         await backend.MoveAsync("a", "b", false, true, ct);
+        await backend.MoveMatchingAsync("a", "b", new MoveSelection(["*"], null), true, CancellationToken.None);
         await backend.CopyAsync("a", "b", false, true, ct);
         await backend.DeleteAsync("a", ct);
         await backend.InfoAsync("a", ct);

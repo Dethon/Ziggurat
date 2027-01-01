@@ -59,7 +59,7 @@ public static class FileSystemServerResource
     // written and will stay written, whether a person's attachments may be put there, where its
     // shell runs a command, which names at that shell's root the other mounts cannot take, the
     // operations it serves, whether it shares its mount point with other filesystems (a union), how its edit
-    // matches (TextEditMatching), which calls its person is asked about each time (AskedEachTimePaths), whether what is there
+    // matches (TextEditMatching), which calls its person is asked about each time (AskedEachTimePaths), the table a move picks from (MoveTable), whether what is there
     // is one person's alone (PersonalCalls), and whether a file sent to it is at its path only once it is whole (ArrivingFiles).
     // All of it comes off the backend, the workspace and the reach null for a mount that declares none.
     //
@@ -85,6 +85,7 @@ public static class FileSystemServerResource
             askedEachTime = backend.AskedEachTime is { } asked
                 ? new { writes = asked.Writes, runs = asked.Runs }
                 : null,
+            moveTable = backend.MoveTable,
             personal = backend.IsPersonal,
             editMatching = JsonNamingPolicy.CamelCase.ConvertName(backend.EditMatching.ToString()),
             arrivesWhole = FileSystemServerTools.SupportedToolNames(backendType).Contains($"fs_{FileSystemBackendBase.BlobWriteOperation}")

@@ -61,6 +61,8 @@ public static class FileSystemOperations
             VfsTextSearchTool.Key, VfsTextSearchTool.Name),
         Op(Move, nameof(FileSystemBackendBase.MoveAsync), typeof(FsMoveResult),
             VfsMoveTool.Key, VfsMoveTool.Name, changes: true),
+        // The same tool's, for a mount that moves many as one change (FileSystemBackendBase.MoveTable).
+        Op(MoveMatching, nameof(FileSystemBackendBase.MoveMatchingAsync), typeof(FsMoveMatchingResult), changes: true),
         Op(Copy, nameof(FileSystemBackendBase.CopyAsync), typeof(FsCopyResult),
             VfsCopyTool.Key, VfsCopyTool.Name, changes: true),
         Op(Delete, nameof(FileSystemBackendBase.DeleteAsync), typeof(FsRemoveResult),
@@ -88,6 +90,7 @@ public static class FileSystemOperations
     public const string Create = "fs_create";
     public const string Edit = "fs_edit";
     public const string Move = "fs_move";
+    public const string MoveMatching = "fs_move_matching";
     public const string Copy = "fs_copy";
     public const string Delete = "fs_delete";
     public const string Exec = "fs_exec";

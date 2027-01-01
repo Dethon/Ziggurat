@@ -84,7 +84,8 @@ public sealed class AppWrite(VfsCall call, IReadOnlyList<string> writes, IReadOn
                     var overwrite = AppArguments.Flag(arguments, AppCalls.Arguments.Overwrite) ?? false;
                     var createDirectories = AppArguments.Flag(arguments, AppCalls.Arguments.CreateDirectories) ?? true;
                     return Tool([sourcePath, destinationPath], VfsMoveTool.Name, (registry, caller) =>
-                        new VfsMoveTool(registry).RunAsync(sourcePath, destinationPath, overwrite, createDirectories, caller, ct));
+                        new VfsMoveTool(registry).RunAsync(
+                            sourcePath, destinationPath, overwrite: overwrite, createDirectories: createDirectories, arguments: caller, cancellationToken: ct));
                 }
             default:
                 {

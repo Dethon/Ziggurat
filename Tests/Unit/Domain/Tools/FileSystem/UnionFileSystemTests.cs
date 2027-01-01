@@ -406,6 +406,9 @@ public class UnionFileSystemTests
 
         public string FilesystemName => inner.FilesystemName;
         public Task<FsResult<FsReadResult>> ReadAsync(string path, int? offset, int? limit, CancellationToken ct) => Note().ReadAsync(path, offset, limit, ct);
+        public Task<FsResult<FsMoveMatchingResult>> MoveMatchingAsync(
+            string sourcePath, string destinationPath, MoveSelection which, bool createDirectories, CancellationToken ct) =>
+            Note().MoveMatchingAsync(sourcePath, destinationPath, which, createDirectories, ct);
         public Task<FsResult<FsInfoResult>> InfoAsync(string path, CancellationToken ct) => Note().InfoAsync(path, ct);
         public Task<FsResult<FsCreateResult>> CreateAsync(string path, string content, bool overwrite, bool createDirectories, CancellationToken ct) => Note().CreateAsync(path, content, overwrite, createDirectories, ct);
         public Task<FsResult<FsEditResult>> EditAsync(string path, IReadOnlyList<TextEdit> edits, CancellationToken ct) => Note().EditAsync(path, edits, ct);

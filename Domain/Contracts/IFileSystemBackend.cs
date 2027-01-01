@@ -17,6 +17,12 @@ public interface IFileSystemBackend
     Task<FsResult<FsSearchResult>> SearchAsync(string query, bool regex, string? path, string? directoryPath, string? filePattern,
         int maxResults, int contextLines, VfsTextSearchOutputMode outputMode, CancellationToken ct);
     Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct);
+
+    // What matches in a directory, into another, as one change: of a mount that has a MoveTable, and refused by any other,
+    // which MatchingMove lists and moves one by one.
+    Task<FsResult<FsMoveMatchingResult>> MoveMatchingAsync(
+        string sourcePath, string destinationPath, MoveSelection which, bool createDirectories, CancellationToken ct);
+
     Task<FsResult<FsRemoveResult>> DeleteAsync(string path, CancellationToken ct);
     Task<FsResult<FsExecResult>> ExecAsync(string path, string command, int? timeoutSeconds, CancellationToken ct);
 

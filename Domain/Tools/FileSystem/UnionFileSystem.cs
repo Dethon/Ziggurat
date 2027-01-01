@@ -253,6 +253,11 @@ public sealed class UnionFileSystem : IFileSystemBackend, ICallerBoundBackend
     public Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) =>
         BetweenAsync(sourcePath, destinationPath, b => b.MoveAsync(sourcePath, destinationPath, overwrite, createDirectories, ct), ct);
 
+    // No union publishes a MoveTable, whatever a member has: what matches is found across them all and moved one by one.
+    public Task<FsResult<FsMoveMatchingResult>> MoveMatchingAsync(
+        string sourcePath, string destinationPath, MoveSelection which, bool createDirectories, CancellationToken ct) =>
+        BetweenAsync(sourcePath, destinationPath, b => b.MoveMatchingAsync(sourcePath, destinationPath, which, createDirectories, ct), ct);
+
     public Task<FsResult<FsCopyResult>> CopyAsync(string sourcePath, string destinationPath, bool overwrite,
         bool createDirectories, CancellationToken ct) =>
         BetweenAsync(sourcePath, destinationPath, b => b.CopyAsync(sourcePath, destinationPath, overwrite, createDirectories, ct), ct);

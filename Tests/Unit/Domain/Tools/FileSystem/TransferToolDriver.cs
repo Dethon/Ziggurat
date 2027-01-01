@@ -24,7 +24,7 @@ internal static class TransferToolDriver
         string srcVirtual, string dstVirtual,
         bool overwrite = false, bool createDirectories = true, CancellationToken ct = default) =>
         new VfsMoveTool(Registry(src, dst, srcVirtual, dstVirtual))
-            .RunAsync(srcVirtual, dstVirtual, overwrite, createDirectories, cancellationToken: ct);
+            .RunAsync(srcVirtual, dstVirtual, overwrite: overwrite, createDirectories: createDirectories, cancellationToken: ct);
 
     private static IVirtualFileSystemRegistry Registry(
         FileSystemResolution src, FileSystemResolution dst, string srcVirtual, string dstVirtual)

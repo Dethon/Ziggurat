@@ -179,7 +179,7 @@ public class FileSystemToolFeature(
                 }),
                 call => touched.Reading(call, "path")),
             (VfsMoveTool.Key, () => AskedEachTime.Carried(StartsLaterTurns.Carried(
-                    AIFunctionFactory.Create(new VfsMoveTool(registry).RunAsync, name: $"domain__{Feature}__{VfsMoveTool.Name}"),
+                    AIFunctionFactory.Create(new VfsMoveTool(registry).RunAsync, Moving()),
                     writing("destinationPath")), changing((at, _) => new AskedCall(FileSystemOperations.Move, at), "sourcePath", "destinationPath")),
                 call => touched.Changing(call, "sourcePath", "destinationPath")),
             (VfsCopyTool.Key, () => AskedEachTime.Carried(StartsLaterTurns.Carried(
@@ -216,6 +216,27 @@ public class FileSystemToolFeature(
             .Where(t => config.EnabledTools is null || config.EnabledTools.Contains(t.Key))
             .Select(t => FootprintDeclaration.Declared(
                 MockedWrites.Carried(NearbyNames.Carried(t.Factory(), t.Key, registry, offered), registry), t.Footprint));
+    }
+
+    // `where` is offered to a session with a mount that answers it, which the description names, and to no other.
+    private AIFunctionFactoryOptions Moving()
+    {
+        var answering = (registry.GetMounts() ?? []).Where(mount => mount.MoveTable is not null).ToList();
+        return new AIFunctionFactoryOptions
+        {
+            Name = $"domain__{Feature}__{VfsMoveTool.Name}",
+            Description = answering.Count == 0
+                ? VfsMoveTool.ToolDescription
+                : $"{VfsMoveTool.ToolDescription}\n{VfsMoveTool.OnWhere(answering)}",
+            // Bound all the same: a call that gives one is refused for it, never made without it.
+            ConfigureParameterBinding = parameter => parameter.Name == "where" && answering.Count == 0
+                ? new AIFunctionFactoryOptions.ParameterBindingOptions
+                {
+                    ExcludeFromSchema = true,
+                    BindParameter = (_, arguments) => CallArguments.Text(arguments, "where")
+                }
+                : default
+        };
     }
 
     // Whether a command on the mount a path is on runs in the session's sandbox rather than on the mount (VfsExecTool).
@@ -291,7 +312,8 @@ public class FileSystemToolFeature(
 
     private static string FormatMount(FileSystemMount mount)
     {
-        var line = $"- `{mount.MountPoint}` — {mount.Description}";
+        var line = $"- `{mount.MountPoint}` — {mount.Description}"
+                   + (mount.MoveTable is { } table ? $"\n  - `where` of {Callable(VfsMoveTool.Name)} picks by its table `{table}`" : "");
         return mount.Capabilities.Count > 0
             // Spelled as the model calls them: listed bare, the line taught a tool named
             // `file_read`, and a model called exactly that before the not-found reply sent it

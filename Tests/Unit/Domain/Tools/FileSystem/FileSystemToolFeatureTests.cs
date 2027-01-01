@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.FileSystem;
+using Domain.Tools;
 using Domain.Tools.FileSystem;
 using Infrastructure.Agents;
 using Microsoft.Extensions.AI;
@@ -49,6 +50,29 @@ public class FileSystemToolFeatureTests
         tools.Count.ShouldBe(2);
         tools.Select(t => t.Name).ShouldContain("domain__filesystem__file_read");
         tools.Select(t => t.Name).ShouldContain("domain__filesystem__move");
+    }
+
+    // `where` is offered where a mount answers it, by name of its table, and no session without one pays for it or can try it.
+    [Fact]
+    public async Task GetTools_Move_OffersWhere_OnlyBesideAMountWithATableForIt()
+    {
+        Move().JsonSchema.GetProperty("properties").TryGetProperty("where", out _).ShouldBeFalse();
+        Move().Description.ShouldNotContain("`where`");
+        _feature.Prompt!.ShouldNotContain("`where`");
+        _registry.Setup(r => r.Resolve(It.IsAny<string>())).Returns<string>(path =>
+            new FsResult<FileSystemResolution>.Ok(new FileSystemResolution(Mock.Of<IFileSystemBackend>(), path, "/library")));
+        (await Move().InvokeAsync(new AIFunctionArguments { ["sourcePath"] = "/library/a", ["destinationPath"] = "/library/b", ["where"] = "x = 1" }))
+            .ShouldBeOfType<JsonElement>().GetProperty("errorCode").GetString().ShouldBe(ToolError.Codes.UnsupportedOperation);
+
+        _registry.Setup(r => r.GetMounts()).Returns([
+            new FileSystemMount("library", "/library", "Books."), new FileSystemMount("post", "/post", "Letters.") { MoveTable = "letters" }
+        ]);
+
+        Move().JsonSchema.GetProperty("properties").TryGetProperty("where", out _).ShouldBeTrue();
+        Move().Description.ShouldContain("/post (`letters`)");
+        _feature.Prompt!.Split('\n').ShouldContain("  - `where` of domain__filesystem__move picks by its table `letters`");
+
+        AIFunction Move() => _feature.GetTools(new FeatureConfig(EnabledTools: new HashSet<string>(["move"], StringComparer.OrdinalIgnoreCase))).Single();
     }
 
     // The model's exec call that named only its command failed in argument binding ("missing a value for
