@@ -7,6 +7,7 @@ using McpServerApps.Modules;
 using McpServerHomeAssistant.Modules;
 using McpServerIdealista.Modules;
 using McpServerLibrary.Modules;
+using McpServerMail.Modules;
 using McpServerOutpost.Modules;
 using McpServerPrinter.Modules;
 using McpServerSandbox.Modules;
@@ -20,6 +21,7 @@ using AppsSettings = McpServerApps.Settings;
 using HaSettings = McpServerHomeAssistant.Settings;
 using IdealistaSettings = McpServerIdealista.Settings;
 using LibrarySettings = McpServerLibrary.Settings;
+using MailSettings = McpServerMail.Settings;
 using OutpostSettings = McpServerOutpost.Settings;
 using PrinterSettings = McpServerPrinter.Settings;
 using SandboxSettings = McpServerSandbox.Settings;
@@ -219,6 +221,12 @@ public static class McpServerRegistrations
             new SugarySettings.SugarySettings { DatabasePath = "/data/sugary.db", Mcp = DeploymentGate },
             (services, settings) => services.ConfigureSugary(settings),
             DeliveryPolicy.GateOnLive),
+
+        // The database is opened when the host starts, as Sugary's is, and Outlook and the accounts service are
+        // reached through named clients, which never dial at registration.
+        Row("mail", "McpServerMail", McpServerRole.Tool,
+            new MailSettings.MailSettings { DatabasePath = "/data/mail.db", Mcp = DeploymentGate },
+            (services, settings) => services.ConfigureMail(settings)),
 
         // The voice hub is reached through a named HttpClient, which never dials at registration. A
         // channel too: a timer with no satellite rings on its owner's channels through the agent.

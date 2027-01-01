@@ -1,4 +1,5 @@
 using Accounts.Links;
+using Accounts.Mailboxes;
 using Accounts.Members;
 using Accounts.Passkeys;
 using Accounts.Sessions;
@@ -26,6 +27,9 @@ internal sealed record AccountPageView
     public required IReadOnlyList<SignedInDevice> Devices { get; init; }
     public required string ThisSession { get; init; }
     public required bool TelegramLinked { get; init; }
+
+    // Null where the deployment offers none to link.
+    public required IReadOnlyList<Mailbox>? Mailboxes { get; init; }
     public required bool HasVoice { get; init; }
     public required IReadOnlyList<string> SeesAll { get; init; }
     public required IReadOnlyList<string> ReadsSugaryLogs { get; init; }
@@ -71,6 +75,7 @@ internal sealed record AccountPageView
            <div class="rows">
              {NameAndPicture()}
              {Telegram()}
+             {MailboxesRow()}
              {Voice()}
            </div>
            {PasskeyRows()}
@@ -146,6 +151,57 @@ internal sealed record AccountPageView
                  <div class="actions"><a class="button primary" data-telegram-link href="{Encode(CodeLink)}">Open Telegram</a></div>
                </div>
                """;
+    }
+
+    private string MailboxesRow()
+    {
+        if (Mailboxes is null)
+        {
+            return "";
+        }
+
+        var (state, pill, link, button) = Mailboxes switch
+        {
+            [] => ("Not linked", "pill none", "Continue with Microsoft", "button primary"),
+            _ when Mailboxes.Any(m => m.SignIn is null) => ("Link again", "pill failing", "Link again", "button primary"),
+            _ when Mailboxes.Any(m => m.FailingSince is not null) => ("Not answering", "pill failing", "Link another", "button"),
+            _ => ("Linked", "pill", "Link another", "button")
+        };
+        return Opening("mailboxes", "Mailboxes",
+            Mailboxes.Count == 0
+                ? "Have your agents read, sort and answer your Outlook mail."
+                : string.Join(", ", Mailboxes.Select(m => Encode(m.Address))),
+            $"""
+             {string.Concat(Mailboxes.Select(MailboxLine))}
+             <p>You sign in at Microsoft and allow it there. Agents open your mailbox only for you, never for anybody else in
+             the household, and ask you before every message they send. What they tell you of it stays in your conversations,
+             for whoever can read those.</p>
+             <div class="actions"><a class="{button}" href="{MailboxPages.StartUrl}{Here}">{link}</a></div>
+             """,
+            trail: $"<span class=\"{pill}\">{state}</span>");
+    }
+
+    private string MailboxLine(Mailbox mailbox)
+    {
+        var address = Encode(mailbox.Address);
+        var how = mailbox switch
+        {
+            { FailingSince: { } since, SignIn: null } => $"Microsoft ended the sign-in, noticed {Ago(since)}: link it again below.",
+            { FailingSince: { } since } => $"It stopped answering {Ago(since)}, and is tried again by itself.",
+            _ => $"Last worked {Ago(mailbox.LastWorkedAt)}."
+        };
+        return $"""
+                <form method="post" action="{MailboxPages.UnlinkUrl(mailbox.Id)}{Here}" data-mailbox-id="{mailbox.Id}">{FormField}
+                  <p><strong>{address}</strong><br>{how}</p>
+                  <div class="actions"><button type="button" class="danger" data-ask aria-label="Unlink {address}">Unlink</button></div>
+                  <div class="question" data-question tabindex="-1" hidden>
+                    <strong>Unlink {address}?</strong>
+                    <p>Your agents stop opening it, and what was kept of it here is deleted. Nothing changes in the mailbox. To
+                    take the permission back at Microsoft too, remove the app on <a href="{OutlookClient.AppsPage}">your Microsoft account</a>.</p>
+                    <div class="actions"><button type="button" data-keep>Keep it</button><button type="submit" class="danger">Unlink</button></div>
+                  </div>
+                </form>
+                """;
     }
 
     private string Voice() => HasVoice

@@ -16,10 +16,10 @@ public abstract record FsResult<T> where T : class
     // Adjusting a success payload before answering is what every tool that reports a path does, and
     // each one used to pattern-match the union, rebuild the wrapper and hand the error back
     // untouched. Said once here, those sites become one expression.
-    public FsResult<T> Map(Func<T, T> transform) => this switch
+    public FsResult<TTo> Map<TTo>(Func<T, TTo> transform) where TTo : class => this switch
     {
-        Ok ok => new Ok(transform(ok.Value)),
-        Err => this,
+        Ok ok => new FsResult<TTo>.Ok(transform(ok.Value)),
+        Err err => new FsResult<TTo>.Err(err.Error),
         _ => throw new InvalidOperationException("Unreachable FsResult variant.")
     };
 

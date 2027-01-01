@@ -34,6 +34,7 @@ public static class EvalSuite
         .. LookupScenarios.All,
         .. SugaryScenarios.All,
         .. AppScenarios.All,
+        .. MailScenarios.All,
         .. ResearchScenarios.All
     ];
 

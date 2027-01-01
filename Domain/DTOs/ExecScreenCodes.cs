@@ -26,4 +26,8 @@ public static class ExecScreenCodes
     // first time a conversation does so on that site. It rides the same field so every channel
     // says why in the words it already has for these.
     public const string AsPerson = "as_person";
+
+    // Not the exec screen's either: a call its person is asked about every time (AskedEachTime), which a channel
+    // offers a yes or a no to and nothing that would answer for the next one.
+    public const string EachTime = "each_time";
 }

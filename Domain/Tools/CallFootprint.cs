@@ -93,23 +93,12 @@ public sealed class FootprintDeclaration(Func<IReadOnlyDictionary<string, object
             ? declaration.For(arguments)
             : CallFootprint.Everything;
 
-    // The tool as the session offers it, answering GetService<FootprintDeclaration>() with this
-    // declaration. Everything the model sees is the inner function's.
     public static AIFunction Declared(
         AIFunction tool, Func<IReadOnlyDictionary<string, object?>, CallFootprint> footprintOf) =>
-        new DeclaringFunction(tool, new FootprintDeclaration(footprintOf));
+        new DeclaringFunction<FootprintDeclaration>(tool, new FootprintDeclaration(footprintOf));
 
     public static AIFunction Declared(AIFunction tool, CallFootprint footprint) =>
-        new DeclaringFunction(tool, Always(footprint));
-
-    private sealed class DeclaringFunction(AIFunction inner, FootprintDeclaration declaration)
-        : DelegatingAIFunction(inner)
-    {
-        public override object? GetService(Type serviceType, object? serviceKey = null) =>
-            serviceKey is null && serviceType == typeof(FootprintDeclaration)
-                ? declaration
-                : base.GetService(serviceType, serviceKey);
-    }
+        new DeclaringFunction<FootprintDeclaration>(tool, Always(footprint));
 }
 
 // An argument as a model wrote it and as a caller in this process handed it over: text either

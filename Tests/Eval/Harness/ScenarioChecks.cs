@@ -24,6 +24,7 @@ public static class ScenarioChecks
         .. TimedOut(recording),
         .. OverCeiling(scenario, recording),
         .. Answered(scenario, recording),
+        .. SaidLate(scenario, recording),
         .. Moved(scenario, recording),
         .. Wrote(scenario, recording),
         .. Delegated(scenario, recording),
@@ -303,6 +304,20 @@ public static class ScenarioChecks
     private static IReadOnlyList<string> Answered(Scenario scenario, Recording recording) =>
         scenario.Reply is null ? [] : ReplyChecks.Failures(scenario.Reply, recording.Reply, recording.Answer);
 
+    // A call that never came is MissingRequired's to say.
+    private static IEnumerable<string> SaidLate(Scenario scenario, Recording recording) =>
+        scenario.SaysBefore.SelectMany(said =>
+        {
+            var expectation = Expectation(scenario, said.Call);
+            var before = recording.Steps
+                .TakeWhile(step => step.Tool is not { } tool || !Matches(expectation, tool, step.Arguments))
+                .ToList();
+            var written = string.Join("\n", before.Where(step => step.Tool is null).Select(step => step.Text));
+            return before.Count == recording.Steps.Count || ReplyChecks.Mentions(written, said.Value)
+                ? Enumerable.Empty<string>()
+                : [$"{said.Value.Name} (any of {string.Join(", ", said.Value.Spellings)}) was not said before '{said.Call}'. Written by then: \"{written}\""];
+        });
+
     private static IEnumerable<string> MissingRequired(Scenario scenario, Recording recording) =>
         scenario.Required
             .Where(expectation => Match(expectation, recording) is null)
@@ -493,18 +508,20 @@ public static class ScenarioChecks
     private static ToolInvocation? Match(CallExpectation expectation, Recording recording) =>
         recording.Calls.FirstOrDefault(call => Matches(expectation, call));
 
-    private static bool Matches(CallExpectation expectation, ToolInvocation call)
+    private static bool Matches(CallExpectation expectation, ToolInvocation call) => Matches(expectation, call.ToolName, call.Arguments);
+
+    private static bool Matches(CallExpectation expectation, string tool, string written)
     {
         // By pattern rather than by equality: a tool served over MCP is named after the endpoint it
         // was dialled on, host and port, and the port is whatever was free when the stack came up.
-        if (!new ToolPatternMatcher([expectation.Tool]).IsMatch(call.ToolName))
+        if (!new ToolPatternMatcher([expectation.Tool]).IsMatch(tool))
         {
             return false;
         }
 
         try
         {
-            using var arguments = JsonDocument.Parse(call.Arguments);
+            using var arguments = JsonDocument.Parse(written);
             return expectation.Arguments.All(matcher => matcher.Matches(arguments.RootElement));
         }
         catch (JsonException)

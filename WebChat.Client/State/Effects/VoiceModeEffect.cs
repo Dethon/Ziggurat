@@ -363,6 +363,14 @@ public sealed class VoiceModeEffect : IDisposable
         }
 
         _approvalsNext = _approvalsNext.RemoveAt(0);
+        if (next.Requests.Any(request => request.Shows is not null))
+        {
+            // Read before it is agreed to, which is not done by ear: the card alone answers it.
+            Say(["Léelo en la pantalla y contéstame ahí."]);
+            await AskNextApprovalAsync();
+            return;
+        }
+
         _approval = next;
         _approvalAsks = 0;
         await AskApprovalAsync(again: false);

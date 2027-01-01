@@ -36,7 +36,7 @@ public static class ToolCaller
 
     private static FileSystemResolution As(FileSystemResolution resolution, AIFunctionArguments? arguments)
     {
-        var bound = resolution.As(Of(arguments));
+        var bound = resolution.As(Of(arguments), AskedEachTime.AgreedIn(arguments));
         return WriteMock.Of(arguments)?.Over(bound) ?? bound;
     }
 }

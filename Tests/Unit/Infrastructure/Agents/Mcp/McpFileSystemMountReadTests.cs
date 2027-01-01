@@ -139,6 +139,45 @@ public class McpFileSystemMountReadTests
         union.Fallback.ShouldBeFalse();
     }
 
+    // What a mount asks its person about each time goes out beside its other claims; a server from before it, or one
+    // naming half of it, asks about no more than it says.
+    [Fact]
+    public void WhatIsAskedAboutEachTime_IsPublishedAndCarriedOnTheMount()
+    {
+        var body = FileSystemServerResource.Describe(new AskingMount());
+
+        body.ShouldContain("""
+            "askedEachTime":{"writes":["rules/**"],"runs":["drafts/*/send"]}
+            """);
+        var asked = McpFileSystemDiscovery.ReadMount(body, _none).ShouldNotBeNull().Mount.AskedEachTime.ShouldNotBeNull();
+        asked.Writes.ShouldBe(["rules/**"]);
+        asked.Runs.ShouldBe(["drafts/*/send"]);
+    }
+
+    [Fact]
+    public void AMountThatSaysNothingOfAskingEachTime_AsksAboutNoneSo()
+    {
+        McpFileSystemDiscovery.ReadMount("""{"name":"box","mountPoint":"/box","description":"d"}""", _none)
+            .ShouldNotBeNull().Mount.AskedEachTime.ShouldBeNull();
+        McpFileSystemDiscovery.ReadMount(FileSystemServerResource.Describe(new SharingMount()), _none)
+            .ShouldNotBeNull().Mount.AskedEachTime.ShouldBeNull();
+        var half = McpFileSystemDiscovery.ReadMount(
+            """{"name":"box","mountPoint":"/box","description":"d","askedEachTime":{"runs":["send"]}}""", _none);
+        half.ShouldNotBeNull().Mount.AskedEachTime.ShouldNotBeNull().Writes.ShouldBeEmpty();
+    }
+
+    // Unsaid, by a server from before the claim, it is not.
+    [Fact]
+    public void AMountThatIsItsPersonsAlone_IsReadAsSuch()
+    {
+        McpFileSystemDiscovery.ReadMount(FileSystemServerResource.Describe(new AskingMount()), _none)
+            .ShouldNotBeNull().Mount.IsPersonal.ShouldBeTrue();
+        McpFileSystemDiscovery.ReadMount(FileSystemServerResource.Describe(new SharingMount()), _none)
+            .ShouldNotBeNull().Mount.IsPersonal.ShouldBeFalse();
+        McpFileSystemDiscovery.ReadMount("""{"name":"box","mountPoint":"/box","description":"d"}""", _none)
+            .ShouldNotBeNull().Mount.IsPersonal.ShouldBeFalse();
+    }
+
     [Fact]
     public void AFallbackUnion_ReadsWithNoClaims()
     {
@@ -160,6 +199,14 @@ public class McpFileSystemMountReadTests
             x is not null && y is not null && x.RouteBy == y.RouteBy && x.Fallback == y.Fallback && x.Claims.SequenceEqual(y.Claims);
 
         public int GetHashCode(FileSystemUnion? obj) => 0;
+    }
+
+    private sealed class AskingMount : FileSystemBackendBase
+    {
+        public override string FilesystemName => "mail";
+        public override string DescribeMount => "Mail.";
+        public override bool IsPersonal => true;
+        public override AskedEachTimePaths AskedEachTime => new(["rules/**"], ["drafts/*/send"]);
     }
 
     private sealed class SharingMount : FileSystemBackendBase

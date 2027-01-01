@@ -12,11 +12,15 @@ COPY ["Sugary.Client/", "./"]
 RUN npm run build
 
 FROM base-sdk:latest AS dependencies
+COPY ["Mcp.Tables/Mcp.Tables.csproj", "Mcp.Tables/"]
 COPY ["McpServerSugary/McpServerSugary.csproj", "McpServerSugary/"]
 RUN dotnet restore "McpServerSugary/McpServerSugary.csproj"
 
 FROM dependencies AS publish
 ARG BUILD_CONFIGURATION=Release
+# Not among the projects base-sdk builds, so it is built here, before a publish that builds no reference.
+COPY ["Mcp.Tables/", "Mcp.Tables/"]
+RUN dotnet build "Mcp.Tables/Mcp.Tables.csproj" -c $BUILD_CONFIGURATION --no-restore /p:BuildProjectReferences=false
 COPY ["McpServerSugary/", "McpServerSugary/"]
 WORKDIR "/src/McpServerSugary"
 # DuckDB (her log's queries) ships a native library per platform, a few hundred MB together; a

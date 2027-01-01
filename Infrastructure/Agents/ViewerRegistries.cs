@@ -1,5 +1,6 @@
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.Extensions;
 using Domain.Security.Signing;
@@ -15,7 +16,8 @@ namespace Infrastructure.Agents;
 // viewer's data through. Built for a person of that household by the one build a turn's session goes
 // through (SessionReach) over the same definition — withheld by the household's features, and by the
 // own servers it has not set up or that are offline as of this build — so it mounts what a turn of
-// that agent would, and every call through it is signed as that person.
+// that agent would, but for what is kept from every app (SharedServers.KeptFromApps), and every call through it is signed as
+// that person.
 //
 // Only the household's own agents: a person's registered agent is found for its owner alone, and apps
 // are built by the household's. Never its outposts, whatever the definition says: a machine is
@@ -38,7 +40,14 @@ public sealed class ViewerRegistries(
         var account = viewer.Account
                       ?? throw new ArgumentException("a registry is read by a person of a household", nameof(viewer));
         var household = await definitions.ForHouseholdAsync(account.TenantId, ct);
-        var definition = household.Find(agentId) ?? throw new AgentNotFoundException(agentId, account.TenantId);
+        var agent = household.Find(agentId) ?? throw new AgentNotFoundException(agentId, account.TenantId);
+        var definition = agent with
+        {
+            McpServerEndpoints =
+            [
+                .. agent.McpServerEndpoints.Where(endpoint => !SharedServers.Names(household.SharedServers.KeptFromApps, endpoint))
+            ]
+        };
 
         var filesystemTools = AgentSpecProjection.ExtractFilesystemEnabledTools(definition.EnabledFeatures);
 

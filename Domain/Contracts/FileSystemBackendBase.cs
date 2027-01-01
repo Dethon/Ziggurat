@@ -79,6 +79,15 @@ public abstract class FileSystemBackendBase
     // workspace, a shell or a landing target is refused as one.
     public virtual FileSystemUnion? Union => null;
 
+    // The paths whose every change, and the action files whose every run, is put to the person each time
+    // (AskedEachTimePaths). The agent asks, and refuses both inside a sandbox command; an agent from before the claim
+    // does neither, so what must never happen unasked this mount refuses for itself too. Null, the default, for none.
+    public virtual AskedEachTimePaths? AskedEachTime => null;
+
+    // Whether what is here is one person's alone, down to the names of its files: nothing that names or quotes it is
+    // written where the deployment's operator reads (PersonalCalls), and this server logs none of it.
+    public virtual bool IsPersonal => false;
+
     // How this mount's edit lays edits over a file: the disk's matching unless it says otherwise, which a mount
     // rendering a record as its file does (TextEditMatching.First). Published so a judge that is not the mount (a
     // mocked edit) refuses only what this mount's edit would.
@@ -131,6 +140,11 @@ public abstract class FileSystemBackendBase
     // tool, which is why adding this operation touched no backend but the one with a rule.
     public virtual Task<FsResult<FsMoveOutCheckResult>> MoveOutCheckAsync(string path, CancellationToken ct) =>
         Task.FromResult(FsMoveOutCheckResult.Allow(path));
+
+    // What a call the mount has its person asked about each time (AskedEachTime) would do, for them to read first. A mount
+    // with nothing to say has the call shown as the model wrote it.
+    public virtual Task<FsResult<FsPreviewResult>> PreviewAsync(AskedCall call, CancellationToken ct) =>
+        Task.FromResult(FsPreviewResult.AsWritten(call.Path));
 
     // The bytes of a file as the wire carries them, a range a call: what a cross-mount copy reads and writes,
     // and a sandbox command on a mount. A mount answers from the file it keeps, or hands the one it renders to
@@ -192,6 +206,8 @@ public abstract class FileSystemBackendBase
     public virtual string DescribeBlobWrite =>
         "Write a chunk of raw bytes (base64) at the given offset. offset=0 begins the file, and the chunks of one "
         + "`transfer` are at its path once the one with last=true has come.";
+
+    public virtual string DescribePreview => "Say what a call would do, for the person who is asked about it.";
 
     public virtual string DescribeMoveOutCheck =>
         "Ask whether a path may be moved off this filesystem, before a cross-filesystem move streams "

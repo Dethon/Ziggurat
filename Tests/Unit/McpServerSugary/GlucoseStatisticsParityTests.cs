@@ -3,8 +3,8 @@ using Domain.DTOs;
 using Domain.DTOs.FileSystem;
 using Domain.DTOs.Sugary;
 using Domain.Tools.Sugary;
+using Mcp.Tables;
 using McpServerSugary.Glucose;
-using McpServerSugary.Tables;
 using Shouldly;
 
 namespace Tests.Unit.McpServerSugary;

@@ -134,6 +134,7 @@ public sealed class RequestApprovalTool
                 ExecScreenCodes.ReachesLan => "Entraría en aparatos de la red de casa.",
                 ExecScreenCodes.Unjudged => "Se ejecuta en tu ordenador y no he podido comprobarlo.",
                 ExecScreenCodes.AsPerson => "Entraría en esa web con tu cuenta.",
+                ExecScreenCodes.EachTime => "Esto te lo pregunto siempre.",
                 _ => null
             })
             .FirstOrDefault(sentence => sentence is not null);

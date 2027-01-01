@@ -63,15 +63,5 @@ public sealed class ExecReach(Func<string, string, ShellReach?> reachOf, Func<st
     public static FileSystemMount? MountAt(IReadOnlyList<FileSystemMount> mounts, string mountPoint) =>
         mounts.FirstOrDefault(m => string.Equals(m.MountPoint, mountPoint, StringComparison.OrdinalIgnoreCase));
 
-    // The exec function as the session offers it, answering GetService<ExecReach>() with this
-    // lookup. Everything the model sees is the inner function's.
-    public static AIFunction Carried(AIFunction exec, ExecReach reach) => new CarryingFunction(exec, reach);
-
-    private sealed class CarryingFunction(AIFunction inner, ExecReach reach) : DelegatingAIFunction(inner)
-    {
-        public override object? GetService(Type serviceType, object? serviceKey = null) =>
-            serviceKey is null && serviceType == typeof(ExecReach)
-                ? reach
-                : base.GetService(serviceType, serviceKey);
-    }
+    public static AIFunction Carried(AIFunction exec, ExecReach reach) => new DeclaringFunction<ExecReach>(exec, reach);
 }

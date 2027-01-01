@@ -77,7 +77,7 @@ internal static class VfsContentSearch
         }
     }
 
-    private static FsSearchMatch BuildMatch(string[] lines, int index, Match match, int contextLines)
+    public static FsSearchMatch BuildMatch(string[] lines, int index, Match match, int contextLines)
     {
         var text = MatchedLine(lines[index], match);
         if (contextLines <= 0)

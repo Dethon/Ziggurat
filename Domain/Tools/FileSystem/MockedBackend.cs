@@ -40,6 +40,8 @@ internal sealed class MockedBackend(IFileSystemBackend inner, FileSystemMount? m
     public Task<FsResult<FsMoveOutCheckResult>> MoveOutCheckAsync(string path, CancellationToken ct) =>
         inner.MoveOutCheckAsync(path, ct);
 
+    public Task<FsResult<FsPreviewResult>> PreviewAsync(AskedCall call, CancellationToken ct) => inner.PreviewAsync(call, ct);
+
     public IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(string path, CancellationToken ct) =>
         inner.ReadChunksAsync(path, ct);
 

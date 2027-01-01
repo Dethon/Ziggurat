@@ -11,7 +11,7 @@ namespace Tests.Eval;
 [Trait("Tier", "Smoke")]
 public class SmokeScenarioTests(EvalScorecard scorecard) : IClassFixture<EvalScorecard>
 {
-    public static TheoryData<string> Scenarios => EvalSuite.Named(EvalTier.Smoke, 0, of: 2);
+    public static TheoryData<string> Scenarios => EvalSuite.Named(EvalTier.Smoke, 0, of: 3);
 
     [SkippableTheory]
     [MemberData(nameof(Scenarios))]
@@ -23,7 +23,19 @@ public class SmokeScenarioTests(EvalScorecard scorecard) : IClassFixture<EvalSco
 [Trait("Tier", "Smoke")]
 public class SmokeScenarioTests2(EvalScorecard scorecard) : IClassFixture<EvalScorecard>
 {
-    public static TheoryData<string> Scenarios => EvalSuite.Named(EvalTier.Smoke, 1, of: 2);
+    public static TheoryData<string> Scenarios => EvalSuite.Named(EvalTier.Smoke, 1, of: 3);
+
+    [SkippableTheory]
+    [MemberData(nameof(Scenarios))]
+    public Task ACanary_InOneRun_Holds(string name) =>
+        EvalSuite.AssertAsync(name, EvalTier.Smoke, _ => RunPolicy.Once, scorecard);
+}
+
+[Trait("Category", "Eval")]
+[Trait("Tier", "Smoke")]
+public class SmokeScenarioTests3(EvalScorecard scorecard) : IClassFixture<EvalScorecard>
+{
+    public static TheoryData<string> Scenarios => EvalSuite.Named(EvalTier.Smoke, 2, of: 3);
 
     [SkippableTheory]
     [MemberData(nameof(Scenarios))]

@@ -19,13 +19,22 @@ public sealed record SharedServers
     public string? Idealista { get; init; }
     public string? Apps { get; init; }
 
+    // Every household's, with no feature to turn it off: a mailbox is its person's own to link or not.
+    public string? Mail { get; init; }
+
+    // What no built app reaches, whatever the agent that built it does: a page shared with the household would read
+    // each viewer's mail as them.
+    public IReadOnlyList<string> KeptFromApps => Mail is { } mail ? [mail] : [];
+
     // The name an agent's endpoint is configured under, which a built app's manifest declares the servers
     // its asks may use by: a shared server its key here, a household's own server its own name. Never a
     // host and port, which are the deployment's topology and would break a published app when they moved.
-    // An own server named as a shared one has none, so a name picks one server; null for any other address.
+    // An own server named as a shared one has none, so a name picks one server; null for any other address, and for
+    // one kept from apps.
     public string? NameOf(string endpoint) =>
         TunnelCredentialProtocol.IsServerName(endpoint)
             ? (Listed().Any(s => s.Name == endpoint) ? null : endpoint)
+            : Names(KeptFromApps, endpoint) ? null
             : Listed().FirstOrDefault(s => s.Address is not null && Names([s.Address], endpoint)).Name;
 
     public IReadOnlyList<string> All => [.. Listed().Select(s => s.Address).OfType<string>()];
@@ -52,6 +61,7 @@ public sealed record SharedServers
         ("timers", Timers, f => f.Timers),
         ("sugary", Sugary, f => f.Sugary),
         ("idealista", Idealista, f => f.Idealista),
-        ("apps", Apps, f => f.Apps)
+        ("apps", Apps, f => f.Apps),
+        ("mail", Mail, _ => true)
     ];
 }

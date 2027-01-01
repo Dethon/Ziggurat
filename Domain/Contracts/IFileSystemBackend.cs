@@ -31,6 +31,9 @@ public interface IFileSystemBackend
     // envelope refuses it and says why.
     Task<FsResult<FsMoveOutCheckResult>> MoveOutCheckAsync(string path, CancellationToken ct);
 
+    // What a call the mount has its person asked about each time would do. Asked before they are.
+    Task<FsResult<FsPreviewResult>> PreviewAsync(AskedCall call, CancellationToken ct);
+
     IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(string path, CancellationToken ct);
 
     // The same bytes from `offset` on, for a reader that needs a part of a file that may be a large one.

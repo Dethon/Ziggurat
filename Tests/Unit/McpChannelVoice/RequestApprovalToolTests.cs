@@ -400,6 +400,7 @@ public class RequestApprovalToolTests : IDisposable
     [InlineData(ExecScreenCodes.ReachesLan, "Entraría en aparatos de la red de casa.")]
     [InlineData(ExecScreenCodes.Unjudged, "Se ejecuta en tu ordenador y no he podido comprobarlo.")]
     [InlineData(ExecScreenCodes.AsPerson, "Entraría en esa web con tu cuenta.")]
+    [InlineData(ExecScreenCodes.EachTime, "Esto te lo pregunto siempre.")]
     public async Task EachScreenCode_IsSpokenInSpanish(string code, string sentence)
     {
         _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))

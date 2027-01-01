@@ -56,5 +56,6 @@ public static class InternalApi
         HouseholdConfigSeedApi.Map(routes);
         TunnelVerification.Map(routes);
         HouseholdConfiguration.Map(routes);
+        MailboxesApi.Map(routes);
     }
 }

@@ -112,6 +112,30 @@ fn a_held_file_renamed_over_an_existing_one_is_a_write_to_it() {
     assert_eq!(read_all(&vfs, NOTE), "edited\n");
 }
 
+// `sed -i` over a file the command itself made: it is that file still, and goes ahead of what was made after it. A mount may
+// take the second only once it has the first, as a draft's files go into the draft.
+#[test]
+fn a_held_file_written_over_by_a_rename_keeps_its_place() {
+    let vfs = vault();
+    let notes = ino(&vfs, "/vault/notes");
+    let make = |name: &str, text: &[u8]| {
+        let (_, fh) = vfs.create(notes, name).unwrap();
+        vfs.write(fh, 0, text).unwrap();
+        vfs.release(fh);
+    };
+
+    make("first.md", b"one\n");
+    make("second.md", b"two\n");
+    make("sedAbC123", b"ONE\n");
+    vfs.rename(notes, "sedAbC123", notes, "first.md").unwrap();
+    vfs.finish();
+
+    assert_eq!(
+        vfs.bridge().mutations(),
+        ["write /vault/notes/first.md create ONE\n", "write /vault/notes/second.md create two\n"]
+    );
+}
+
 // `mkdir -p a/b && echo x > a/b/c.md`: the directories exist only in the call until a file lands
 // under them, and then arrive with it.
 #[test]

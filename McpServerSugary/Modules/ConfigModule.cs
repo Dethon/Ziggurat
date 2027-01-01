@@ -12,6 +12,7 @@ using Infrastructure.Clients.Video;
 using Infrastructure.Clients.Voice;
 using Infrastructure.Utils;
 using Mcp.Hosting;
+using Mcp.Tables;
 using McpServerSugary.App;
 using McpServerSugary.Channel;
 using McpServerSugary.Clips;
@@ -20,7 +21,6 @@ using McpServerSugary.McpPrompts;
 using McpServerSugary.Reminders;
 using McpServerSugary.Settings;
 using McpServerSugary.Store;
-using McpServerSugary.Tables;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace McpServerSugary.Modules;

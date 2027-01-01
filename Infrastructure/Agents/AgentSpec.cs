@@ -83,6 +83,11 @@ public sealed record AgentSpec
     // separately: an omitted argument there disables the whole virtual filesystem in silence.
     public required IReadOnlySet<string> FilesystemEnabledTools { get; init; }
     public required string[] WhitelistPatterns { get; init; }
+
+    // Whether it answers another agent, which its person never reads: what they are asked about each time
+    // (AskedEachTime) is not this one's to ask.
+    public bool IsWorker { get; init; }
+
     public string? CustomInstructions { get; init; }
 
     // Resolved from the definition's section names while the spec is projected, so an agent that

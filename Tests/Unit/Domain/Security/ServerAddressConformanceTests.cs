@@ -11,7 +11,8 @@ namespace Tests.Unit.Domain.Security;
 // thing that can tell such a read from one through the address is the source.
 //
 // A web page's host is a site, not a server: the browser, the logins it remembers, search results
-// and push services read theirs, as an app's manifest does the outside origins it names, and are not scanned.
+// and push services read theirs, as an app's manifest does the outside origins it names and /mail the domain of an
+// email address, and are not scanned.
 public class ServerAddressConformanceTests
 {
     // ShellReach.Host is the sandbox's reach, an enum member, not a URL's host.
@@ -26,6 +27,8 @@ public class ServerAddressConformanceTests
         Path.Combine("Infrastructure", "Clients", "Push") + Path.DirectorySeparatorChar,
         Path.Combine("Infrastructure", "Clients", "BraveSearchClient.cs"),
         Path.Combine("Domain", "Tools", "Web") + Path.DirectorySeparatorChar,
+        Path.Combine("Domain", "Tools", "Mail", "Reading", "MailLinks.cs"),
+        Path.Combine("Domain", "Tools", "Mail", "AddressText.cs"),
         Path.Combine("Domain", "Apps", "AppManifest.cs")
     ];
 

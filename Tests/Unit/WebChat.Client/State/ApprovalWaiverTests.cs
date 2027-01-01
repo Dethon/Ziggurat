@@ -164,6 +164,7 @@ public sealed class ApprovalWaiverTests
     [InlineData("fran", null, true)]
     [InlineData("fran", ExecScreenCodes.Destructive, true)]
     [InlineData("fran", ExecScreenCodes.AsPerson, false)]
+    [InlineData("fran", ExecScreenCodes.EachTime, false)]
     [InlineData("laura", null, false)]
     [InlineData(null, null, false)]
     public void TheCard_OffersToWaive_OnlyWhatAWaiverAnswers(string? asker, string? screen, bool offers)
@@ -175,6 +176,22 @@ public sealed class ApprovalWaiverTests
         var state = new ApprovalState { Pending = [new PendingApproval("topic-1", new ToolApprovalRequestMessage("a", [request], asker))] };
 
         ApprovalCard.Of(state, "fran").ShouldNotBeNull().MayWaive.ShouldBe(offers);
+    }
+
+    // Asked about each time, a call is answered for this once: the card offers a yes and a no.
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(ExecScreenCodes.AsPerson, true)]
+    [InlineData(ExecScreenCodes.EachTime, false)]
+    public void TheCard_OffersToRemember_UnlessTheCallIsAskedAboutEachTime(string? screen, bool offers)
+    {
+        var request = new ToolApprovalRequest("m", "mcp__post__send", new Dictionary<string, object?>())
+        {
+            Screen = screen is null ? null : [screen]
+        };
+        var state = new ApprovalState { Pending = [new PendingApproval("topic-1", new ToolApprovalRequestMessage("a", [request], "fran"))] };
+
+        ApprovalCard.Of(state, "fran").ShouldNotBeNull().MayRemember.ShouldBe(offers);
     }
 
     private static async Task<StoredTopic> BeginAsync(ScriptedChatClient client) =>

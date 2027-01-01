@@ -92,7 +92,7 @@ public class VfsBridgeMoveTests
     private sealed class ViewedDisk(string name, IDictionary<string, string> files)
         : MemoryDisk(name, files), global::Domain.Contracts.ICallerBoundBackend
     {
-        public global::Domain.Contracts.IFileSystemBackend As(global::Domain.DTOs.Channel.ConversationContext? caller) =>
+        public global::Domain.Contracts.IFileSystemBackend As(global::Domain.DTOs.Channel.ConversationContext? caller, string? agreed = null) =>
             ((ViewedDisk)MemberwiseClone()).Held();
     }
 

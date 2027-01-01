@@ -237,6 +237,8 @@ public class McpSugaryServerTests
         var published = string.Join("", log.Contents.OfType<TextResourceContents>().Select(c => c.Text));
         published.ShouldContain("\"name\":\"sugary\"");
         published.ShouldContain("\"mountPoint\":\"/sugary\"");
+        // Health: a failed question's words are kept out of the metrics.
+        published.ShouldContain("\"personal\":true");
         Operations(log).ShouldBe(["fs_read", "fs_info", "fs_glob", "fs_query", "fs_blob_read"], ignoreOrder: true);
         Operations(watches).ShouldBe(
             ["fs_read", "fs_info", "fs_glob", "fs_create", "fs_edit", "fs_delete", "fs_blob_read"], ignoreOrder: true);

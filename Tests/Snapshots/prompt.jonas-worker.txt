@@ -1,4 +1,4 @@
-# jonas-worker — 6841 tokens across 15 sections and 11 skills
+# jonas-worker — 6978 tokens across 15 sections and 12 skills
 
   core_directive           CoreDirective         680 / 710    The agent assists rather than gatekeeps; it does not refuse or hedge a request the user owns, and it calls a tool only when it needs its answer.
   identity                 Identity               41 / 100    Which agent this is, before any tool or feature prompt is read.
@@ -20,10 +20,11 @@
   sugary-log               Skill                 146 / 150    body 1094 / 1100, served by mcp-sugary
   glucose-watches          Skill                 127 / 130    body 1476 / 1600, served by mcp-sugary
   apps                     Skill                 130 / 130    body 6130 / 6140, served by mcp-apps
+  mail                     Skill                 132 / 140    body 1149 / 1160, served by mcp-mail
   obsidian-vault           Skill                 107 / 120    body 1552 / 1800, served by mcp-vault
   sandbox                  Skill                 123 / 130    body 1788 / 1800, served by mcp-sandbox
   blender-modeling         Skill                 123 / 125    body 2299 / 2350, served by mcp-sandbox
-  web-browsing             Skill                 121 / 130    body 2833 / 2840, served by mcp-websearch
+  web-browsing             Skill                 126 / 130    body 2833 / 2840, served by mcp-websearch
   home-watches             Skill                 115 / 120    body 1757 / 2200, served by mcp-homeassistant
   home-assistant           Skill                 165 / 165    body 3645 / 3700, served by mcp-homeassistant
 
@@ -337,6 +338,10 @@ Proper nouns (people, places, titles of works) stay as they are -- do not transl
     <description>Writing, changing, pausing or removing a watch on the home: being told, or having something done, when a Home Assistant entity&apos;s state meets a condition (&quot;close the blinds when it gets hot&quot;, &quot;tell me when the washer finishes&quot;). Not a person&apos;s glucose or glucose sensor where glucose-watches is offered; not switching or reading a device now, an alarm, a reminder, a timer or music. The watch.json shape, trigger and effect kinds, delivery, once and enabled.</description>
   </skill>
   <skill>
+    <name>mail</name>
+    <description>Reading, tidying and writing the asking person&apos;s own email under `/mail` — who writes to them, what is unread, a message, a sender or an attachment they ask about, filing, marking or throwing away mail, their mail folders and inbox rules (&quot;from now on put invoices in Facturas&quot;), their contacts (&quot;what&apos;s Ana&apos;s number?&quot;), and writing and sending a message or an answer (&quot;any mail from the bank&quot;, &quot;put everything from Iberdrola in Facturas&quot;, &quot;answer Ana that Thursday works&quot;). How to ask a mailbox of thousands without listing it.</description>
+  </skill>
+  <skill>
     <name>obsidian-vault</name>
     <description>Creating, editing, renaming, moving or deleting anything in the Obsidian vault at `/vault` (&quot;save this recipe&quot;, &quot;add a tag to that note&quot;, &quot;add at the end of the note that…&quot;, &quot;rename the heading&quot;, &quot;delete those notes&quot;). Not for reading a note or searching the vault. The layout, frontmatter and wikilink conventions, where a new note goes, what an edit must preserve, when to ask first, and what to do when a write is refused.</description>
   </skill>
@@ -354,5 +359,5 @@ Proper nouns (people, places, titles of works) stay as they are -- do not transl
   </skill>
   <skill>
     <name>web-browsing</name>
-    <description>Any task on the web: searching for something, reading a page or its pictures, filling or submitting a form, navigating a site, or checking an account of the person&apos;s on a site (&quot;look up how long the gazpacho rests&quot;, &quot;book a place on that course&quot;, &quot;has my order shipped&quot;). The tools at a glance, the read-then-act workflow, chaining actions from a snapshot&apos;s refs, browsing as the person and handing them a login, error recovery, and how a written or spoken answer cites what it found.</description>
+    <description>Any task on the web: searching for something, reading a page or its pictures, filling or submitting a form, navigating a site, or checking an account of the person&apos;s on a site, though never their email where a `mail` skill is offered (&quot;look up how long the gazpacho rests&quot;, &quot;book a place on that course&quot;, &quot;has my order shipped&quot;). The tools at a glance, the read-then-act workflow, browsing as the person and handing them a login, error recovery, and how a written or spoken answer cites what it found.</description>
   </skill>

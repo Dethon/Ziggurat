@@ -1,27 +1,37 @@
+using System.IO.Compression;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Channels;
+using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
 using Domain.DTOs.Sugary;
 using Domain.Security;
+using Domain.Tools.Files;
 using Domain.Tools.FileSystem.Bridge;
+using Domain.Tools.Mail.Reading;
+using Domain.Tools.Mail.Rules;
+using Domain.Tools.Mail.Vfs;
 using Domain.Tools.Sugary.Vfs;
 using Domain.Tools.Web.Vfs;
 using Infrastructure.Clients;
+using Infrastructure.HtmlProcessing;
 using Infrastructure.Utils;
 using Mcp.Hosting;
-using McpServerSugary.Tables;
+using Mcp.Tables;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using Moq;
 using Shouldly;
 using Tests.E2E.Fixtures;
 using Tests.Integration.Fixtures;
 using Tests.Integration.McpServers;
 using Tests.Unit.Domain.Sugary;
 using Tests.Unit.Domain.Tools.FileSystem.Bridge;
+using Tests.Unit.Domain.Tools.Mail;
 
 namespace Tests.E2E.Sandbox;
 
@@ -149,6 +159,261 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
             call, cts.Token);
 
         Stdout(result).ShouldBe("100.0\npaella then toast\n2\n190.0\nv2.0.1\n", result.ToString());
+    }
+
+    // A mailbox of fifty thousand messages: the whole index is one table a script reads, whose paths the mount opens.
+    // Listed as a directory it is the newest 200, as everywhere.
+    [SkippableFact]
+    public async Task AMailboxsTable_NamesEveryMessagesPath_ToACommand()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+        const int messages = 50_000;
+        var newest = DateTimeOffset.Parse("2026-12-31T12:00:00Z");
+        var index = new InMemoryMailIndex(messages, newest);
+        var mail = new MailFileSystem(
+                index, new NoMailUpkeep(), new MailReader(index, new InMemoryMailbox(), new MailHtml(), TimeProvider.System), Mock.Of<IMailFiling>(),
+                new InMemoryDrafts(newest), new MailRuleBook(new InMemoryMailbox(), TimeProvider.System), new NoContacts(), new ArrivingFiles(beside: null, TimeProvider.System), TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid"),
+                new DuckDbTableEngine(), new ReadSnapshots(TimeProvider.System))
+            .For(new FileSystemCaller(MailServer.TurnOf(MailServer.Ana), Bridge: null));
+        var call = Mint((mail, "/mail", null));
+
+        var result = await ExecAsync(client,
+            "ls /mail /mail/outlook; ls /mail/outlook/folders/Inbox | wc -l; "
+            + "duckdb -noheader -csv -c \"select count(distinct path) from '/mail/outlook/messages.parquet'\"; "
+            + "duckdb -noheader -list -c \"select path from '/mail/outlook/messages.parquet' order by received limit 1\" "
+            + "| while read -r oldest; do stat -c '%F' \"$oldest\"; ls \"$oldest\"; grep -c 'text of m-50000' \"$oldest/message.md\"; done",
+            call, cts.Token);
+
+        Stdout(result).ShouldBe(
+            "/mail:\nREADME.md\noutlook\n\n/mail/outlook:\ndrafts\nfolders\nmark\nmessages.parquet\nmove\nnew_folder\noperations\nundo\n200\n50000\ndirectory\n"
+            + "links.md\nmessage.md\nthread.md\n1\n", result.ToString());
+    }
+
+    // What came with thirty messages and a spreadsheet, added up where it is. Both formats are read from their end, on a
+    // mount that says no size before a file is opened.
+    [SkippableFact]
+    public async Task WhatCameAttached_IsReadInPlace_ByOneCommand()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+        const int invoices = 30;
+        var index = new InMemoryMailIndex(messages: 40, DateTimeOffset.Parse("2026-12-31T12:00:00Z"), withFiles: invoices + 1);
+        var mailbox = new InMemoryMailbox(id => int.Parse(id[2..]) switch
+        {
+            <= invoices and var n => ("factura.pdf", Invoice(total: n)),
+            invoices + 1 => ("gastos.xlsx", Spreadsheet(1000, 2000)),
+            _ => null
+        });
+        var mail = new MailFileSystem(
+                index, new NoMailUpkeep(), new MailReader(index, mailbox, new MailHtml(), TimeProvider.System), Mock.Of<IMailFiling>(),
+                new InMemoryDrafts(TimeProvider.System.GetUtcNow()), new MailRuleBook(mailbox, TimeProvider.System), new NoContacts(), new ArrivingFiles(beside: null, TimeProvider.System), TimeZoneInfo.Utc,
+                new DuckDbTableEngine(), new ReadSnapshots(TimeProvider.System))
+            .For(new FileSystemCaller(MailServer.TurnOf(MailServer.Ana), Bridge: null));
+
+        var result = await ExecAsync(client,
+            """
+            duckdb -noheader -list -c "select path from '/mail/outlook/messages.parquet' where has_attachments" | while read -r message; do
+              ls "$message/attachments" | grep -q pdf && pdftotext "$message/attachments/factura.pdf" -
+            done | awk '/Total/ { sum += $2 } END { print sum }'
+            python3 - <<'PY'
+            import glob, openpyxl
+            for path in glob.glob("/mail/outlook/folders/Inbox/*/attachments/*.xlsx"):
+                print(sum(row[0] for row in openpyxl.load_workbook(path).active.iter_rows(values_only=True)))
+            PY
+            """, Mint((mail, "/mail", null)), cts.Token);
+
+        Stdout(result).ShouldBe($"{invoices * (invoices + 1) / 2}\n3000\n", result.ToString());
+    }
+
+    // Filed from a script as by the file tools, and each change it made undone by what the result says of it.
+    [SkippableFact]
+    public async Task MailFiledByACommand_IsInItsRecord_AndPutBack()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+        await using var server = await MailServer.StartAsync();
+        var mailbox = server.Links.Link(MailServer.Ana).Mailbox;
+        var noon = DateTimeOffset.Parse("2026-12-31T12:00:00Z");
+        var (moved, removed, kept) = (mailbox.Receive("una factura", noon), mailbox.Receive("una oferta", noon.AddHours(-1), files: [new GraphFile("a.pdf", [1])]),
+            mailbox.Receive("un saludo", noon.AddHours(-2)));
+        var many = Enumerable.Range(3, 5).Select(i => mailbox.Receive($"recibo {i}", noon.AddHours(-i))).ToList();
+        await server.CopyAsync();
+        var mail = server.Service<MailFileSystem>().For(new FileSystemCaller(MailServer.TurnOf(MailServer.Ana), Bridge: null));
+        var call = Mint((mail, "/mail", null));
+
+        var result = await ExecAsync(client,
+            """
+            cd "/mail/outlook/folders/Bandeja de entrada"
+            mv *factura* ../Archivo/ && ls ../Archivo | grep -c factura
+            rm -r *oferta*
+            cd /mail/outlook
+            ./move --to Archivo --where "subject like 'recibo%'" | jq .done
+            rm "$(ls -d folders/*/*saludo*)/message.md" 2>/dev/null
+            true
+            """, call, cts.Token);
+
+        Stdout(result).ShouldBe("1\n5\n", result.ToString());
+        (mailbox.FolderOf(moved), mailbox.FolderOf(removed), mailbox.FolderOf(kept)).ShouldBe(("f-archive", "f-deleted", "f-inbox"));
+        many.ShouldAllBe(id => mailbox.FolderOf(id) == "f-archive");
+        var changes = call.Changes;
+        changes.Select(change => (change.Operation, change.Status)).ShouldBe(
+            [("move", "applied"), ("delete", "applied"), ("action", "applied"), ("delete", "refused")], ignoreOrder: true, result.ToString());
+        var undo = changes.Select(change => change.Note).OfType<string>()
+            .Select(note => note[(note.IndexOf("./undo ", StringComparison.Ordinal) + 7)..].Split(' ')[0]).ToList();
+        undo.Count.ShouldBe(2);
+
+        await ExecAsync(client, $"cd /mail/outlook; ./undo $(ls operations | tail -1); ./undo {string.Join(' ', undo)}", Mint((mail, "/mail", null)), cts.Token);
+
+        many.Append(moved).Append(removed).ShouldAllBe(id => mailbox.FolderOf(id) == "f-inbox");
+    }
+
+    // Folders made, renamed, nested and thrown away as a script does it on a disk.
+    [SkippableFact]
+    public async Task MailFoldersReorganisedByACommand_AreAsItLeftThem()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+        await using var server = await MailServer.StartAsync();
+        var mailbox = server.Links.Link(MailServer.Ana).Mailbox;
+        var (bills, old) = (mailbox.AddFolder("Facturas"), mailbox.AddFolder("Viejo"));
+        var message = mailbox.Receive("recibo", DateTimeOffset.Parse("2026-12-31T12:00:00Z"), folder: bills);
+        mailbox.Receive("otro", DateTimeOffset.Parse("2026-12-30T12:00:00Z"), folder: old);
+        await server.CopyAsync();
+        var mail = server.Service<MailFileSystem>().For(new FileSystemCaller(MailServer.TurnOf(MailServer.Ana), Bridge: null));
+        var call = Mint((mail, "/mail", null));
+
+        var result = await ExecAsync(client,
+            """
+            cd /mail/outlook
+            ./new_folder Casa/2026 | jq -r .state
+            cd folders
+            mv Facturas Casa/2026/ && mv Casa/2026/Facturas Casa/2026/Recibos
+            ls Casa/2026/Recibos | grep -c recibo
+            rm -r Viejo
+            ls
+            rm -r Archivo
+            """, call, cts.Token);
+
+        Stdout(result).ShouldBe(
+            "ended\n1\nArchivo\nBandeja de entrada\nBorradores\nCasa\nCorreo no deseado\nElementos eliminados\nElementos enviados\n",
+            result.ToString());
+        mailbox.FolderPaths.ShouldBe(["Casa", "Casa/2026", "Casa/2026/Recibos", "Elementos eliminados/Viejo"]);
+        mailbox.FolderOf(message).ShouldBe(bills);
+        call.Changes.Count(change => change.Note?.Contains("./undo ") == true).ShouldBe(3, result.ToString());
+        // A removal is made once the command ends, so what is refused is said in its record alone.
+        call.Changes.Single(change => change.Status == "refused").Error!.ToJsonString().ShouldContain("own folders");
+    }
+
+    // A draft written, changed and given its files as a script does it to files on a disk.
+    [SkippableFact]
+    public async Task ADraftWrittenByACommand_IsAsItLeftIt_WithItsFiles()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+        await using var server = await MailServer.StartAsync();
+        var mailbox = server.Links.Link(MailServer.Ana).Mailbox;
+        var asked = mailbox.Receive("Cita", DateTimeOffset.Parse("2026-12-31T12:00:00Z"), html: "<p>¿El jueves?</p>", files: [new GraphFile("plano.pdf", [1, 2, 3])]);
+        await server.CopyAsync();
+        var mail = server.Service<MailFileSystem>().For(new FileSystemCaller(MailServer.TurnOf(MailServer.Ana), Bridge: null));
+        var call = Mint((mail, "/mail", null));
+        var result = await ExecAsync(client,
+            """
+            cd /mail/outlook
+            cita=$(ls -d folders/*/*Cita*)
+            mkdir -p "drafts/El jueves/attachments"
+            printf -- '---\nreply_to: %s\n---\n\nEl **jueves** a las 9.\n' "$(basename "$cita")" > "drafts/El jueves/draft.md"
+            head -c 5000000 /dev/zero > /tmp/grande.bin
+            cp /tmp/grande.bin "$cita/attachments/plano.pdf" "drafts/El jueves/attachments/"
+            sed -i 's/a las 9/a las 10/' "drafts/El jueves/draft.md"
+            ls -R drafts
+            tail -1 "drafts/El jueves/draft.md"
+            """, Mint((mail, "/mail", null)), cts.Token);
+
+        Stdout(result).ShouldBe(
+            "drafts:\nEl jueves\n\ndrafts/El jueves:\nattachments\ndraft.md\n\ndrafts/El jueves/attachments:\ngrande.bin\nplano.pdf\n"
+            + "El **jueves** a las 10.\n", result.ToString());
+        var draft = mailbox.Drafts.ShouldHaveSingleItem();
+        draft.ShouldNotBe(asked);
+        var (to, _, _, subject, html) = mailbox.Shown(draft);
+        (to, subject).ShouldBe(("Facturas@iberdrola.example", "Re: Cita"));
+        html.ShouldContain("<strong>jueves</strong> a las 10.");
+        html.ShouldContain("¿El jueves?");
+        mailbox.FilesOf(draft).Select(file => (file.Name, file.Bytes!.Length)).ShouldBe([("grande.bin", 5_000_000), ("plano.pdf", 3)], ignoreOrder: true);
+
+        // The next command finds it as it is in Outlook, and what a shell closes without a look is refused in its record.
+        var changed = await ExecAsync(client,
+            """
+            cd "/mail/outlook/drafts/El jueves"
+            sed -i 's/a las 10/a las 11/' draft.md && rm attachments/plano.pdf
+            printf -- '---\nto: nadie\n---\nx\n' > draft.md
+            mkdir -p ../otro && echo x > ../otro/suelto.txt
+            """, call, cts.Token);
+
+        mailbox.Drafts.ShouldBe([draft]);
+        mailbox.Shown(draft).Html.ShouldContain("<strong>jueves</strong> a las 11.");
+        mailbox.FilesOf(draft).ShouldHaveSingleItem().Name.ShouldBe("grande.bin");
+        var refused = call.Changes.Where(change => change.Status == "refused").Select(change => $"{change.Error!["message"]}").ToList();
+        refused.Count.ShouldBe(2, changed.ToString());
+        refused.ShouldContain(message => message.StartsWith("'nadie' in to is no address"));
+        refused.ShouldContain(message => message.Contains("a draft is a directory", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static byte[] Invoice(int total)
+    {
+        var text = $"BT /F1 12 Tf 20 100 Td (Total: {total}) Tj ET";
+        return Encoding.ASCII.GetBytes(
+            $"""
+             %PDF-1.4
+             1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj
+             2 0 obj <</Type /Pages /Kids [3 0 R] /Count 1>> endobj
+             3 0 obj <</Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources <</Font <</F1 5 0 R>>>>>> endobj
+             4 0 obj <</Length {text.Length}>> stream
+             {text}
+             endstream endobj
+             5 0 obj <</Type /Font /Subtype /Type1 /BaseFont /Helvetica>> endobj
+             trailer <</Root 1 0 R /Size 6>>
+             %%EOF
+             """);
+    }
+
+    private static byte[] Spreadsheet(params int[] cells)
+    {
+        const string relations = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        const string main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        const string package = "http://schemas.openxmlformats.org/package/2006";
+        const string kind = "application/vnd.openxmlformats-officedocument.spreadsheetml";
+        var parts = new (string Name, string Xml)[]
+        {
+            ("[Content_Types].xml",
+                $"<Types xmlns='{package}/content-types'><Default Extension='rels' ContentType='application/vnd.openxmlformats-package.relationships+xml'/>"
+                + $"<Override PartName='/xl/workbook.xml' ContentType='{kind}.sheet.main+xml'/>"
+                + $"<Override PartName='/xl/worksheets/sheet1.xml' ContentType='{kind}.worksheet+xml'/></Types>"),
+            ("_rels/.rels",
+                $"<Relationships xmlns='{package}/relationships'><Relationship Id='r1' Type='{relations}/officeDocument' Target='xl/workbook.xml'/></Relationships>"),
+            ("xl/workbook.xml",
+                $"<workbook xmlns='{main}' xmlns:r='{relations}'><sheets><sheet name='s' sheetId='1' r:id='r1'/></sheets></workbook>"),
+            ("xl/_rels/workbook.xml.rels",
+                $"<Relationships xmlns='{package}/relationships'><Relationship Id='r1' Type='{relations}/worksheet' Target='worksheets/sheet1.xml'/></Relationships>"),
+            ("xl/worksheets/sheet1.xml",
+                $"<worksheet xmlns='{main}'><sheetData>{string.Concat(cells.Select(cell => $"<row><c><v>{cell}</v></c></row>"))}</sheetData></worksheet>")
+        };
+        using var held = new MemoryStream();
+        using (var zip = new ZipArchive(held, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (name, xml) in parts)
+            {
+                using var part = new StreamWriter(zip.CreateEntry(name).Open());
+                part.Write(xml);
+            }
+        }
+
+        return held.ToArray();
     }
 
     [SkippableFact]

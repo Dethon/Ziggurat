@@ -188,7 +188,7 @@ RUN apt-get update \
 
 # Her log at /sugary is Parquet, and a command analyses it with Polars or DuckDB without installing
 # anything. DuckDB — the Python package and the CLI — is pinned to the version the Sugary server
-# queries with (DuckDB.NET.Data.Full in McpServerSugary.csproj), so a statement means the same to the
+# queries with (DuckDB.NET.Data.Full in Mcp.Tables.csproj), so a statement means the same to the
 # query tool and to a command. Into the system's own Python, so they import under the minimal PATH a
 # command gets.
 # The CLI's checksums are GitHub's own digests for those release assets; a version bump changes all three.

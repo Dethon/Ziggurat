@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using McpChannelTelegram.McpTools;
@@ -139,6 +140,40 @@ public class RequestApprovalToolTests : IDisposable
         ApprovalCallbackRouter.FormatApprovalMessage([request])
             .ShouldEndWith("<i>Why you're asked: It would browse this site logged in as you.</i>");
     }
+
+    // Read to be agreed to, so its lines are kept, and none of the model's own words stand for it.
+    [Fact]
+    public void ApprovalMessage_OfACallThatSaysWhatItWouldDo_ShowsThat_AndNotTheArguments()
+    {
+        ApprovalCallbackRouter.FormatApprovalMessage([Sending("Hi <Ana>,\n\nThursday works.")]).ReplaceLineEndings("\n").ShouldBe(
+            """
+            <b>🔧 Approval Required:</b> <code>exec</code>
+            <b>Send this message?</b>
+            <i>To:</i> ana@example.com
+            <blockquote>Hi &lt;Ana&gt;,
+
+            Thursday works.</blockquote>
+            <i>Why you're asked: You're asked about this every time, whatever you approved before.</i>
+            """);
+    }
+
+    // Telegram counts what is read and not the tags, and refuses the message whole past its limit.
+    [Fact]
+    public void ApprovalMessage_OfALongText_FitsAndSaysHowMuchItLeavesOut()
+    {
+        var message = ApprovalCallbackRouter.FormatApprovalMessage([Sending(new string('&', 10_000))]);
+
+        System.Net.WebUtility.HtmlDecode(Regex.Replace(message, "<[^>]+>", "")).Length.ShouldBeInRange(3500, 4096);
+        var shown = Regex.Count(message, "&amp;");
+        message.ShouldContain($"<i>[{10_000 - shown:N0} more characters are not shown]</i>");
+    }
+
+    private static ToolApprovalRequest Sending(string text) =>
+        new(null, "domain__filesystem__exec", new Dictionary<string, object?> { ["command"] = "./send" })
+        {
+            Screen = [ExecScreenCodes.EachTime],
+            Shows = new CallPreview("Send this message?", [new CallPreviewFact("To", "ana@example.com")]) { Text = text }
+        };
 
     // A request the screen had no part in carries no reason line.
     [Fact]

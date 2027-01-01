@@ -112,6 +112,9 @@ public class FileSystemOperationsTests
         public override Task<FsResult<FsMoveOutCheckResult>> MoveOutCheckAsync(string path, CancellationToken ct) =>
             base.MoveOutCheckAsync(path, ct);
 
+        public override Task<FsResult<FsPreviewResult>> PreviewAsync(AskedCall call, CancellationToken ct) =>
+            base.PreviewAsync(call, ct);
+
         public override Task<FsResult<FsBlobReadResult>> ReadBlobAsync(
             string path, long offset, int length, CancellationToken ct) =>
             base.ReadBlobAsync(path, offset, length, ct);

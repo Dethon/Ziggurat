@@ -2,6 +2,7 @@ using Accounts.Admin;
 using Accounts.ChatGpt;
 using Accounts.Configuration;
 using Accounts.Members;
+using Accounts.OAuth;
 using Accounts.Tunnels;
 using Domain.Agents;
 using Domain.DTOs.Channel;
@@ -175,7 +176,7 @@ public static class HouseholdConfiguration
                         HouseholdConfigRefusal.NoChatGptPlan, "the household is signed in to no ChatGPT plan"));
             }
             catch (Exception ex) when (!ct.IsCancellationRequested
-                                       && (ChatGptPlans.Unreachable(ex) || ex is ChatGptRefusedException or HouseholdSecretsUnavailableException))
+                                       && (OAuthProvider.Unreachable(ex) || ex is OAuthRefusedException or HouseholdSecretsUnavailableException))
             {
                 logger.LogWarning("The ChatGPT plan's token could not be answered: {Reason}", ex.Message);
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);

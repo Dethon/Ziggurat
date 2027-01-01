@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Accounts.Announcements;
+using Accounts.Mailboxes;
 using Accounts.Store;
 using Domain.DTOs.Household;
 using Domain.Security.Sealing;
@@ -114,7 +115,7 @@ public sealed class HouseholdConfigStore(
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var now = clock.Time.GetUtcNow();
         var document = SealedFields.HasSecret(plain, schema.SecretPaths)
-            ? SealedFields.Seal(plain, schema.SecretPaths, await DataKeyAsync(db, household.Id, now, ct), household.Id, schema.Name)
+            ? SealedFields.Seal(plain, schema.SecretPaths, await dataKeys.OfAsync(db, household.Id, now, ct), household.Id, schema.Name)
             : plain;
         var row = await db.HouseholdSections.SingleOrDefaultAsync(s => s.TenantId == household.Id && s.Section == schema.Name, ct);
         if (row is null)
@@ -149,7 +150,7 @@ public sealed class HouseholdConfigStore(
     }
 
     // Every household's data key wrapped under this service's master instead of the previous one, in
-    // one transaction, then every sealed field of every household opened to prove it: what failed, or
+    // one transaction, then every sealed field and mailbox of every household opened to prove it: what failed, or
     // how many households' keys were rewrapped and how many secrets opened.
     public async Task<(IReadOnlyList<string> Failures, int Rewrapped, int Opened)> RewrapAsync(
         SealingKey previous, CancellationToken ct)
@@ -183,7 +184,21 @@ public sealed class HouseholdConfigStore(
             }
         }).ToList();
 
-        return ([.. opened.Select(o => o.Failure).OfType<string>()], rewrapped, opened.Sum(o => o.Opened));
+        var mailboxes = (await db.Mailboxes.AsNoTracking().Where(m => m.SignIn != null).ToListAsync(ct)).Select(mailbox =>
+        {
+            try
+            {
+                OutlookSignIn.Open(mailbox, keys[mailbox.TenantId]);
+                return null;
+            }
+            catch (HouseholdSecretsUnavailableException ex)
+            {
+                return ex.Message;
+            }
+        }).ToList();
+
+        return ([.. opened.Select(o => o.Failure).Concat(mailboxes).OfType<string>()], rewrapped,
+            opened.Sum(o => o.Opened) + mailboxes.Count(failure => failure is null));
     }
 
     private async Task<JsonObject> PlainAsync(AccountsDbContext db, Tenant household, SectionSchema schema, CancellationToken ct)
@@ -221,16 +236,4 @@ public sealed class HouseholdConfigStore(
                 Name = household.Name, TimeZone = TimeZoneInfo.Local.Id
             })
             : schema.Default;
-
-    private async Task<SealingKey> DataKeyAsync(AccountsDbContext db, string householdId, DateTimeOffset now, CancellationToken ct)
-    {
-        if (await db.HouseholdDataKeys.SingleOrDefaultAsync(k => k.TenantId == householdId, ct) is { } row)
-        {
-            return dataKeys.Open(row);
-        }
-
-        var (minted, key) = dataKeys.Mint(householdId, now);
-        db.HouseholdDataKeys.Add(minted);
-        return key;
-    }
 }

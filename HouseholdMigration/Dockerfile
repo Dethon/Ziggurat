@@ -6,12 +6,14 @@ USER $APP_UID
 WORKDIR /app
 
 FROM base-sdk:latest AS dependencies
+COPY ["Mcp.Tables/Mcp.Tables.csproj", "Mcp.Tables/"]
 COPY ["McpServerSugary/McpServerSugary.csproj", "McpServerSugary/"]
 COPY ["HouseholdMigration/HouseholdMigration.csproj", "HouseholdMigration/"]
 RUN dotnet restore "HouseholdMigration/HouseholdMigration.csproj"
 
 FROM dependencies AS publish
 ARG BUILD_CONFIGURATION=Release
+COPY ["Mcp.Tables/", "Mcp.Tables/"]
 COPY ["McpServerSugary/", "McpServerSugary/"]
 COPY ["HouseholdMigration/", "HouseholdMigration/"]
 WORKDIR "/src/HouseholdMigration"

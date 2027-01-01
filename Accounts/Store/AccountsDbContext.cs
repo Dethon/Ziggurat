@@ -15,6 +15,11 @@ public class AccountsDbContext(DbContextOptions<AccountsDbContext> options) : Db
 {
     private const int IdLength = 64;
     private const int ChannelLength = 32;
+    private const int ProviderLength = 32;
+
+    // OpenID Connect's bound on a subject, and an e-mail address's.
+    private const int SubjectLength = 255;
+    private const int AddressLength = 320;
 
     // A credential id is at most 1023 bytes, which is 1364 characters of base64url.
     private const int CredentialIdLength = 1400;
@@ -32,6 +37,7 @@ public class AccountsDbContext(DbContextOptions<AccountsDbContext> options) : Db
     public DbSet<AdminChange> AdminChanges => Set<AdminChange>();
     public DbSet<HouseholdKeyCheck> HouseholdKeyChecks => Set<HouseholdKeyCheck>();
     public DbSet<AgentVersion> AgentVersions => Set<AgentVersion>();
+    public DbSet<Mailbox> Mailboxes => Set<Mailbox>();
 
     // An instant is kept as UTC, because not every provider has an offset type and SQLite cannot
     // order or compare the text of one.
@@ -159,6 +165,17 @@ public class AccountsDbContext(DbContextOptions<AccountsDbContext> options) : Db
         version.HasIndex(v => new { v.TenantId, v.AgentId, v.ReplacedAt });
         version.HasOne<Tenant>().WithMany().HasForeignKey(v => v.TenantId).OnDelete(DeleteBehavior.Restrict);
         version.HasOne<User>().WithMany().HasForeignKey(v => v.ReplacedBy).OnDelete(DeleteBehavior.Restrict);
+
+        var mailbox = modelBuilder.Entity<Mailbox>();
+        mailbox.Property(m => m.Id).HasMaxLength(IdLength);
+        mailbox.Property(m => m.TenantId).HasMaxLength(IdLength);
+        mailbox.Property(m => m.UserId).HasMaxLength(IdLength);
+        mailbox.Property(m => m.Provider).HasMaxLength(ProviderLength);
+        mailbox.Property(m => m.Subject).HasMaxLength(SubjectLength);
+        mailbox.Property(m => m.Address).HasMaxLength(AddressLength);
+        // Two people of a household may each link one they share, each with a sign-in of their own.
+        mailbox.HasIndex(m => new { m.UserId, m.Provider, m.Subject }).IsUnique();
+        mailbox.HasOne<User>().WithMany().HasForeignKey(m => m.UserId).OnDelete(DeleteBehavior.Restrict);
     }
 
     private sealed class UtcConverter() : ValueConverter<DateTimeOffset, DateTime>(

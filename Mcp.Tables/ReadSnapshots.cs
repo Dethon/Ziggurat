@@ -1,9 +1,8 @@
-using System.Collections.Concurrent;
 using Domain.Contracts;
 
-namespace McpServerSugary.Tables;
+namespace Mcp.Tables;
 
-// The versions of /sugary's files being read. A read in chunks asks for each next chunk at exactly the
+// The versions of a mount's rendered files being read. A read in chunks asks for each next chunk at exactly the
 // offset its last one ended, so a version knows its reads by where each stopped (its cursors): a call
 // past the start is served the version with a read stopped at that offset, the newest if two are, and
 // moves that read on. Two reads of one file at once each keep their own version, however the file
@@ -19,8 +18,8 @@ public sealed class ReadSnapshots(TimeProvider clock) : IReadSnapshots
     // as soon as the last arrives, so this is generous; a read quiet for longer is told to start again.
     public static readonly TimeSpan Idle = TimeSpan.FromSeconds(30);
 
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _rendering = new(StringComparer.Ordinal);
     private readonly Lock _gate = new();
+    private readonly Dictionary<string, Rendering> _rendering = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<Version>> _versions = new(StringComparer.Ordinal);
 
     public async Task<HeldBytes> PeekAsync(string key, Func<CancellationToken, Task<byte[]?>> render, CancellationToken ct) =>
@@ -57,37 +56,71 @@ public sealed class ReadSnapshots(TimeProvider clock) : IReadSnapshots
             return open;
         }
 
-        var rendering = _rendering.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
-        await rendering.WaitAsync(ct);
+        var rendering = Entered(key);
         try
         {
-            // Another call may have rendered it while this one waited.
-            if (Open(key, use) is { } rendered)
+            await rendering.Turn.WaitAsync(ct);
+            try
             {
-                return rendered;
+                // Another call may have rendered it while this one waited.
+                return Open(key, use) ?? await RenderAsync(key, render, use, ct);
             }
-
-            if (await render(ct) is not { } bytes)
+            finally
             {
-                return new HeldBytes(null);
-            }
-
-            var version = new Version(bytes, clock.GetUtcNow());
-            lock (_gate)
-            {
-                Sweep();
-                if (!_versions.TryGetValue(key, out var versions))
-                {
-                    _versions[key] = versions = [];
-                }
-
-                versions.Add(version);
-                return use(version);
+                rendering.Turn.Release();
             }
         }
         finally
         {
-            rendering.Release();
+            Left(key, rendering);
+        }
+    }
+
+    private async Task<HeldBytes> RenderAsync(
+        string key, Func<CancellationToken, Task<byte[]?>> render, Func<Version, HeldBytes> use, CancellationToken ct)
+    {
+        if (await render(ct) is not { } bytes)
+        {
+            return new HeldBytes(null);
+        }
+
+        var version = new Version(bytes, clock.GetUtcNow());
+        lock (_gate)
+        {
+            Sweep();
+            if (!_versions.TryGetValue(key, out var versions))
+            {
+                _versions[key] = versions = [];
+            }
+
+            versions.Add(version);
+            return use(version);
+        }
+    }
+
+    private Rendering Entered(string key)
+    {
+        lock (_gate)
+        {
+            if (!_rendering.TryGetValue(key, out var rendering))
+            {
+                _rendering[key] = rendering = new Rendering();
+            }
+
+            rendering.Under++;
+            return rendering;
+        }
+    }
+
+    // Forgotten with the last call that wanted it: a mount can have a key for every message there is.
+    private void Left(string key, Rendering rendering)
+    {
+        lock (_gate)
+        {
+            if (--rendering.Under == 0)
+            {
+                _rendering.Remove(key);
+            }
         }
     }
 
@@ -141,6 +174,13 @@ public sealed class ReadSnapshots(TimeProvider clock) : IReadSnapshots
         {
             _versions.Remove(empty);
         }
+    }
+
+    // Whose turn it is to render a file, and how many calls want one.
+    private sealed class Rendering
+    {
+        public SemaphoreSlim Turn { get; } = new(1, 1);
+        public int Under { get; set; }
     }
 
     private sealed class Version(byte[] bytes, DateTimeOffset renderedAt)

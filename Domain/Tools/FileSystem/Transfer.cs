@@ -158,8 +158,9 @@ internal static class Transfer
         {
             return Fail(
                 ToolError.Codes.UnsupportedOperation,
-                $"'{request.SourcePath}' has no files to stream, and neither an empty directory nor a link can be " +
-                "recreated on another filesystem; nothing was transferred.",
+                WithNote(
+                    $"'{request.SourcePath}' has no files to stream, and neither an empty directory nor a link can be " +
+                    "recreated on another filesystem; nothing was transferred.", glob),
                 hint: request.IsMove
                     ? "Make what is needed on the destination filesystem instead, then remove the source."
                     : "Make what is needed on the destination filesystem instead.");
@@ -198,11 +199,14 @@ internal static class Transfer
                 TotalBytes = entries.Sum(e => e.Bytes ?? 0)
             },
             Entries = [.. entries, .. skipped],
-            Note = request.IsMove && !whole
-                ? "The source was kept, since not all of it could be moved: remove it once nothing in it is needed."
-                : null
+            Note = whole ? null
+                : request.IsMove ? WithNote("The source was kept, since not all of it could be moved: remove it once nothing in it is needed.", glob)
+                : glob.Note
         });
     }
+
+    // With what the source said its own listing leaves out: a directory it lists as empty may not be.
+    private static string WithNote(string said, FsGlobResult listing) => listing.Note is { } note ? $"{said} {note}" : said;
 
     // Judged before the first file goes: met file by file, a namesake was found with the others already across. A mount
     // that cannot say what it holds is judged by its writes alone.
@@ -301,8 +305,8 @@ internal static class Transfer
                 src.RelativePath, dst.RelativePath, request.Overwrite, request.CreateDirectories, ct);
             // No byte count: the native move measured nothing, and the field is omitted rather than
             // filled with a sentinel the model has to know to ignore.
-            return moveResult.TryGetValue(out _, out var moveError)
-                ? Transferred(request, bytes: null)
+            return moveResult.TryGetValue(out var moved, out var moveError)
+                ? Transferred(request, bytes: null).Map(result => result with { Note = moved.Note })
                 : new FsResult<FsTransferResult>.Err(moveError);
         }
 

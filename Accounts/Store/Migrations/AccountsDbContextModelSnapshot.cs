@@ -7,588 +7,642 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 #nullable disable
 
-namespace Accounts.Store.Migrations
+namespace Accounts.Store.Migrations;
+
+[DbContext(typeof(AccountsDbContext))]
+partial class AccountsDbContextModelSnapshot : ModelSnapshot
 {
-    [DbContext(typeof(AccountsDbContext))]
-    partial class AccountsDbContextModelSnapshot : ModelSnapshot
+    // If you encounter a merge conflict in the line below, it means you need to
+    // discard one of the migration branches and recreate its migrations on top of
+    // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
+    public override string LastMigrationId => "20261231133025_Mailboxes";
+
+    protected override void BuildModel(ModelBuilder modelBuilder)
     {
-        protected override void BuildModel(ModelBuilder modelBuilder)
-        {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.13");
+        modelBuilder.HasAnnotation("ProductVersion", "11.0.1");
 
-            modelBuilder.Entity("Accounts.Store.AdminChange", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasMaxLength(64);
+        modelBuilder.Entity("Accounts.Store.AdminChange", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(64);
 
-                    b.Property<string>("ActorTenantId")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("ActorTenantId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.Property<string>("ActorUserId")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("ActorUserId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.Property<DateTime>("At");
+                b.Property<DateTime>("At");
 
-                    b.Property<string>("Route")
-                        .IsRequired()
-                        .HasMaxLength(300);
+                b.Property<string>("Route")
+                    .IsRequired()
+                    .HasMaxLength(300);
 
-                    b.Property<string>("Summary")
-                        .IsRequired()
-                        .HasMaxLength(500);
+                b.Property<string>("Summary")
+                    .IsRequired()
+                    .HasMaxLength(500);
 
-                    b.Property<string>("TenantId")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("TenantId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.HasKey("Id");
+                b.HasKey("Id");
 
-                    b.HasIndex("ActorUserId");
+                b.HasIndex("ActorUserId");
 
-                    b.HasIndex("TenantId", "At");
+                b.HasIndex("TenantId", "At");
 
-                    b.ToTable("AdminChanges");
-                });
+                b.ToTable("AdminChanges");
+            });
 
-            modelBuilder.Entity("Accounts.Store.AgentVersion", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasMaxLength(64);
+        modelBuilder.Entity("Accounts.Store.AgentVersion", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(64);
 
-                    b.Property<string>("AgentId")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("AgentId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.Property<string>("CustomInstructions");
+                b.Property<string>("CustomInstructions");
 
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(100);
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100);
 
-                    b.Property<DateTime>("ReplacedAt");
+                b.Property<DateTime>("ReplacedAt");
 
-                    b.Property<string>("ReplacedBy")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("ReplacedBy")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.Property<string>("TenantId")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("TenantId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.HasKey("Id");
+                b.HasKey("Id");
 
-                    b.HasIndex("ReplacedBy");
+                b.HasIndex("ReplacedBy");
 
-                    b.HasIndex("TenantId", "AgentId", "ReplacedAt");
+                b.HasIndex("TenantId", "AgentId", "ReplacedAt");
 
-                    b.ToTable("AgentVersions");
-                });
+                b.ToTable("AgentVersions");
+            });
 
-            modelBuilder.Entity("Accounts.Store.BoundChat", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasMaxLength(64);
+        modelBuilder.Entity("Accounts.Store.BoundChat", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(64);
 
-                    b.Property<string>("BoundBy")
-                        .HasMaxLength(64);
+                b.Property<string>("BoundBy")
+                    .HasMaxLength(64);
 
-                    b.Property<string>("Channel")
-                        .IsRequired()
-                        .HasMaxLength(32);
+                b.Property<string>("Channel")
+                    .IsRequired()
+                    .HasMaxLength(32);
 
-                    b.Property<string>("ChatId")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("ChatId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.Property<DateTime>("CreatedAt");
+                b.Property<DateTime>("CreatedAt");
 
-                    b.Property<string>("TenantId")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("TenantId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.HasKey("Id");
+                b.HasKey("Id");
 
-                    b.HasIndex("TenantId");
+                b.HasIndex("TenantId");
 
-                    b.HasIndex("Channel", "ChatId")
-                        .IsUnique();
+                b.HasIndex("Channel", "ChatId")
+                    .IsUnique();
 
-                    b.ToTable("BoundChats");
-                });
+                b.ToTable("BoundChats");
+            });
 
-            modelBuilder.Entity("Accounts.Store.Credential", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasMaxLength(64);
+        modelBuilder.Entity("Accounts.Store.Credential", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(64);
 
-                    b.Property<DateTime>("CreatedAt");
+                b.Property<DateTime>("CreatedAt");
 
-                    b.Property<string>("CredentialId")
-                        .IsRequired()
-                        .HasMaxLength(1400);
+                b.Property<string>("CredentialId")
+                    .IsRequired()
+                    .HasMaxLength(1400);
 
-                    b.Property<DateTime?>("LastUsedAt");
+                b.Property<DateTime?>("LastUsedAt");
 
-                    b.Property<byte[]>("PublicKey")
-                        .IsRequired();
+                b.Property<byte[]>("PublicKey")
+                    .IsRequired();
 
-                    b.Property<DateTime?>("RevokedAt");
+                b.Property<DateTime?>("RevokedAt");
 
-                    b.Property<long>("SignCount");
+                b.Property<long>("SignCount");
 
-                    b.Property<string>("TenantId")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("TenantId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.Property<string>("UserId")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("UserId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.HasKey("Id");
+                b.HasKey("Id");
 
-                    b.HasIndex("CredentialId")
-                        .IsUnique();
+                b.HasIndex("CredentialId")
+                    .IsUnique();
 
-                    b.HasIndex("UserId");
+                b.HasIndex("UserId");
 
-                    b.ToTable("Credentials");
-                });
+                b.ToTable("Credentials");
+            });
 
-            modelBuilder.Entity("Accounts.Store.HouseholdDataKey", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasMaxLength(64);
+        modelBuilder.Entity("Accounts.Store.HouseholdDataKey", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(64);
 
-                    b.Property<DateTime>("CreatedAt");
+                b.Property<DateTime>("CreatedAt");
 
-                    b.Property<string>("MasterKeyId")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("MasterKeyId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.Property<DateTime?>("RewrappedAt");
+                b.Property<DateTime?>("RewrappedAt");
 
-                    b.Property<string>("TenantId")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("TenantId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.Property<byte[]>("WrappedKey")
-                        .IsRequired();
+                b.Property<byte[]>("WrappedKey")
+                    .IsRequired();
 
-                    b.HasKey("Id");
+                b.HasKey("Id");
 
-                    b.HasIndex("TenantId")
-                        .IsUnique();
+                b.HasIndex("TenantId")
+                    .IsUnique();
 
-                    b.ToTable("HouseholdDataKeys");
-                });
+                b.ToTable("HouseholdDataKeys");
+            });
 
-            modelBuilder.Entity("Accounts.Store.HouseholdKeyCheck", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasMaxLength(64);
+        modelBuilder.Entity("Accounts.Store.HouseholdKeyCheck", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(64);
 
-                    b.Property<DateTime>("CheckedAt");
+                b.Property<DateTime>("CheckedAt");
 
-                    b.Property<string>("Fingerprint")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("Fingerprint")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.Property<string>("Key")
-                        .IsRequired()
-                        .HasMaxLength(100);
+                b.Property<string>("Key")
+                    .IsRequired()
+                    .HasMaxLength(100);
 
-                    b.Property<string>("Reason")
-                        .HasMaxLength(300);
+                b.Property<string>("Reason")
+                    .HasMaxLength(300);
 
-                    b.Property<string>("State")
-                        .IsRequired()
-                        .HasMaxLength(16);
+                b.Property<string>("State")
+                    .IsRequired()
+                    .HasMaxLength(16);
 
-                    b.Property<string>("TenantId")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("TenantId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.HasKey("Id");
+                b.HasKey("Id");
 
-                    b.HasIndex("TenantId", "Key")
-                        .IsUnique();
+                b.HasIndex("TenantId", "Key")
+                    .IsUnique();
 
-                    b.ToTable("HouseholdKeyChecks");
-                });
+                b.ToTable("HouseholdKeyChecks");
+            });
 
-            modelBuilder.Entity("Accounts.Store.HouseholdSection", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasMaxLength(64);
+        modelBuilder.Entity("Accounts.Store.HouseholdSection", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(64);
 
-                    b.Property<string>("Document")
-                        .IsRequired();
+                b.Property<string>("Document")
+                    .IsRequired();
 
-                    b.Property<string>("Section")
-                        .IsRequired()
-                        .HasMaxLength(32);
+                b.Property<string>("Section")
+                    .IsRequired()
+                    .HasMaxLength(32);
 
-                    b.Property<string>("TenantId")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("TenantId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.Property<DateTime>("UpdatedAt");
+                b.Property<DateTime>("UpdatedAt");
 
-                    b.HasKey("Id");
+                b.HasKey("Id");
 
-                    b.HasIndex("TenantId", "Section")
-                        .IsUnique();
+                b.HasIndex("TenantId", "Section")
+                    .IsUnique();
 
-                    b.ToTable("HouseholdSections");
-                });
+                b.ToTable("HouseholdSections");
+            });
 
-            modelBuilder.Entity("Accounts.Store.Link", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasMaxLength(64);
+        modelBuilder.Entity("Accounts.Store.Link", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(64);
 
-                    b.Property<DateTime>("CreatedAt");
+                b.Property<DateTime>("CreatedAt");
 
-                    b.Property<string>("CreatedBy")
-                        .HasMaxLength(64);
+                b.Property<string>("CreatedBy")
+                    .HasMaxLength(64);
 
-                    b.Property<string>("DisplayName")
-                        .HasMaxLength(200);
+                b.Property<string>("DisplayName")
+                    .HasMaxLength(200);
 
-                    b.Property<DateTime>("ExpiresAt");
+                b.Property<DateTime>("ExpiresAt");
 
-                    b.Property<string>("Kind")
-                        .IsRequired()
-                        .HasMaxLength(16);
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(16);
 
-                    b.Property<string>("Role")
-                        .HasMaxLength(16);
+                b.Property<string>("Role")
+                    .HasMaxLength(16);
 
-                    b.Property<string>("TenantId")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("TenantId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.Property<string>("TokenHash")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("TokenHash")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.Property<DateTime?>("UsedAt");
+                b.Property<DateTime?>("UsedAt");
 
-                    b.Property<string>("UserId")
-                        .HasMaxLength(64);
+                b.Property<string>("UserId")
+                    .HasMaxLength(64);
 
-                    b.HasKey("Id");
+                b.HasKey("Id");
 
-                    b.HasIndex("TenantId");
+                b.HasIndex("TenantId");
 
-                    b.HasIndex("TokenHash")
-                        .IsUnique();
+                b.HasIndex("TokenHash")
+                    .IsUnique();
 
-                    b.HasIndex("UserId");
+                b.HasIndex("UserId");
 
-                    b.ToTable("Links");
-                });
+                b.ToTable("Links");
+            });
 
-            modelBuilder.Entity("Accounts.Store.LinkedIdentity", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasMaxLength(64);
+        modelBuilder.Entity("Accounts.Store.LinkedIdentity", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(64);
 
-                    b.Property<string>("Channel")
-                        .IsRequired()
-                        .HasMaxLength(32);
+                b.Property<string>("Channel")
+                    .IsRequired()
+                    .HasMaxLength(32);
 
-                    b.Property<DateTime>("CreatedAt");
+                b.Property<DateTime>("CreatedAt");
 
-                    b.Property<string>("Identity")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("Identity")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.Property<string>("TenantId")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("TenantId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.Property<string>("UserId")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("UserId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.HasKey("Id");
+                b.HasKey("Id");
 
-                    b.HasIndex("Channel", "Identity")
-                        .IsUnique();
+                b.HasIndex("Channel", "Identity")
+                    .IsUnique();
 
-                    b.HasIndex("UserId", "Channel")
-                        .IsUnique();
+                b.HasIndex("UserId", "Channel")
+                    .IsUnique();
 
-                    b.ToTable("LinkedIdentities");
-                });
+                b.ToTable("LinkedIdentities");
+            });
 
-            modelBuilder.Entity("Accounts.Store.Session", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasMaxLength(64);
+        modelBuilder.Entity("Accounts.Store.Mailbox", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(64);
 
-                    b.Property<DateTime>("CreatedAt");
+                b.Property<string>("Address")
+                    .IsRequired()
+                    .HasMaxLength(320);
 
-                    b.Property<string>("CredentialId")
-                        .HasMaxLength(64);
+                b.Property<DateTime?>("FailingSince");
 
-                    b.Property<string>("Device")
-                        .HasMaxLength(500);
+                b.Property<DateTime>("LastWorkedAt");
 
-                    b.Property<DateTime>("LastSeenAt");
+                b.Property<DateTime>("LinkedAt");
 
-                    b.Property<DateTime?>("RevokedAt");
+                b.Property<string>("Provider")
+                    .IsRequired()
+                    .HasMaxLength(32);
 
-                    b.Property<string>("TenantId")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<byte[]>("SignIn");
 
-                    b.Property<string>("TokenHash")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("Subject")
+                    .IsRequired()
+                    .HasMaxLength(255);
 
-                    b.Property<string>("UserId")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.Property<string>("TenantId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.HasKey("Id");
+                b.Property<string>("UserId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.HasIndex("CredentialId");
+                b.HasKey("Id");
 
-                    b.HasIndex("TokenHash")
-                        .IsUnique();
+                b.HasIndex("UserId", "Provider", "Subject")
+                    .IsUnique();
 
-                    b.HasIndex("UserId");
+                b.ToTable("Mailboxes");
+            });
 
-                    b.ToTable("Sessions");
-                });
+        modelBuilder.Entity("Accounts.Store.Session", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(64);
 
-            modelBuilder.Entity("Accounts.Store.Tenant", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasMaxLength(64);
+                b.Property<DateTime>("CreatedAt");
 
-                    b.Property<DateTime>("CreatedAt");
+                b.Property<string>("CredentialId")
+                    .HasMaxLength(64);
 
-                    b.Property<bool>("IsHome");
+                b.Property<string>("Device")
+                    .HasMaxLength(500);
 
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(200);
+                b.Property<DateTime>("LastSeenAt");
 
-                    b.Property<DateTime?>("SuspendedAt");
+                b.Property<DateTime?>("RevokedAt");
 
-                    b.HasKey("Id");
+                b.Property<string>("TenantId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.ToTable("Tenants");
-                });
+                b.Property<string>("TokenHash")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-            modelBuilder.Entity("Accounts.Store.TunnelCredential", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasMaxLength(64);
+                b.Property<string>("UserId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.Property<DateTime>("CreatedAt");
+                b.HasKey("Id");
 
-                    b.Property<string>("CredentialHash")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.HasIndex("CredentialId");
 
-                    b.Property<DateTime?>("RevokedAt");
+                b.HasIndex("TokenHash")
+                    .IsUnique();
 
-                    b.Property<string>("ServerName")
-                        .IsRequired()
-                        .HasMaxLength(63);
+                b.HasIndex("UserId");
 
-                    b.Property<string>("TenantId")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.ToTable("Sessions");
+            });
 
-                    b.HasKey("Id");
+        modelBuilder.Entity("Accounts.Store.Tenant", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(64);
 
-                    b.HasIndex("CredentialHash")
-                        .IsUnique();
+                b.Property<DateTime>("CreatedAt");
 
-                    b.HasIndex("TenantId");
+                b.Property<bool>("IsHome");
 
-                    b.ToTable("TunnelCredentials");
-                });
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(200);
 
-            modelBuilder.Entity("Accounts.Store.User", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasMaxLength(64);
+                b.Property<DateTime?>("SuspendedAt");
 
-                    b.Property<string>("AvatarUrl")
-                        .HasMaxLength(2000);
+                b.HasKey("Id");
 
-                    b.Property<DateTime>("CreatedAt");
+                b.ToTable("Tenants");
+            });
 
-                    b.Property<DateTime?>("DisabledAt");
+        modelBuilder.Entity("Accounts.Store.TunnelCredential", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(64);
 
-                    b.Property<string>("DisplayName")
-                        .IsRequired()
-                        .HasMaxLength(200);
+                b.Property<DateTime>("CreatedAt");
 
-                    b.Property<bool>("IsOperator");
+                b.Property<string>("CredentialHash")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.Property<bool>("ReadsSugaryLogs");
+                b.Property<DateTime?>("RevokedAt");
 
-                    b.Property<string>("Role")
-                        .IsRequired()
-                        .HasMaxLength(16);
+                b.Property<string>("ServerName")
+                    .IsRequired()
+                    .HasMaxLength(63);
 
-                    b.Property<bool>("SeesAllConversations");
+                b.Property<string>("TenantId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-                    b.Property<string>("TenantId")
-                        .IsRequired()
-                        .HasMaxLength(64);
+                b.HasKey("Id");
 
-                    b.Property<bool>("UsesSugary");
+                b.HasIndex("CredentialHash")
+                    .IsUnique();
 
-                    b.Property<bool>("UsesWebChat");
+                b.HasIndex("TenantId");
 
-                    b.HasKey("Id");
+                b.ToTable("TunnelCredentials");
+            });
 
-                    b.HasIndex("TenantId");
+        modelBuilder.Entity("Accounts.Store.User", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(64);
 
-                    b.ToTable("Users");
-                });
+                b.Property<string>("AvatarUrl")
+                    .HasMaxLength(2000);
 
-            modelBuilder.Entity("Accounts.Store.AdminChange", b =>
-                {
-                    b.HasOne("Accounts.Store.User", null)
-                        .WithMany()
-                        .HasForeignKey("ActorUserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                b.Property<DateTime>("CreatedAt");
 
-                    b.HasOne("Accounts.Store.Tenant", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
+                b.Property<DateTime?>("DisabledAt");
 
-            modelBuilder.Entity("Accounts.Store.AgentVersion", b =>
-                {
-                    b.HasOne("Accounts.Store.User", null)
-                        .WithMany()
-                        .HasForeignKey("ReplacedBy")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                b.Property<string>("DisplayName")
+                    .IsRequired()
+                    .HasMaxLength(200);
 
-                    b.HasOne("Accounts.Store.Tenant", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
+                b.Property<bool>("IsOperator");
 
-            modelBuilder.Entity("Accounts.Store.BoundChat", b =>
-                {
-                    b.HasOne("Accounts.Store.Tenant", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
+                b.Property<bool>("ReadsSugaryLogs");
 
-            modelBuilder.Entity("Accounts.Store.Credential", b =>
-                {
-                    b.HasOne("Accounts.Store.User", null)
-                        .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
+                b.Property<string>("Role")
+                    .IsRequired()
+                    .HasMaxLength(16);
 
-            modelBuilder.Entity("Accounts.Store.HouseholdDataKey", b =>
-                {
-                    b.HasOne("Accounts.Store.Tenant", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
+                b.Property<bool>("SeesAllConversations");
 
-            modelBuilder.Entity("Accounts.Store.HouseholdKeyCheck", b =>
-                {
-                    b.HasOne("Accounts.Store.Tenant", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
+                b.Property<string>("TenantId")
+                    .IsRequired()
+                    .HasMaxLength(64);
 
-            modelBuilder.Entity("Accounts.Store.HouseholdSection", b =>
-                {
-                    b.HasOne("Accounts.Store.Tenant", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
+                b.Property<bool>("UsesSugary");
 
-            modelBuilder.Entity("Accounts.Store.Link", b =>
-                {
-                    b.HasOne("Accounts.Store.Tenant", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                b.Property<bool>("UsesWebChat");
 
-                    b.HasOne("Accounts.Store.User", null)
-                        .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Restrict);
-                });
+                b.HasKey("Id");
 
-            modelBuilder.Entity("Accounts.Store.LinkedIdentity", b =>
-                {
-                    b.HasOne("Accounts.Store.User", null)
-                        .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
+                b.HasIndex("TenantId");
 
-            modelBuilder.Entity("Accounts.Store.Session", b =>
-                {
-                    b.HasOne("Accounts.Store.Credential", null)
-                        .WithMany()
-                        .HasForeignKey("CredentialId")
-                        .OnDelete(DeleteBehavior.Restrict);
+                b.ToTable("Users");
+            });
 
-                    b.HasOne("Accounts.Store.User", null)
-                        .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
+        modelBuilder.Entity("Accounts.Store.AdminChange", b =>
+            {
+                b.HasOne("Accounts.Store.User", null)
+                    .WithMany()
+                    .HasForeignKey("ActorUserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
 
-            modelBuilder.Entity("Accounts.Store.TunnelCredential", b =>
-                {
-                    b.HasOne("Accounts.Store.Tenant", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
+                b.HasOne("Accounts.Store.Tenant", null)
+                    .WithMany()
+                    .HasForeignKey("TenantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
 
-            modelBuilder.Entity("Accounts.Store.User", b =>
-                {
-                    b.HasOne("Accounts.Store.Tenant", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
+        modelBuilder.Entity("Accounts.Store.AgentVersion", b =>
+            {
+                b.HasOne("Accounts.Store.User", null)
+                    .WithMany()
+                    .HasForeignKey("ReplacedBy")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Accounts.Store.Tenant", null)
+                    .WithMany()
+                    .HasForeignKey("TenantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Accounts.Store.BoundChat", b =>
+            {
+                b.HasOne("Accounts.Store.Tenant", null)
+                    .WithMany()
+                    .HasForeignKey("TenantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Accounts.Store.Credential", b =>
+            {
+                b.HasOne("Accounts.Store.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Accounts.Store.HouseholdDataKey", b =>
+            {
+                b.HasOne("Accounts.Store.Tenant", null)
+                    .WithMany()
+                    .HasForeignKey("TenantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Accounts.Store.HouseholdKeyCheck", b =>
+            {
+                b.HasOne("Accounts.Store.Tenant", null)
+                    .WithMany()
+                    .HasForeignKey("TenantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Accounts.Store.HouseholdSection", b =>
+            {
+                b.HasOne("Accounts.Store.Tenant", null)
+                    .WithMany()
+                    .HasForeignKey("TenantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Accounts.Store.Link", b =>
+            {
+                b.HasOne("Accounts.Store.Tenant", null)
+                    .WithMany()
+                    .HasForeignKey("TenantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Accounts.Store.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("Accounts.Store.LinkedIdentity", b =>
+            {
+                b.HasOne("Accounts.Store.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Accounts.Store.Mailbox", b =>
+            {
+                b.HasOne("Accounts.Store.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Accounts.Store.Session", b =>
+            {
+                b.HasOne("Accounts.Store.Credential", null)
+                    .WithMany()
+                    .HasForeignKey("CredentialId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("Accounts.Store.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Accounts.Store.TunnelCredential", b =>
+            {
+                b.HasOne("Accounts.Store.Tenant", null)
+                    .WithMany()
+                    .HasForeignKey("TenantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Accounts.Store.User", b =>
+            {
+                b.HasOne("Accounts.Store.Tenant", null)
+                    .WithMany()
+                    .HasForeignKey("TenantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
 #pragma warning restore 612, 618
-        }
     }
 }

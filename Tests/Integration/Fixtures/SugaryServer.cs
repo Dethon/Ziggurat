@@ -486,33 +486,7 @@ public sealed class SugaryServer : IAsyncDisposable
             eof = chunk["eof"]!.GetValue<bool>();
         }
 
-        return await ParquetRowsAsync(bytes.ToArray());
-    }
-
-    // Parquet's bytes opened by DuckDB as any Parquet file: every value as text, times on UTC's clock.
-    public static async Task<IReadOnlyList<string?[]>> ParquetRowsAsync(byte[] bytes)
-    {
-        var file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"sugary-{Guid.NewGuid():N}.parquet");
-        await File.WriteAllBytesAsync(file, bytes);
-        try
-        {
-            await using var connection = new DuckDB.NET.Data.DuckDBConnection("DataSource=:memory:;threads=1;async_threads=1");
-            await connection.OpenAsync();
-            await using var command = connection.CreateCommand();
-            command.CommandText = $"SET TimeZone = 'UTC'; select columns(*)::varchar from read_parquet('{file}')";
-            await using var reader = await command.ExecuteReaderAsync();
-            var rows = new List<string?[]>();
-            while (await reader.ReadAsync())
-            {
-                rows.Add([.. Enumerable.Range(0, reader.FieldCount).Select(i => reader.IsDBNull(i) ? null : reader.GetString(i))]);
-            }
-
-            return rows;
-        }
-        finally
-        {
-            File.Delete(file);
-        }
+        return await ParquetRows.OfAsync(bytes.ToArray());
     }
 
     public async Task<IReadOnlyList<string>> GlobAsync(string pattern, string basePath = "")

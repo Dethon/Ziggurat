@@ -1,10 +1,10 @@
-# web-browsing — description 121 / 130 tokens, body 2833 / 2840 tokens, served by mcp-websearch
+# web-browsing — description 126 / 130 tokens, body 2833 / 2840 tokens, served by mcp-websearch
 
 ================================================================================================
 
 ---
 name: web-browsing
-description: Any task on the web: searching for something, reading a page or its pictures, filling or submitting a form, navigating a site, or checking an account of the person's on a site ("look up how long the gazpacho rests", "book a place on that course", "has my order shipped"). The tools at a glance, the read-then-act workflow, chaining actions from a snapshot's refs, browsing as the person and handing them a login, error recovery, and how a written or spoken answer cites what it found.
+description: Any task on the web: searching for something, reading a page or its pictures, filling or submitting a form, navigating a site, or checking an account of the person's on a site, though never their email where a `mail` skill is offered ("look up how long the gazpacho rests", "book a place on that course", "has my order shipped"). The tools at a glance, the read-then-act workflow, browsing as the person and handing them a login, error recovery, and how a written or spoken answer cites what it found.
 ---
 
 ### Tools at a glance

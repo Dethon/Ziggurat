@@ -28,6 +28,12 @@ public static class InternalCallers
     // person's channel: tunnel credentials are what it may ask about, and nothing else may.
     public const string Agent = "agent";
 
+    // The mail server, which alone is lent a way into the mailboxes people linked. Of a household it asks the zone alone.
+    public const string Mail = "mcp-mail";
+
+    // Not a channel either: what the mail server asks about, in the same table for the same reason.
+    public const string Mailboxes = "mailboxes";
+
     // Not a channel: what the relay asks about, kept in the same table so a channel server's
     // credential is refused it as it is refused another channel.
     public const string Tunnels = "tunnels";
@@ -65,6 +71,7 @@ public static class InternalCallers
         [Telegram] = [TelegramLinks.Channel],
         [Voice] = [ChannelIds.Voice],
         [Agent] = [Tunnels],
+        [Mail] = [Mailboxes],
         [HouseholdServer] = [ChannelIds.Voice],
         // Sugary asks whether the session that subscribed a phone still lives, before a reminder.
         [Sugary] = [SugaryChannel],
@@ -90,6 +97,7 @@ public static class InternalCallers
             HouseholdConfigProtocol.SugaryOffView
         ],
         [Timers] = [HouseholdConfigProtocol.SettingsView],
+        [Mail] = [HouseholdConfigProtocol.SettingsView],
         // Only the household's own agents build apps: the apps server checks a turn's agent against them.
         // The spaces say which of its apps the household shares (app spaces), so every member may open one
         // and none is deleted while shared. The app asks say how many asks a day each app may send, the app

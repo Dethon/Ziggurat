@@ -71,6 +71,9 @@ public sealed class SuspensionCoverageTests
             "exempt: only the names of a box's models are discovered with it, and the turns that would run on them are refused",
         ["/accounts/internal/household-config/telegram-bots"] =
             "exempt: the bots are polled, and whoever writes to one is resolved on every message, which is refused",
+        ["/accounts/internal/mailboxes/linked"] =
+            "says it: names a suspended household's mailboxes as stopped, which the mail server then leaves alone and keeps",
+        ["/accounts/internal/mailboxes/access"] = "refuses: MailboxRefusal.Stopped (LinkedMailboxTests)",
         ["/accounts/internal/household-config-seed"] = "exempt: the household migration's, run by the operator",
         ["/accounts/internal/household-import"] = "exempt: the household migration's, run by the operator"
     };

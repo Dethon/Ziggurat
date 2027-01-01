@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs;
@@ -90,6 +91,7 @@ public static class EvalRun
 
             recording.Reply = response.Text;
             recording.Answer = Answer(response.Messages);
+            recording.Steps = Steps(response.Messages);
         }
         catch (Exception ex) when (ex is OperationCanceledException or TaskCanceledException
                                    && cancellation.IsCancellationRequested)
@@ -216,6 +218,16 @@ public static class EvalRun
         messages
             .LastOrDefault(message => message.Role == ChatRole.Assistant && !string.IsNullOrWhiteSpace(message.Text))
             ?.Text;
+
+    public static IReadOnlyList<TurnStep> Steps(IEnumerable<ChatMessage> messages) =>
+    [
+        .. messages.Where(message => message.Role == ChatRole.Assistant).SelectMany(message => message.Contents).Select(content => content switch
+        {
+            TextContent { Text.Length: > 0 } text => new TurnStep(text.Text),
+            FunctionCallContent call => new TurnStep("", call.Name, JsonSerializer.Serialize(call.Arguments)),
+            _ => null
+        }).OfType<TurnStep>()
+    ];
 
     private static ChatMessage Decorate(ChatMessage message, Scenario scenario, DateTimeOffset at)
     {

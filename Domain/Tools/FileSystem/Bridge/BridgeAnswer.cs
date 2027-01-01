@@ -9,7 +9,11 @@ public abstract record BridgeAnswer<T>
 {
     private BridgeAnswer() { }
 
-    public sealed record Ok(T Value) : BridgeAnswer<T>;
+    public sealed record Ok(T Value) : BridgeAnswer<T>
+    {
+        // What the mount said of a change it made, kept beside it in the change list. A syscall cannot carry it.
+        public string? Note { get; init; }
+    }
 
     public sealed record Refused(string Errno, ToolErrorResult? Error) : BridgeAnswer<T>;
 

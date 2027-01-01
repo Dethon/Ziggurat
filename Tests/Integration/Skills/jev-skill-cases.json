@@ -35,5 +35,11 @@
   { "request": "explícame qué es un agujero negro", "skills": [] },
   { "request": "¿qué dice mi nota sobre el gazpacho?", "skills": [] },
   { "request": "what did I tell you about my sister?", "skills": [] },
-  { "request": "tell me a joke", "skills": [] }
+  { "request": "tell me a joke", "skills": [] },
+  { "request": "¿quién me llena más la bandeja de entrada?", "skills": ["mail"] },
+  { "request": "¿tengo algún correo del banco sin leer?", "skills": ["mail"] },
+  { "request": "respóndele a Ana que el jueves me viene bien", "skills": ["mail"] },
+  { "request": "any mail from the school this week?", "skills": ["mail"] },
+  { "request": "de ahora en adelante, las facturas que lleguen a su carpeta", "skills": ["mail"] },
+  { "request": "¿ha salido ya mi pedido de la zapatería?", "skills": ["web-browsing"] }
 ]

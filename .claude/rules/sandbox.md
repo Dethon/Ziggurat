@@ -15,7 +15,7 @@ paths:
 
 Launcher, daemon and action helper: `sandbox-runtime/CLAUDE.md`; commit and cache rules: `sandbox-runtime/src/vfs/core.rs`'s header.
 
-- **Kept in step by hand**: `Domain/Channels/ConversationKey.cs` and `protocol.rs`; `WorkspaceDir`/`WorkspacesDir` and `sandbox-launcher.rs`; `ServedMount.Root` and the launcher's `MOUNTPOINT`; DuckDB's version and the Sugary server's. A tool bump changes the version and both per-arch SHA-256s; Node stays an LTS that bundles corepack.
+- **Kept in step by hand**: `Domain/Channels/ConversationKey.cs` and `protocol.rs`; `WorkspaceDir`/`WorkspacesDir` and `sandbox-launcher.rs`; `ServedMount.Root` and the launcher's `MOUNTPOINT`; DuckDB's version and `Mcp.Tables`'. A tool bump changes the version and both per-arch SHA-256s; Node stays an LTS that bundles corepack.
 - The AppArmor profile is **installed on the host by hand**; `docker-default` denies every mount, and prod enforces it.
 - **A command's environment is an allowlist** (`CommandEnvironment.Minimal`), so a secret added to the server later stays out. The call token never goes in argv or environment.
 - **A network of its own**: no other kit service joins `sandbox`, or a command could forge the identity headers the proxy's servers believe.

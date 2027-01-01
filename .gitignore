@@ -13,6 +13,8 @@ TenantKit/satellites.env
 Agent/.signing
 # The apps server's volume on a host run (scripts/run-local.sh).
 /McpServerApps/.data/
+# The mail server's index on a host run.
+/McpServerMail/.data/
 .idea
 .playwright-mcp
 temp

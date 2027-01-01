@@ -4,6 +4,7 @@ using Domain.Prompts;
 using Domain.Tools.Downloads.Vfs;
 using Domain.Tools.FileSystem;
 using Domain.Tools.HomeAssistant.Vfs;
+using Domain.Tools.Mail.Vfs;
 using Domain.Tools.Printing.Vfs;
 using Domain.Tools.Scheduling.Vfs;
 using Domain.Tools.Sugary.Vfs;
@@ -25,7 +26,7 @@ namespace Tests.Unit.Domain.Prompts;
 // turn dies somewhere else entirely. These walk the prompts against the code they describe.
 public class PromptStalenessTests
 {
-    // Mount roots that exist. The first eight are the filesystems' own names; then /watchers, a mount
+    // Mount roots that exist. The first nine are the filesystems' own names; then /watchers, a mount
     // point several filesystems share (the home's watches among them); the last two are the disk
     // roots their servers construct by name (`McpServerVault`, `McpServerSandbox`), which is a
     // deployment's choice rather than a constant here.
@@ -37,6 +38,7 @@ public class PromptStalenessTests
         PrinterQueueFileSystem.Name,
         MediaLibraryDiskFileSystem.Name,
         SugaryFileSystem.Name,
+        MailFileSystem.Name,
         AppsFileSystem.Name,
         WebFilesFileSystem.Name,
         Watchers.MountPoint[1..],

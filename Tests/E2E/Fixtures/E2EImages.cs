@@ -44,7 +44,7 @@ internal static class E2EImages
 
     // Her app is built into this image from Sugary.Client by a node stage, so an edit to the app
     // has to rebuild it as an edit to the server does.
-    internal static E2EImageSpec McpSugary { get; } = OnBaseSdk("mcp-sugary", "McpServerSugary", "Sugary.Client");
+    internal static E2EImageSpec McpSugary { get; } = OnBaseSdk("mcp-sugary", "McpServerSugary", "Mcp.Tables", "Sugary.Client");
 
     // The apps server, which WebChat's space switcher lists a person's apps from and whose origins the
     // app spaces collection opens.

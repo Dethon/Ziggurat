@@ -31,7 +31,29 @@
                         {
                             <div class="approval-screen">@reason</div>
                         }
-                        @if (request.Arguments.Count > 0)
+                        @* What the call would do, in place of the arguments, which are what the model said of it. *@
+                        @if (request.Shows is { } shows)
+                        {
+                            <div class="approval-preview" data-testid="approval-preview">
+                                <div class="approval-does">@shows.Does</div>
+                                @foreach (var fact in shows.Facts)
+                                {
+                                    <div class="argument">
+                                        <span class="argument-key">@fact.Name:</span>
+                                        <span class="argument-value">@fact.Value</span>
+                                    </div>
+                                }
+                                @if (shows.Text is { Length: > 0 } text)
+                                {
+                                    <div class="approval-text" dir="auto">@text</div>
+                                }
+                                @if (shows.LeftOut > 0)
+                                {
+                                    <div class="approval-left-out">@CallPreview.NotShown(shows.LeftOut)</div>
+                                }
+                            </div>
+                        }
+                        else if (request.Arguments.Count > 0)
                         {
                             <div class="tool-arguments">
                                 @foreach (var (key, value) in request.Arguments)
@@ -55,9 +77,12 @@
                     <button class="btn btn-reject" @onclick="HandleReject" disabled="@_isResponding">
                         Reject
                     </button>
-                    <button class="btn btn-always" @onclick="HandleAlways" disabled="@_isResponding">
-                        Always Approve
-                    </button>
+                    @if (_card.MayRemember)
+                    {
+                        <button class="btn btn-always" @onclick="HandleAlways" disabled="@_isResponding">
+                            Always Approve
+                        </button>
+                    }
                     <button class="btn btn-approve" @onclick="HandleApprove" disabled="@_isResponding">
                         Approve
                     </button>

@@ -133,6 +133,7 @@
                 "http://mcp-sugary:8080/mcp",
                 "http://mcp-idealista:8080/mcp",
                 "http://mcp-apps:8080/mcp",
+                "http://mcp-mail:8080/mcp",
                 "vault",
                 "sandbox",
                 "websearch",

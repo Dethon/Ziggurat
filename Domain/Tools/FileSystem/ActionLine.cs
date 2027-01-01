@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Domain.Tools.FileSystem;
 
@@ -9,8 +10,13 @@ namespace Domain.Tools.FileSystem;
 //   model's line even where bash would do more with it (`[255,0,0]` stays as typed), unless Problem says why not.
 //   BareAction asks whether these are exactly the words bash would pass (AsBash), or leaves the line to the sandbox.
 // OneLine: no word holds a line break, which bash keeps inside single quotes.
-public sealed record ActionLine(IReadOnlyList<string> Words, string? Problem, bool AsBash, bool OneLine)
+public sealed partial record ActionLine(IReadOnlyList<string> Words, string? Problem, bool AsBash, bool OneLine)
 {
+    // A message's key (MailNames.KeyOf), typed bare. bash keeps `~name` as it stands where nobody logs in by that name, and
+    // no user of the sandbox has one a key could be.
+    [GeneratedRegex(@"\G~k[0-9a-z]+(?!\S)", RegexOptions.CultureInvariant)]
+    private static partial Regex MessageKey();
+
     public static ActionLine Read(string line)
     {
         var words = new List<string>();
@@ -77,7 +83,7 @@ public sealed record ActionLine(IReadOnlyList<string> Words, string? Problem, bo
 
                 default:
                     // A comment only where a word begins; inside one it is a character like any other.
-                    asBash &= IsPlain(c) || (c == '#' && !starts);
+                    asBash &= IsPlain(c) || (c == '#' && !starts) || (starts && MessageKey().IsMatch(line, i));
                     problem ??= BeginsShellSyntax(c, word) ? NoShell(ShellSyntax(line, i - word.Length)) : null;
                     word.Append(c);
                     endsBare = true;

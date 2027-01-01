@@ -36,6 +36,7 @@ public class HealthTileConformanceTests
                 ["accounts-volume"] = RunsOnce,
                 ["mcp-sugary-volume"] = RunsOnce,
                 ["mcp-apps-volume"] = RunsOnce,
+                ["mcp-mail-volume"] = RunsOnce,
                 ["household-migration"] = RunsOnce
             },
             [Kit] = new Dictionary<string, string>

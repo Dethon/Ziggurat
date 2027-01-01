@@ -29,6 +29,10 @@ internal static class PageMarks
     // children of its own on the copy.
     public const string Named = "data-ziggurat-named";
 
+    // On a table that places what is in it and is none, and on each of its rows and cells: they are read as the lines and
+    // the parts of a line they are seen as.
+    public const string Layout = "data-ziggurat-layout";
+
     // Null where the mark does not say, and it is as what is around it.
     public static bool? IsHidden(IElement element) =>
         element.GetAttribute(Hidden) is { } mark ? mark != Shown : null;

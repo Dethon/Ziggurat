@@ -191,6 +191,9 @@ internal sealed class PageText
         {
             case "SCRIPT" or "STYLE" or "NOSCRIPT":
                 break;
+            case var tag when element.HasAttribute(PageMarks.Layout):
+                Apart(tag switch { "TABLE" => Gap.Paragraph, "TR" => Gap.Line, _ => Gap.Space }, () => ReadWithin(element));
+                break;
             case ['H', >= '1' and <= '6'] heading:
                 Apart(Gap.Paragraph, () => ReadHeading(_shape == Shape.Page ? new string('#', heading[1] - '0') + " " : "", element));
                 break;

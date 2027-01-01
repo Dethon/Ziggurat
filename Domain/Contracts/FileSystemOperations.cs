@@ -51,23 +51,23 @@ public static class FileSystemOperations
     [
         Op("fs_read", nameof(FileSystemBackendBase.ReadAsync), typeof(FsReadResult),
             VfsFileReadTool.Key, VfsFileReadTool.Name),
-        Op("fs_create", nameof(FileSystemBackendBase.CreateAsync), typeof(FsCreateResult),
+        Op(Create, nameof(FileSystemBackendBase.CreateAsync), typeof(FsCreateResult),
             VfsTextCreateTool.Key, VfsTextCreateTool.Name, changes: true),
-        Op("fs_edit", nameof(FileSystemBackendBase.EditAsync), typeof(FsEditResult),
+        Op(Edit, nameof(FileSystemBackendBase.EditAsync), typeof(FsEditResult),
             VfsTextEditTool.Key, VfsTextEditTool.Name, changes: true),
         Op("fs_glob", nameof(FileSystemBackendBase.GlobAsync), typeof(FsGlobResult),
             VfsGlobFilesTool.Key, VfsGlobFilesTool.Name),
         Op("fs_search", nameof(FileSystemBackendBase.SearchAsync), typeof(FsSearchResult),
             VfsTextSearchTool.Key, VfsTextSearchTool.Name),
-        Op("fs_move", nameof(FileSystemBackendBase.MoveAsync), typeof(FsMoveResult),
+        Op(Move, nameof(FileSystemBackendBase.MoveAsync), typeof(FsMoveResult),
             VfsMoveTool.Key, VfsMoveTool.Name, changes: true),
-        Op("fs_copy", nameof(FileSystemBackendBase.CopyAsync), typeof(FsCopyResult),
+        Op(Copy, nameof(FileSystemBackendBase.CopyAsync), typeof(FsCopyResult),
             VfsCopyTool.Key, VfsCopyTool.Name, changes: true),
-        Op("fs_delete", nameof(FileSystemBackendBase.DeleteAsync), typeof(FsRemoveResult),
+        Op(Delete, nameof(FileSystemBackendBase.DeleteAsync), typeof(FsRemoveResult),
             VfsRemoveTool.Key, VfsRemoveTool.Name, changes: true),
         Op("fs_info", nameof(FileSystemBackendBase.InfoAsync), typeof(FsInfoResult),
             VfsFileInfoTool.Key, VfsFileInfoTool.Name),
-        Op("fs_exec", nameof(FileSystemBackendBase.ExecAsync), typeof(FsExecResult),
+        Op(Exec, nameof(FileSystemBackendBase.ExecAsync), typeof(FsExecResult),
             VfsExecTool.Key, VfsExecTool.Name, changes: true),
         Op("fs_query", nameof(FileSystemBackendBase.QueryAsync), typeof(FsQueryResult),
             VfsQueryTool.Key, VfsQueryTool.Name),
@@ -76,14 +76,26 @@ public static class FileSystemOperations
             changes: true),
 
         // Transfer machinery like the two above, so it has no tool key and no capability: the model
-        // never calls it, and it appears in no mount's capability list. It is also the one operation
+        // never calls it, and it appears in no mount's capability list. It is also an operation
         // whose override means the opposite of every other's — see FileSystemBackendBase.
-        Op(MoveOutCheck, nameof(FileSystemBackendBase.MoveOutCheckAsync), typeof(FsMoveOutCheckResult))
+        Op(MoveOutCheck, nameof(FileSystemBackendBase.MoveOutCheckAsync), typeof(FsMoveOutCheckResult)),
+
+        // The agent's own as well: asked of a call its person is asked about each time, before they are.
+        Op(Preview, nameof(FileSystemBackendBase.PreviewAsync), typeof(FsPreviewResult))
     ];
+
+    // Those a mount is asked about before they are made (AskedCall).
+    public const string Create = "fs_create";
+    public const string Edit = "fs_edit";
+    public const string Move = "fs_move";
+    public const string Copy = "fs_copy";
+    public const string Delete = "fs_delete";
+    public const string Exec = "fs_exec";
 
     // Named once because three places have to agree on it: the list, the registrar's wiring table
     // and the proxy, which asks whether its client advertised this one tool.
     public const string MoveOutCheck = "fs_move_out_check";
+    public const string Preview = "fs_preview";
 
     public static readonly IReadOnlySet<string> ToolNames =
         All.Select(o => o.ToolName).ToHashSet(StringComparer.Ordinal);

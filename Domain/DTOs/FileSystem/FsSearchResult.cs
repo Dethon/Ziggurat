@@ -24,6 +24,9 @@ public sealed record FsSearchResult
 
     public required IReadOnlyList<FsSearchFileResult> Results { get; init; }
 
+    // What the numbers beside it do not say: what else there is and how to ask for it, or how old what was searched is.
+    public string? Note { get; init; }
+
     // As on the glob result: the filesystems of a shared mount point that did not answer this search, by name.
     public IReadOnlyList<string>? Unavailable { get; init; }
 }

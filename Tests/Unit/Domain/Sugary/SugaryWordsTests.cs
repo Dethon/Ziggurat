@@ -4,7 +4,7 @@ using Domain.DTOs.Sugary;
 using Domain.Prompts;
 using Domain.Tools.Sugary;
 using Domain.Tools.Sugary.Vfs;
-using McpServerSugary.Tables;
+using Mcp.Tables;
 using Moq;
 using Shouldly;
 

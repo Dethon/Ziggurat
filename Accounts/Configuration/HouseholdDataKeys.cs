@@ -3,6 +3,7 @@ using System.Text;
 using Accounts.Settings;
 using Accounts.Store;
 using Domain.Security.Sealing;
+using Microsoft.EntityFrameworkCore;
 
 namespace Accounts.Configuration;
 
@@ -55,7 +56,20 @@ public sealed class HouseholdDataKeys
             $"household {row.TenantId}'s data key does not open under the master key {MasterKeyId}");
     }
 
-    public (HouseholdDataKey Row, SealingKey Key) Mint(string householdId, DateTimeOffset now)
+    // The household's key, to seal or open with; one with none yet has it minted, and kept by the caller's own save.
+    public async Task<SealingKey> OfAsync(AccountsDbContext db, string householdId, DateTimeOffset now, CancellationToken ct)
+    {
+        if (await db.HouseholdDataKeys.SingleOrDefaultAsync(k => k.TenantId == householdId, ct) is { } row)
+        {
+            return Open(row);
+        }
+
+        var (minted, key) = Mint(householdId, now);
+        db.HouseholdDataKeys.Add(minted);
+        return key;
+    }
+
+    private (HouseholdDataKey Row, SealingKey Key) Mint(string householdId, DateTimeOffset now)
     {
         var master = Master();
         var key = SealingKey.Generate();

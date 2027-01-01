@@ -16,9 +16,9 @@ public record ApprovalAsk(
 {
     public Account? Asker => Principal.Of(Turn)?.Account;
 
-    // Whether its asker waiving the conversation's approvals answers it: somebody has to be asking, and a call
-    // as them on a site is asked about all the same.
-    public bool Waivable => Asker is not null && !Requests.Any(r => r.ActsAsPerson);
+    // Whether its asker waiving the conversation's approvals answers it: somebody has to be asking, and some calls
+    // are asked about all the same.
+    public bool Waivable => Asker is not null && Requests.All(r => r.IsWaivable);
 
     public static ApprovalAsk For(
         string conversationId, IReadOnlyList<ToolApprovalRequest> requests, ConversationContext? turn) =>

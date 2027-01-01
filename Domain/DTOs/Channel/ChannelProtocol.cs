@@ -112,6 +112,10 @@ public static class ChannelProtocol
     // transport removes it from every call it sends.
     public const string DelegateMetaKey = "com.herfluffness/delegate";
 
+    // _meta key under which a call its person was asked about each time carries what they were shown and said yes to
+    // (FsPreviewResult.Agrees). The agent's to write alone: nothing a model says reaches a call's _meta.
+    public const string AgreedMetaKey = "com.herfluffness/agreed";
+
     // The two tools a server that keeps delegations answers the agent's operator commands with
     // (IDelegationStore): listed and replaced, never seen by a model.
     public const string ListDelegationsTool = "delegations_list";

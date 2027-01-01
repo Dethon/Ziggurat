@@ -250,3 +250,30 @@ public sealed class AgentVersion
     public required string ReplacedBy { get; init; }
     public DateTimeOffset ReplacedAt { get; init; }
 }
+
+// A mailbox somebody linked (.claude/rules/mailboxes.md): whose it is, what its provider calls the account, and its
+// sign-in, sealed for this row. The row is the mailbox for as long as it stays linked, so linking the same
+// account again mends it in place.
+public sealed class Mailbox
+{
+    public required string Id { get; init; }
+    public required string TenantId { get; init; }
+    public required string UserId { get; init; }
+
+    // One of MailProviders.
+    public required string Provider { get; init; }
+
+    // The provider's own name for the account, which its address may change under.
+    public required string Subject { get; init; }
+
+    public required string Address { get; set; }
+
+    // None once the provider ended it: only the person linking it again mends that.
+    public byte[]? SignIn { get; set; }
+
+    public DateTimeOffset LinkedAt { get; set; }
+    public DateTimeOffset LastWorkedAt { get; set; }
+
+    // Since when it could not be opened, none while it can.
+    public DateTimeOffset? FailingSince { get; set; }
+}

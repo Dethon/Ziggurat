@@ -182,6 +182,24 @@ public class EvalRunChannelTurnTests
         turn.GetResponseFormat().ShouldBeNull();
     }
 
+    [Fact]
+    public void Steps_AreWhatItWroteAndCalled_InTheirOrder()
+    {
+        var messages = new List<ChatMessage>
+        {
+            new(ChatRole.Assistant,
+            [
+                new TextContent("37 filed"),
+                new FunctionCallContent("1", "domain__filesystem__exec", new Dictionary<string, object?> { ["command"] = "./send" })
+            ]),
+            new(ChatRole.Tool, [new FunctionResultContent("1", "ok")]),
+            new(ChatRole.Assistant, "sent")
+        };
+
+        EvalRun.Steps(messages).ShouldBe(
+            [new TurnStep("37 filed"), new TurnStep("", "domain__filesystem__exec", """{"command":"./send"}"""), new TurnStep("sent")]);
+    }
+
     // The channel's own rule: the reply is the last message that said anything. A turn that
     // writes a line, calls a tool and then answers sends two messages, and only the last is read.
     [Fact]

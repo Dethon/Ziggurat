@@ -14,6 +14,9 @@ public sealed record VfsChange
     // Where a move went; the other operations have one path.
     public string? Destination { get; init; }
 
+    // What the mount says of a change it made: how it is undone.
+    public string? Note { get; init; }
+
     // The mount's own refusal, exactly the envelope the matching tool call would have answered.
     public JsonObject? Error { get; init; }
 

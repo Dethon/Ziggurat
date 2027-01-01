@@ -41,7 +41,8 @@
         "Local: MCP Channel Voice",
         "Local: MCP Scheduling",
         "Local: MCP Printer",
-        "Local: MCP Timers"
+        "Local: MCP Timers",
+        "Local: MCP Mail"
       ],
       "preLaunchTask": "build-all-local",
       "stopAll": true
@@ -267,6 +268,7 @@
         "CALLERS__mcp-channel-voice": "local-mcp-secret",
         "CALLERS__agent": "local-mcp-secret",
         "CALLERS__mcp-apps": "local-mcp-secret",
+        "CALLERS__mcp-mail": "local-mcp-secret",
         "ASPNETCORE_ENVIRONMENT": "Local",
         "ASPNETCORE_URLS": "http://localhost:5004"
       }
@@ -461,6 +463,23 @@
         "ASPNETCORE_URLS": "http://localhost:6016",
         "VoiceHub__BaseUrl": "http://localhost:6015",
         "Agent__BaseUrl": "http://localhost:5000"
+      }
+    },
+    {
+      "name": "Local: MCP Mail",
+      "type": "coreclr",
+      "request": "launch",
+      "program": "${workspaceFolder}/McpServerMail/bin/Debug/net11.0/McpServerMail.dll",
+      "cwd": "${workspaceFolder}/McpServerMail",
+      "env": {
+        "DOTNET_ENVIRONMENT": "Local",
+        "MCP__SHAREDSECRET": "local-mcp-secret",
+        "MCP__SECRETS__localhost": "local-mcp-secret",
+        "MCP__AUDIENCE": "localhost",
+        "MCP__AGENTKEYSURL": "http://localhost:5000/internal/jwks",
+        "ASPNETCORE_URLS": "http://localhost:6020",
+        "Accounts__BaseUrl": "http://localhost:5004",
+        "DatabasePath": "${workspaceFolder}/McpServerMail/.data/mail.db"
       }
     },
     {

@@ -92,6 +92,9 @@ public sealed class UnionFileSystem : IFileSystemBackend, ICallerBoundBackend
                     union.RouteBy,
                     [.. members.SelectMany(m => m.Union.Claims)],
                     members.Any(m => m.Union.Fallback)),
+                // Which member a path is, a judge cannot tell before routing: what either asks about is asked about.
+                AskedEachTime = Both(held.Mount.AskedEachTime, newcomer.Mount.AskedEachTime),
+                IsPersonal = held.Mount.IsPersonal || newcomer.Mount.IsPersonal,
                 // Each edit reaches the member holding the file; where members match apart, the stricter is said.
                 EditMatching = held.Mount.EditMatching == newcomer.Mount.EditMatching ? held.Mount.EditMatching : TextEditMatching.Unique,
                 // Bytes reach the member their content routes to, which a judge cannot tell before routing: the stricter.
@@ -99,6 +102,11 @@ public sealed class UnionFileSystem : IFileSystemBackend, ICallerBoundBackend
             },
             new UnionFileSystem(members));
     }
+
+    private static AskedEachTimePaths? Both(AskedEachTimePaths? one, AskedEachTimePaths? other) =>
+        one is null || other is null
+            ? one ?? other
+            : new AskedEachTimePaths([.. one.Writes, .. other.Writes], [.. one.Runs, .. other.Runs]);
 
     private readonly IReadOnlyList<Member> _members;
 
@@ -115,10 +123,10 @@ public sealed class UnionFileSystem : IFileSystemBackend, ICallerBoundBackend
 
     // Every member as this caller sees it, so each tells its own server who is calling: a watch
     // records the conversation that wrote it whichever member keeps it.
-    public IFileSystemBackend As(ConversationContext? caller) =>
+    public IFileSystemBackend As(ConversationContext? caller, string? agreed = null) =>
         new UnionFileSystem([.. _members.Select(m => m with
         {
-            Backend = m.Backend is ICallerBoundBackend bound ? bound.As(caller) : m.Backend
+            Backend = m.Backend is ICallerBoundBackend bound ? bound.As(caller, agreed) : m.Backend
         })]);
 
     private Member? Fallback => _members.FirstOrDefault(m => m.Union.Fallback);
@@ -226,6 +234,9 @@ public sealed class UnionFileSystem : IFileSystemBackend, ICallerBoundBackend
 
     public Task<FsResult<FsMoveOutCheckResult>> MoveOutCheckAsync(string path, CancellationToken ct) =>
         OnHolderAsync(path, b => b.MoveOutCheckAsync(path, ct), ct);
+
+    public Task<FsResult<FsPreviewResult>> PreviewAsync(AskedCall call, CancellationToken ct) =>
+        OnHolderAsync(call.Path, b => b.PreviewAsync(call, ct), ct);
 
     public async Task<FsResult<FsCreateResult>> CreateAsync(string path, string content, bool overwrite,
         bool createDirectories, CancellationToken ct)

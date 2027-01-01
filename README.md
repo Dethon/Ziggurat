@@ -93,6 +93,7 @@ flowchart LR
             scheduling["mcp-scheduling"]
             timers["mcp-timers"]
             sugary["mcp-sugary"]
+            mail["mcp-mail"]
             idealista["mcp-idealista"]
             apps["mcp-apps<br/>+ check browser, script runner"]
         end
@@ -216,7 +217,7 @@ Each definition belongs to a household. It is either a full definition or a ship
 
 | Template | What it is                                                                                                                                                          |
 |----------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `jonas`  | General personal assistant: every shared server (schedules, timers, Sugary, Idealista, built apps) and every kit server (vault, sandbox, web search, Home Assistant, library, printer), with memory, subagents and outposts. Only the servers the household has set up and the features it has switched on are reached |
+| `jonas`  | General personal assistant: every shared server (schedules, timers, Sugary, Idealista, built apps, linked mailboxes) and every kit server (vault, sandbox, web search, Home Assistant, library, printer), with memory, subagents and outposts. Only the servers the household has set up and the features it has switched on are reached |
 | `nabu`   | The same toolset, without Idealista and built apps, driven by speech: one short spoken sentence per answer, routed for a fast first word. No household gets one by default; adding one sets up voice  |
 | `sugary` | Carb estimation for the Sugary app. Has no tools and never suggests doses                                                                                          |
 
@@ -292,6 +293,7 @@ land.
 | `mcp-scheduling`    | `/schedules`              | deployment | Cron and one-shot agent prompts per household, in the household's time zone; `./run_now` fires one immediately |
 | `mcp-timers`        | `/timers`                 | deployment | Countdown timers per household; they ring on the satellites through voice's tunnel; `./dismiss` silences them |
 | `mcp-sugary`        | `/sugary`, `/watchers`    | deployment | A person's Sugary log as Parquet tables queried with DuckDB SQL (`query`); glucose watches share `/watchers` with the home's |
+| `mcp-mail`          | `/mail`                   | deployment | The mailboxes a person linked (Outlook.com): one directory per message, their folders, drafts, inbox rules and contacts, and `query` over all of it. Its index holds no message's text |
 | `mcp-idealista`     | —                         | deployment | Real-estate search on Idealista using the household's own key                                                |
 | `mcp-apps`          | `/apps`                   | deployment | A person's built apps, one git repository each: writing `app.json` creates one, `./check` tries it, `./publish`, `./history`, `./rollback`, `./diff`, `./restore` and `./update` version it; offered once the operator turns the household's `apps` feature on |
 | outpost             | `outpost:<name>`          | any machine | A real machine's own files. See below                                                                        |
@@ -407,10 +409,11 @@ the operator. Its pages:
 | `Domain`                 | Business logic, contracts, prompts, skills and templates, the channel protocol, signing         |
 | `Infrastructure`         | Adapters: MCP clients, OpenRouter, the ChatGPT plan, Lemonade, Redis, tunnels, metrics sinks, IPP, Playwright      |
 | `Mcp.Hosting`            | What being an MCP server means: settings binding, channel servers, the tunnel, call-token checks |
+| `Mcp.Tables`             | SQL over a mount's tables (DuckDB), for the servers that have them                              |
 | `Accounts`               | Households, people, passkeys, sessions, assertions, household configuration, tunnel credentials, the admin API |
 | `McpChannelSignalR` / `McpChannelTelegram` / `McpChannelVoice` | Channel servers                                                  |
 | `McpServerVault` / `McpServerSandbox` / `McpServerWebSearch` / `McpServerLibrary` / `McpServerHomeAssistant` / `McpServerPrinter` | A household's own servers |
-| `McpServerScheduling` / `McpServerTimers` / `McpServerSugary` / `McpServerIdealista` / `McpServerApps` | Shared servers               |
+| `McpServerScheduling` / `McpServerTimers` / `McpServerSugary` / `McpServerIdealista` / `McpServerApps` / `McpServerMail` | Shared servers               |
 | `McpServerOutpost`       | The outpost binary                                                                             |
 | `LemonadeForwarder`      | A household's tunnel to its own Lemonade box, so the box's key never leaves the house           |
 | `HouseholdMigration`     | One-shot migration that moved the single-user deployment into the home household                |
@@ -473,7 +476,7 @@ others or with the .NET solution.
 The base compose file publishes only Caddy (443) and Redis on loopback; the speech typist posts at
 the household's own Lemonade, the tenant kit's `lemonade-speech`.
 `docker-compose.override.ports.yml` also publishes the agent (5000), WebChat (5001), the dashboard
-(5003), accounts (5004) and the shared and channel servers (6005–6018) on `127.0.0.1`, so projects
+(5003), accounts (5004) and the shared and channel servers (6005–6020) on `127.0.0.1`, so projects
 can run on the host against the stack (`scripts/run-local.sh`, or the `.vscode` / `.zed` launch
 profiles). The [`launch-stack` skill](.claude/skills/launch-stack/SKILL.md) covers the details:
 secrets, signing keys, reaching an app directly, and Playwright.
@@ -505,14 +508,27 @@ Tokens, set it as `HOMEASSISTANT__TOKEN` in `TenantKit/.env` and recreate the ki
 `mcp-homeassistant` (`up -d`). Alarms and watches also need the
 [bridges](docs/home-assistant-bridges.md), provisioned by hand.
 
+### Outlook mailboxes
+
+People link their own Outlook.com mailbox from their account page once the deployment has an app registered with
+Microsoft. It is registered once, at <https://entra.microsoft.com>, with an Azure account:
+
+1. **App registrations** → **New registration**. **Supported account types**: **Personal accounts only**.
+   **Redirect URI**: **Web**, `https://<main host>/accounts/account/mailboxes/outlook/callback`.
+2. **API permissions** → **Microsoft Graph** → **Delegated permissions**: `Mail.ReadWrite`, `Mail.Send`,
+   `MailboxSettings.ReadWrite`, `Contacts.ReadWrite`, `offline_access`, `openid`, `profile`, `email`.
+3. **Certificates & secrets** → **New client secret**. Its value and the application (client) id go into
+   `DockerCompose/.env` as `OUTLOOK__CLIENTSECRET` and `OUTLOOK__CLIENTID`.
+
 ### Persistence
 
 | Where                                   | What                                                                                       |
 |-----------------------------------------|--------------------------------------------------------------------------------------------|
 | Deployment Redis                        | Conversation history, topics, memories (vector search), schedules, registered agents, push subscriptions, metrics, service health |
 | Kit Redis                               | Web search's remembered logins and links, the library's download routing                    |
-| `volumes/accounts` (SQLite)             | Households, people, passkeys, sessions, configuration, tunnel credentials                  |
+| `volumes/accounts` (SQLite)             | Households, people, passkeys, sessions, configuration, tunnel credentials, linked mailboxes' sign-ins |
 | `volumes/sugary` (SQLite)               | The Sugary log                                                                              |
+| `volumes/mail` (SQLite)                 | An index of the linked mailboxes, with their contacts and no message's text; lost, it is filled from Outlook again, under new keys |
 | `volumes/apps`                          | The built apps: a git repository each, and what they keep                                   |
 | The `chat-uploads` volume               | Files sent in WebChat, kept as long as their conversation                                   |
 | `volumes/agent-keys`                    | The agent's signing key; losing it means schedules and watches need `Agent.dll redelegate`  |

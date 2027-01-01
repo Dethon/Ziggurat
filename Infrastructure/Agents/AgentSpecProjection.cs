@@ -129,6 +129,7 @@ internal static class AgentSpecProjection
         return new AgentSpec
         {
             AgentId = definition.Id,
+            IsWorker = true,
             DisplayName = identity,
             PromptName = identity,
             Description = definition.Description ?? "",

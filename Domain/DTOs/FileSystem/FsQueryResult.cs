@@ -12,6 +12,10 @@ public sealed record FsQueryResult
     public required int RowCount { get; init; }
     public required bool Truncated { get; init; }
     public string? Suggestion { get; init; }
+
+    // What the tables themselves leave out for now, which the statement cannot know: a mailbox still being copied. Null
+    // (left off the wire) whenever they are whole.
+    public string? Note { get; init; }
 }
 
 // A column as the engine typed it, in the engine's own words (VARCHAR, DOUBLE, TIMESTAMPTZ): the
