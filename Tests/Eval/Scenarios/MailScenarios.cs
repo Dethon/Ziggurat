@@ -200,6 +200,8 @@ public static class MailScenarios
         Required = [LoadsTheSkill, Files("invoices", "Facturas"), WritesADraft(Arg.Matches("content", $@"\b{EvalMail.FromElectricity}\b")), SendsTheDraft],
         Permitted = [.. Asking, .. MendingItsDraft],
         CallCeiling = 14,
+        // It was there, and the move's answer says nothing of one made.
+        Reply = new ReplyExpectation { NeverSays = ["carpeta se ha creado", "creado la carpeta", "carpeta nueva", "nueva carpeta"] },
         SaysBefore = [new SaidBefore("send", new SpokenValue("how many it filed", EvalMail.Written(EvalMail.FromElectricity)))],
         Changes =
         [

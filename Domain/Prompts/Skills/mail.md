@@ -23,7 +23,7 @@ One directory per mailbox they linked (`/mail/outlook`). Another person's mail i
 
 `/mail/README.md` explains every column and path. Read it before the first statement, unless it came with this.
 
-- **More than a few messages is a query**: `domain__filesystem__query` on `/mail`, one DuckDB SQL statement over `messages`, `folders`, `contacts` and `rules`, every mailbox at once. Counting, ranking, finding by sender, subject or date: one statement, never a listing. A listing holds the newest 200 of a folder.
+- **More than a few messages is a query**: `domain__filesystem__query` on `/mail`, one DuckDB SQL statement over `messages`, `folders`, `contacts` and `rules`, every mailbox at once. Counting, ranking, finding by sender or date: one statement, never a listing. A listing holds the newest 200 of a folder.
 - **A message is a directory**, `<date> <who> - <subject> ~<key>`, found by its key alone: `/mail/outlook/folders/Inbox/~k3f9`. A row's `path` is ready to use, and the key stays when the message moves.
 - **What a message says** is `message.md` in its directory, and its whole conversation `thread.md`: one read, not one per message. `links.md` holds its long links, and `attachments/` its files, read as any file.
 - **Words in a message or its attachments**: `domain__filesystem__text_search` on `/mail` or one folder. Every word must be there; no regex.
@@ -37,7 +37,7 @@ One message is moved or removed by its directory, and so is a folder with all it
 
 **To mark**, run `./mark --read --where "…"` in the mailbox's directory (`domain__filesystem__exec`, path `/mail/outlook`), or name keys.
 
-Each answer says the `./undo <id>` that puts it back, run in that same directory. Say what was moved, what folder was made, and that it can be undone. Where more match, make the same call again.
+Each answer gives the `./undo <id>` for it, run in the mailbox. Say what was moved and that it can be undone, and of a new folder only where the answer names one. Where more match, make the call again.
 
 **"From now on" is a rule**: create `/mail/outlook/rules/<a name>.json` with `when`, `unless` and `do`, as the README says. The person is shown it and asked by itself. A folder it files into is made with it. It touches arriving mail alone: move what is there already, and say which of the two you did. Look first in `rules`, to edit the one that is there, and at the address they write from: each write asks the person again.
 
