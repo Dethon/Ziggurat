@@ -29,7 +29,7 @@ namespace WebChat.Client.State.Effects;
 // conversation's creation are the typed path's and not a second one, and what became of it is that
 // send's answer: anything else that goes wrong on the page is not this conversation's to hear.
 //
-// No barge-in, as on a satellite: the microphone is not streamed while the turn is thought about or
+// No barge-in, as on a satellite: the microphone is closed while the turn is thought about or
 // said. The button, leaving the conversation and any failure end it at once.
 public sealed class VoiceModeEffect : IDisposable
 {

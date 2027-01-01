@@ -49,22 +49,37 @@ public sealed class WebChatVoiceModeE2ETests(WebChatE2EFixture fixture) : Dictat
                     tone.connect(level);
                     level.connect(out);
                     tone.start();
+                    // One of its own for every open, as a browser's is: the page stops what it was given.
+                    const opened = [];
                     navigator.mediaDevices.getUserMedia = async () => {
                         await ctx.resume();
-                        return out.stream;
+                        const stream = out.stream.clone();
+                        opened.push(stream);
+                        return stream;
                     };
+                    const open = () => opened.some(s => s.getTracks().some(t => t.readyState === 'live'));
                     const send = WebSocket.prototype.send;
+                    const start = AudioBufferSourceNode.prototype.start;
                     window.__voice = {
                         speak: ms => {
                             level.gain.setValueAtTime(0.5, ctx.currentTime);
                             level.gain.setValueAtTime(0.002, ctx.currentTime + ms / 1000);
                         },
                         phases: [],
+                        played: [],
                         framesSent: 0,
+                        microphoneOpen: open,
                         close: () => {
                             WebSocket.prototype.send = send;
+                            AudioBufferSourceNode.prototype.start = start;
                             return ctx.close();
                         }
+                    };
+                    AudioBufferSourceNode.prototype.start = function (...args) {
+                        const strip = document.querySelector('[data-testid=voice-strip]');
+                        window.__voice.played.push(
+                            (strip ? strip.dataset.phase : 'off') + ' ' + (open() ? 'open' : 'closed'));
+                        return start.apply(this, args);
                     };
                     WebSocket.prototype.send = function (data) {
                         if (window.voiceMode._run && this === window.voiceMode._run.socket) window.__voice.framesSent++;
@@ -112,8 +127,84 @@ public sealed class WebChatVoiceModeE2ETests(WebChatE2EFixture fixture) : Dictat
                 speech.ShouldAllBe(status => status == 200);
             }
 
+            // A phone whose microphone is open is in a call, and plays at the ear or at a call's volume: the
+            // reply is said with it closed. The cues are heard with it open, which is what they say.
+            var played = await page.EvaluateAsync<string[]>("() => window.__voice.played");
+            played.Distinct().ShouldBe(
+                ["listening open", "speaking closed", "off closed"], $"played: {string.Join(", ", played)}");
+            (await page.EvaluateAsync<bool>("() => window.__voice.microphoneOpen()")).ShouldBeFalse();
+
             await Assertions.Expect(page.Locator(".chat-message.user")).ToHaveCountAsync(1);
             await page.EvaluateAsync("() => window.__voice.close()");
+        });
+    }
+
+    // The microphone is opened again for every listen, so it can be refused or come too late in the middle of a
+    // conversation. The page's half alone, with the hub's socket and Blazor stood in for.
+    [SkippableFact]
+    public async Task AMicrophoneOpenedAgain_IsLetGoWhenNobodyWantsIt_AndItsRefusalIsSaid()
+    {
+        Skip.If(string.IsNullOrEmpty(Fixture.WebChatUrl), "WebChat stack not available");
+
+        await OnATouchScreenAsync(async page =>
+        {
+            var seen = await page.EvaluateAsync<string[]>(
+                """
+                async () => {
+                    const Socket = window.WebSocket;
+                    const ctx = new AudioContext();
+                    const out = ctx.createMediaStreamDestination();
+                    const seen = [], opened = [], sockets = [];
+                    const live = () => opened.filter(s => s.getTracks().some(t => t.readyState === 'live')).length;
+                    const until = async (what, met) => {
+                        for (let i = 0; i < 200 && !met(); i++) await new Promise(r => setTimeout(r, 50));
+                        if (!met()) throw new Error('never ' + what + ': ' + seen.join(', '));
+                    };
+                    const give = () => { const s = out.stream.clone(); opened.push(s); return s; };
+                    const said = [];
+                    const blazor = { invokeMethodAsync: async (method, words) => { said.push([method, words].join(' ').trim()); } };
+                    try {
+                        window.WebSocket = class {
+                            static OPEN = 1;
+                            readyState = 1;
+                            constructor() { sockets.push(this); setTimeout(() => this.onopen && this.onopen()); }
+                            send() { }
+                            close() { }
+                        };
+                        navigator.mediaDevices.getUserMedia = async () => give();
+                        seen.push('opens: ' + (await window.voiceMode.open(blazor, 22050) ?? ''));
+                        window.voiceMode.listen('', 'awake');
+                        await until('listening', () => window.voiceMode._run.listening);
+                        seen.push('listening: ' + live());
+                        sockets[0].onmessage({ data: '{"type":"speech-ended"}' });
+                        seen.push('heard: ' + live());
+
+                        let arrive;
+                        navigator.mediaDevices.getUserMedia = () => new Promise(r => { arrive = () => r(give()); });
+                        window.voiceMode.listen('', 'follow-up');
+                        window.voiceMode.stopListening();
+                        arrive();
+                        await until('let go', () => opened.length === 2 && live() === 0);
+                        seen.push('too late: ' + live());
+
+                        navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('', 'NotReadableError'); };
+                        window.voiceMode.listen('', 'follow-up');
+                        await until('refused', () => said.some(s => s.startsWith('Failed')));
+                        seen.push(...said);
+                    } finally {
+                        window.voiceMode.close(false);
+                        window.WebSocket = Socket;
+                        await ctx.close();
+                    }
+                    return seen;
+                }
+                """);
+
+            seen.ShouldBe(
+            [
+                "opens: ", "listening: 1", "heard: 0", "too late: 0",
+                "SpeechEnded", "Failed The microphone could not be opened."
+            ]);
         });
     }
 
