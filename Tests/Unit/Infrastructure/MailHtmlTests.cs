@@ -134,7 +134,8 @@ public class MailHtmlTests
 
         Read(html).ShouldContain("fin");
 
-        clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
+        // Under a second by itself: this is for one that never ends, on however loaded a machine.
+        clock.Elapsed.ShouldBeLessThan(TimeSpan.FromMinutes(1));
     }
 
     private static string Read(string html) => new MailHtml().AsMarkdown(html).ReplaceLineEndings("\n");

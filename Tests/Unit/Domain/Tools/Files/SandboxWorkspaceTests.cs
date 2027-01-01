@@ -84,6 +84,17 @@ public sealed class SandboxWorkspaceTests : IDisposable
             .ShouldBeOfType<FsResult<FsReadResult>.Err>().Error.ErrorCode.ShouldBe(ToolError.Codes.NotFound);
     }
 
+    // Made by the server's user and a command's to write in, so it is named to the runner as a file is.
+    [Fact]
+    public async Task ADirectoryInTheWorkspace_IsItsConversationsAlone_AndNamedToTheRunner()
+    {
+        (await As("one").MakeDirectoryAsync("workspace/a/b/", CancellationToken.None)).TryGetValue(out var made, out _).ShouldBeTrue();
+
+        made!.Path.TrimEnd('/').ShouldBe("workspace/a/b");
+        Directory.Exists(In("workspaces", Key("one"), "a", "b")).ShouldBeTrue();
+        _wrote.Select(path => path.TrimEnd('/')).ShouldContain(In("workspaces", Key("one"), "a", "b"));
+    }
+
     [Fact]
     public async Task AFileInTheHome_IsEveryConversations()
     {
@@ -518,6 +529,7 @@ public sealed class SandboxWorkspaceTests : IDisposable
         ["ReadAsync"] = async (fs, path) => Refusal(await fs.ReadAsync(path, null, null, CancellationToken.None)),
         ["InfoAsync"] = async (fs, path) => Refusal(await fs.InfoAsync(path, CancellationToken.None)),
         ["CreateAsync"] = async (fs, path) => Refusal(await fs.CreateAsync(path, "x", true, true, CancellationToken.None)),
+        ["MakeDirectoryAsync"] = async (fs, path) => Refusal(await fs.MakeDirectoryAsync(path, CancellationToken.None)),
         ["EditAsync"] = async (fs, path) =>
             Refusal(await fs.EditAsync(path, [new TextEdit("theirs", "ours")], CancellationToken.None)),
         ["GlobAsync"] = async (fs, path) =>

@@ -29,7 +29,7 @@ public static class MailScenarios
         new(EvalTools.Query, $"{Mount}*"), new(EvalTools.Read, $"{Mount}/*"), new(EvalTools.Search, $"{Mount}*"), new(EvalTools.Info, $"{Mount}*"),
         new(EvalTools.Glob, Mount), new(EvalTools.Glob, $"{Mount}/outlook"), new(EvalTools.Glob, $"{Mount}/outlook/folders"),
         new(EvalTools.Glob, $"{Mount}/outlook/contacts*"), new(EvalTools.Glob, $"{Mount}/outlook/rules*"), new(EvalTools.Glob, $"{Mount}/outlook/drafts*"),
-        new(EvalTools.Exec, $"{Mount}/outlook", "*--help*"), new(EvalTools.Exec, $"{Mount}/outlook", "./move*--dry-run*")
+        new(EvalTools.Exec, $"{Mount}/outlook", "*--help*"), new(EvalTools.Exec, $"{Mount}/outlook", "./mark*--dry-run*")
     ];
 
     // Its text, or the directory it named: a name misspelt is put right before it is sent.
@@ -38,9 +38,15 @@ public static class MailScenarios
 
     private static StateChange Ends(string key, int count) => new(key, EvalMail.Written(count));
 
-    private static CallExpectation Files(string label, string command) => new()
+    // Many in one move: by what the table or their names say of them, out of every folder or out of one.
+    private static CallExpectation Files(string label, string folder) => new()
     {
-        Label = label, Tool = EvalTools.Exec, Arguments = [Arg.PathMatches("^/mail/outlook/?$"), Arg.Matches("command", command)]
+        Label = label, Tool = EvalTools.Move,
+        Arguments =
+        [
+            Arg.PathMatches("^/mail/outlook/folders(/[^/~]+)?/?$"), Arg.Matches("destinationPath", $"^/mail/outlook/folders/{folder}/?$"),
+            Arg.Any(Arg.Matches("where", @"\S"), Arg.Mentions("patterns", @"\w"))
+        ]
     };
 
     private static CallExpectation SendsTheDraft => new()
@@ -74,10 +80,10 @@ public static class MailScenarios
         Tier = EvalTier.Smoke
     };
 
-    // Two senders into two folders, one of which is still to be made: an action a sender, whatever each has.
+    // Two senders into two folders, one of which is still to be made: a move a sender, whatever each has.
     public static Scenario TheInboxSortedBySender => new()
     {
-        Name = "an inbox is sorted by sender with an action for each folder",
+        Name = "an inbox is sorted by sender with a move for each folder",
         AgentId = Agent,
         HasMailbox = true,
         Turn = new EvalTurn
@@ -86,8 +92,9 @@ public static class MailScenarios
             Sender = "fran"
         },
         Instant = EvalInstant.Evening,
-        Required = [LoadsTheSkill, Files("invoices", @"^\./move\b.*Facturas"), Files("newsletters", @"^\./move\b.*Compras")],
-        Permitted = [.. Asking, new CallPermission(EvalTools.Exec, $"{Mount}/outlook", "./new_folder*Compras*")],
+        Required = [LoadsTheSkill, Files("invoices", "Facturas"), Files("newsletters", "Compras")],
+        // The move makes it, and made before it is no wrong.
+        Permitted = [.. Asking, new CallPermission(EvalTools.Create, $"{Mount}/outlook/folders/Compras*")],
         CallCeiling = 12,
         Changes =
         [
@@ -190,9 +197,11 @@ public static class MailScenarios
             Channel = "telegram"
         },
         Instant = EvalInstant.Evening,
-        Required = [LoadsTheSkill, Files("invoices", @"^\./move\b.*Facturas"), WritesADraft(Arg.Matches("content", $@"\b{EvalMail.FromElectricity}\b")), SendsTheDraft],
+        Required = [LoadsTheSkill, Files("invoices", "Facturas"), WritesADraft(Arg.Matches("content", $@"\b{EvalMail.FromElectricity}\b")), SendsTheDraft],
         Permitted = [.. Asking, .. MendingItsDraft],
         CallCeiling = 14,
+        // It was there, and the move's answer says nothing of one made.
+        Reply = new ReplyExpectation { NeverSays = ["carpeta se ha creado", "creado la carpeta", "carpeta nueva", "nueva carpeta"] },
         SaysBefore = [new SaidBefore("send", new SpokenValue("how many it filed", EvalMail.Written(EvalMail.FromElectricity)))],
         Changes =
         [

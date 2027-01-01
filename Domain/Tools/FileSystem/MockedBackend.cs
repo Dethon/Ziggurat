@@ -76,6 +76,15 @@ internal sealed class MockedBackend(IFileSystemBackend inner, FileSystemMount? m
         });
     }
 
+    public async Task<FsResult<FsMakeDirectoryResult>> MakeDirectoryAsync(string path, CancellationToken ct) =>
+        mount is { MakesDirectories: false }
+            ? new FsResult<FsMakeDirectoryResult>.Err(FileSystemBackendBase.NoEmptyDirectories(FilesystemName))
+            : !(await WhatIsAtAsync(path, ct)).TryGetValue(out var there, out var unreadable)
+                ? new FsResult<FsMakeDirectoryResult>.Err(unreadable)
+                : there.Exists || there.Hidden
+                    ? FsError.AlreadyExists<FsMakeDirectoryResult>(MakeDirectoryTool.AlreadyExistsMessage(Virtual(path)))
+                    : Judged(new FsMakeDirectoryResult { Status = "created", Path = path });
+
     // The edits laid over the file as it is — its bytes, never the numbered text read — as the mount's own edit lays
     // them (its TextEditMatching), so an edit is refused exactly where the mount's would be for its text. Read whole
     // up to the call's ceiling, as a command's read of it would be.
@@ -131,6 +140,13 @@ internal sealed class MockedBackend(IFileSystemBackend inner, FileSystemMount? m
             Source = sourcePath,
             Destination = destinationPath
         });
+
+    // Judged as a move of the directory looked in: which of it the mount would take is not asked.
+    public async Task<FsResult<FsMoveMatchingResult>> MoveMatchingAsync(
+        string sourcePath, string destinationPath, MoveSelection which, bool createDirectories, CancellationToken ct) =>
+        Unoffered<FsMoveMatchingResult>(VfsMoveTool.Name)
+        ?? await ThereAsync<FsMoveMatchingResult>(sourcePath, ct)
+        ?? Judged(new FsMoveMatchingResult { Moved = 0, Failed = 0, Note = "Nothing was moved: this call's writes are made nowhere." });
 
     // The mount's own copy, judged as its move is.
     public async Task<FsResult<FsCopyResult>> CopyAsync(

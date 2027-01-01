@@ -43,7 +43,7 @@ public class VfsBridgeApiTests
         }), "/vault", null)),
         permission ?? BridgeFixtures.Everything, null, null);
 
-    public static TheoryData<string> Operations => ["attr", "list", "walk", "read", "write", "delete"];
+    public static TheoryData<string> Operations => ["attr", "list", "walk", "read", "write", "mkdir", "delete"];
 
     [Theory]
     [MemberData(nameof(Operations))]

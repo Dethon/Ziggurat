@@ -74,7 +74,7 @@ These are not part of your filesystem. Each is a separate computer, somebody's o
 
 A command run with `exec` on `{{sandbox}}` sees every mount above but the machines{{kept_out}} as an ordinary directory, at the same path the tools take: {{places}}. Pipes, `grep -r`, `jq`, `sed -i` and scripts in any language work on them, and an action file runs as `./<name>` from its directory, or by its path, from any script.{{rerouted}} A machine is never inside a command: reach one only with the file tools, at its own `outpost:` address.
 
-A command can do there only what the file tools would do unasked — a write is a `text_create` (or a copy, for anything that is not text), `rm` a `remove`, `mv` a `move` — and what would need the person's approval is refused. Bash does not report a refused write, so read the result's `vfsChanges`: every change the command made through these mounts, `applied`, `refused` with the mount's own reason, or `dropped` because a timeout cut it off. `vfsTruncated` names a directory a recursive command saw only part of.
+A command can do there only what the file tools would do unasked — a write or a `mkdir` is a `text_create` (or a copy, for anything that is not text), `rm` a `remove`, `mv` a `move` — and what would need the person's approval is refused. Bash does not report a refused write, so read the result's `vfsChanges`: every change the command made through these mounts, `applied`, `refused` with the mount's own reason, or `dropped` because a timeout cut it off. `vfsTruncated` names a directory a recursive command saw only part of.
 
 <!-- part: rerouted -->
 

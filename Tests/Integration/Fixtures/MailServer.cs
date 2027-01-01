@@ -36,12 +36,12 @@ public sealed class MailServer : IAsyncDisposable
 
     private static readonly Lazy<Task<byte[]>> _template = new(MigrateTemplateAsync);
 
-    private readonly Func<Task<RunningServer>> _boot;
+    private readonly Func<Func<MailSettings, MailSettings>?, Task<RunningServer>> _boot;
     private readonly string _directory;
     private RunningServer _server;
 
     private MailServer(
-        RunningServer server, Func<Task<RunningServer>> boot, FakeGraph graph, StandInLinks links, ShiftedClock clock,
+        RunningServer server, Func<Func<MailSettings, MailSettings>?, Task<RunningServer>> boot, FakeGraph graph, StandInLinks links, ShiftedClock clock,
         CapturingLoggerProvider logs, string directory)
     {
         (_server, _boot, Graph, Links, Clock, Logs, _directory) = (server, boot, graph, links, clock, logs, directory);
@@ -66,12 +66,12 @@ public sealed class MailServer : IAsyncDisposable
         var settings = SettingsIn(directory, graph);
         settings = configure?.Invoke(settings) ?? settings;
         await File.WriteAllBytesAsync(settings.DatabasePath, await _template.Value);
-        Task<RunningServer> bootAsync() => InMemoryMcpServer.StartAsync(collection =>
+        Task<RunningServer> bootAsync(Func<MailSettings, MailSettings>? changed) => InMemoryMcpServer.StartAsync(collection =>
         {
-            Configure(collection, settings, links, clock, zones);
+            Configure(collection, changed?.Invoke(settings) ?? settings, links, clock, zones);
             collection.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(logs));
         });
-        return new MailServer(await bootAsync(), bootAsync, graph, links, clock, logs, directory);
+        return new MailServer(await bootAsync(null), bootAsync, graph, links, clock, logs, directory);
     }
 
     public static MailSettings SettingsIn(string directory, FakeGraph graph) => new()
@@ -100,10 +100,10 @@ public sealed class MailServer : IAsyncDisposable
     }
 
     // Ended and begun again, on the index it had.
-    public async Task RestartAsync()
+    public async Task RestartAsync(Func<MailSettings, MailSettings>? configure = null)
     {
         await _server.DisposeAsync();
-        _server = await _boot();
+        _server = await _boot(configure);
     }
 
     public string Endpoint => _server.Endpoint;
@@ -211,6 +211,20 @@ public sealed class MailServer : IAsyncDisposable
         ["sourcePath"] = from, ["destinationPath"] = to, ["overwrite"] = false, ["createDirectories"] = true
     }, TurnOf(Ana));
 
+    // Many at once, as the agent's move has the mount make it: `to` is under folders/.
+    public Task<JsonNode> MoveManyAsync(string to, string? where = null, string[]? patterns = null, string from = "/outlook/folders") =>
+        CallAsync("fs_move_matching", new()
+        {
+            ["sourcePath"] = from, ["destinationPath"] = $"/outlook/folders/{to}", ["patterns"] = patterns ?? [], ["where"] = where
+        }, TurnOf(Ana));
+
+    public Task<JsonNode> MakeFolderAsync(string path) =>
+        CallAsync("fs_make_directory", new() { ["path"] = $"/outlook/folders/{path}/" }, TurnOf(Ana));
+
+    // The command that puts back what an answer says was done.
+    public static string UndoIn(JsonNode answer) =>
+        answer["note"]!.GetValue<string>() is var note ? note[note.IndexOf("./undo", StringComparison.Ordinal)..].Split(" in ")[0] : "";
+
     public Task<JsonNode> RemoveAsync(string path) => CallAsync("fs_delete", new() { ["path"] = path }, TurnOf(Ana));
 
     // The directory of the one message whose subject has these words.
@@ -288,11 +302,15 @@ public sealed class MailServer : IAsyncDisposable
 }
 
 // The machine's time, and as much later as a test says.
+// It never steps back, as the machine's own may: what was read a moment ago would be due again, and take the failure a
+// test left for something else.
 public sealed class ShiftedClock : TimeProvider
 {
+    private readonly DateTimeOffset _began = System.GetUtcNow();
+    private readonly long _since = System.GetTimestamp();
     private long _later;
 
-    public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + TimeSpan.FromTicks(Interlocked.Read(ref _later));
+    public override DateTimeOffset GetUtcNow() => _began + System.GetElapsedTime(_since) + TimeSpan.FromTicks(Interlocked.Read(ref _later));
 
     public void Advance(TimeSpan by) => Interlocked.Add(ref _later, by.Ticks);
 }

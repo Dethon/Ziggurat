@@ -77,6 +77,9 @@ pub trait Bridge: Send + Sync + 'static {
     /// that nothing was at the path, which the bridge would otherwise need a round trip to learn.
     fn write(&self, path: &str, content: &[u8], new: bool) -> Result<(), Errno>;
 
+    /// An empty directory, and the ones above it that are not there.
+    fn mkdir(&self, path: &str) -> Result<(), Errno>;
+
     /// The remove tool's call: a file, or a directory and everything under it.
     fn delete(&self, path: &str) -> Result<(), Errno>;
 

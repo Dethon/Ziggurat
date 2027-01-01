@@ -9,7 +9,7 @@ namespace Domain.Tools.Mail;
 // What is at /mail and how to ask it, its columns written from the tables' own definitions.
 public static class MailReadme
 {
-    public static string For(TimeZoneInfo zone, IReadOnlyList<MailAction> actions) =>
+    public static string For(TimeZoneInfo zone, IReadOnlyList<MailAction> actions, int mostMessages) =>
         $$"""
           # Mail — the mailboxes of the person you are talking with
 
@@ -28,7 +28,7 @@ public static class MailReadme
           - `<mailbox>/contacts/<name> ~<key>.json` — somebody its person knows. The key alone finds them: `contacts/~c41f.json`.
           - `<mailbox>/rules/<name>.json` — a rule Outlook runs on what arrives in the inbox.
           - `<mailbox>/messages.parquet` — every message of the mailbox, one row each, for a script.
-          - `<mailbox>/{{string.Join("`, `", actions.Select(action => action.Name))}}` — what changes many messages at once, makes a folder and undoes any of it.
+          - `<mailbox>/{{string.Join("`, `", actions.Select(action => action.Name))}}` — what marks many messages at once, and what undoes any change.
           - `<mailbox>/operations/<id>.json` — each change made from here, newest first: what was where, and how far it got.
 
           ## Asking
@@ -62,16 +62,28 @@ public static class MailReadme
 
           ## Filing
 
-          One message is filed by moving its directory into another folder of its mailbox, and thrown away by removing it. More
-          are one run of an action in the mailbox's directory, here or in a script. A mail folder is renamed or put in another
-          by moving its directory, and thrown away with all it holds by removing it; the mailbox's own (its inbox, what it sent)
-          stay as they are. `mkdir` makes none: `./new_folder` does.
+          One message is filed by moving its directory into another folder of its mailbox, and thrown away by removing it. A mail
+          folder is renamed or put in another by moving its directory, and thrown away with all it holds by removing it; the
+          mailbox's own (its inbox, what it sent) stay as they are.
+
+          Many go in one `move`, as one change: `sourcePath` is the folder they are looked for in, `<mailbox>/folders` for all of
+          them, and `destinationPath` the one they go to. Which ones is said by `where`, what would follow WHERE in a query on
+          `messages` (`from_domain = 'iberdrola.es' and not is_read`), by `patterns` on their names (`*factura*`, in the folders
+          in it too with `**/` before it), or by both, which then both hold. What is in deleted items, junk and drafts is left out
+          unless it is looked for there or the condition names `folder`. One move takes {{mostMessages}} at most, the newest, and
+          says how many more match.
+
+          A folder that is not there is made by what is filed into it, with those above it. An empty one is made by creating
+          `<mailbox>/folders/<name>/`, with the slash at its end, or by `mkdir` in a command. A command files one message with
+          `mv`, each a call to Outlook: many are the move above.
+
+          What a name or a condition does not say, a run of an action in the mailbox's directory does, here or in a script:
 
           ```
           {{string.Join("\n\n", actions.Select(action => action.Usage))}}
           ```
 
-          Every change answers with its operation's id. A long one answers before its end and goes on by itself; its file says
+          Every change answers with the `./undo` that puts it back, by its operation's id. A long one answers before its end and goes on by itself; its file says
           when it is done. What is thrown away goes to the mailbox's deleted items: nothing here deletes for good.
 
           ## Writing
@@ -114,7 +126,7 @@ public static class MailReadme
           ## Rules
 
           A rule is what Outlook does by itself with each message as it arrives in the inbox, never with what is there already:
-          `./move` files that. Create `<mailbox>/rules/<a name for it>.json`, as
+          a move files that. Create `<mailbox>/rules/<a name for it>.json`, as
 
           ```json
           {{RuleFile.Example.ReplaceLineEndings("\n          ")}}
@@ -123,8 +135,8 @@ public static class MailReadme
           - `when`: all of it has to hold, and of several values any one is enough. Left out, the rule runs on every message.
             `unless`: any of it keeps the rule off. Both look at {{Named(RuleTerms.Conditions)}}. `from_contains` and
             `to_contains` look at the address, and never at a name.
-          - `do`: {{Named(RuleTerms.Actions)}}. A folder is its path under `folders/`, and is there before the rule. No rule here
-            forwards or redirects mail, or deletes it for good.
+          - `do`: {{Named(RuleTerms.Actions)}}. A folder is its path under `folders/`, made with the rule where there is none. No
+            rule here forwards or redirects mail, or deletes it for good.
           - `name`, `on` and `order` are there too: the rules run from the lowest `order` on, and `stop` lets none run after.
           - Its person is shown it in words and asked each time one is written, edited, turned off or removed, so write it with
             `create` or `edit`, never in a script. One Outlook marks `in_error` does not run; one `read_only` is changed in Outlook alone.

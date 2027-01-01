@@ -31,25 +31,25 @@ public sealed partial class MailFileSystem
 
         if (node is MailNode.Folder folder)
         {
-            return await MoveFolderAsync(folder, sourcePath, destinationPath, ct);
+            return await MoveFolderAsync(folder, sourcePath, destinationPath, createDirectories, ct);
         }
 
         var message = (MailNode.Message)node;
-        if (!(await DestinationAsync(message, destinationPath, ct)).TryGetValue(out var place, out var nowhere))
+        if (!(await DestinationAsync(message, destinationPath, createDirectories, ct)).TryGetValue(out var landing, out var nowhere))
         {
             return new FsResult<FsMoveResult>.Err(nowhere);
         }
 
-        return (await PutAsync(message, place, $"move to {place.Path}", ct)).TryGetValue(out var undo, out var failed)
-            ? new FsResult<FsMoveResult>.Ok(new FsMoveResult
-            {
-                Status = "ok",
-                Message = $"In {place.Path}.",
-                Source = sourcePath,
-                Destination = destinationPath,
-                Note = $"It is at {MountPoint}/{PathOf(message.Of, place, message.It, await ZoneAsync(ct))}. {undo}"
-            })
-            : new FsResult<FsMoveResult>.Err(failed);
+        var place = landing.Place!;
+        var at = $"{MountPoint}/{PathOf(message.Of, place, message.It, await ZoneAsync(ct))}";
+        return Beside(await PutAsync(message, place, $"move to {place.Path}", ct), message.Of, landing).Map(operation => new FsMoveResult
+        {
+            Status = "ok",
+            Message = $"In {place.Path}.",
+            Source = sourcePath,
+            Destination = destinationPath,
+            Note = $"It is at {at}. {DoneBy(message.Of, operation, landing)}"
+        });
     }
 
     public override async Task<FsResult<FsRemoveResult>> DeleteAsync(string path, CancellationToken ct)
@@ -99,16 +99,14 @@ public sealed partial class MailFileSystem
         return (node is MailNode.Message message
                 ? await PutAsync(message, deleted, "remove", ct)
                 : await ChangeFolderAsync(mailbox, place, $"remove folder {place.Path}", MailFolderSteps.ThrowAway(tree, place, deleted), ct))
-            .TryGetValue(out var undo, out var failed)
-            ? new FsResult<FsRemoveResult>.Ok(new FsRemoveResult
+            .Map(operation => new FsRemoveResult
             {
                 Status = "success",
                 Message = $"In {deleted.Path}, not deleted for good.",
                 OriginalPath = path,
                 TrashPath = "",
-                Note = undo
-            })
-            : new FsResult<FsRemoveResult>.Err(failed);
+                Note = UndoOf(mailbox, operation)
+            });
     }
 
     // A message may leave as a copy of what it holds, and goes to the deleted ones then; a part of it stays with it.
@@ -120,54 +118,46 @@ public sealed partial class MailFileSystem
                   "To have what it holds somewhere else too, copy the messages.")
               : FsMoveOutCheckResult.Allow(path));
 
-    // One message put in one folder, and how it is undone.
-    private async Task<FsResult<string>> PutAsync(MailNode.Message message, MailPlace place, string what, CancellationToken ct)
+    // One message put in one folder.
+    private async Task<FsResult<MailOperation>> PutAsync(MailNode.Message message, MailPlace place, string what, CancellationToken ct)
     {
         var (mailbox, _, it) = message;
         var key = MailNames.KeyOf(it.Number);
         if (mailbox.Ended)
         {
-            return SignInEnded<string>(mailbox);
+            return SignInEnded<MailOperation>(mailbox);
         }
 
         if (it.FolderId == place.Folder.Id)
         {
-            return Invalid<string>($"{key} is in {place.Path} already.");
+            return Invalid<MailOperation>($"{key} is in {place.Path} already.");
         }
 
         var operation = await filing.BeginAsync(
             _reader!, mailbox.Id, what, [new MailStep(it.Number, MailAspect.Folder, it.FolderId!.Value, place.Folder.Id)], within: null, ct);
         return operation switch
         {
-            null => Fail<string>(ToolError.Codes.NotFound, NoLongerLinked),
-            _ when operation.Of(MailStepState.Done) == 1 => new FsResult<string>.Ok(UndoOf(mailbox, operation)),
+            null => Fail<MailOperation>(ToolError.Codes.NotFound, NoLongerLinked),
+            _ when operation.Of(MailStepState.Done) == 1 => new FsResult<MailOperation>.Ok(operation),
             { EndedAt: null } => GoingOn(mailbox, operation),
-            { StoppedBy: MailStop.SignInEnded } => SignInEnded<string>(mailbox),
-            { StoppedBy: not null } => Fail<string>(ToolError.Codes.TransientDependency, $"Outlook could not be reached, so {key} was not moved."),
-            _ when operation.Of(MailStepState.FolderGone) == 1 => Fail<string>(ToolError.Codes.NotFound, $"{place.Path} is no longer there."),
-            _ when operation.Of(MailStepState.Gone) == 1 => Gone<string>(it),
-            _ when operation.Of(MailStepState.ChangedSince) == 1 => Fail<string>(ToolError.Codes.NotFound,
+            { StoppedBy: MailStop.SignInEnded } => SignInEnded<MailOperation>(mailbox),
+            { StoppedBy: not null } => Fail<MailOperation>(ToolError.Codes.TransientDependency, $"Outlook could not be reached, so {key} was not moved."),
+            _ when operation.Of(MailStepState.FolderGone) == 1 => Fail<MailOperation>(ToolError.Codes.NotFound, $"{place.Path} is no longer there."),
+            _ when operation.Of(MailStepState.Gone) == 1 => Gone<MailOperation>(it),
+            _ when operation.Of(MailStepState.ChangedSince) == 1 => Fail<MailOperation>(ToolError.Codes.NotFound,
                 $"{key} was moved by somebody meanwhile, and was left there.", "Its key finds it where it is now."),
-            _ => Fail<string>(ToolError.Codes.UnsupportedOperation, $"Outlook refuses to move {key}.")
+            _ => Fail<MailOperation>(ToolError.Codes.UnsupportedOperation, $"Outlook refuses to move {key}.")
         };
     }
 
-    private async Task<FsResult<FsMoveResult>> MoveFolderAsync(MailNode.Folder folder, string from, string to, CancellationToken ct)
+    private async Task<FsResult<FsMoveResult>> MoveFolderAsync(
+        MailNode.Folder folder, string from, string to, bool mayMake, CancellationToken ct)
     {
         var (mailbox, place) = folder;
-        var tree = await TreeAsync(mailbox, ct);
         var within = $"{MountPoint}/{mailbox.Directory}/{FoldersName}";
-        if (to.Split('/', StringSplitOptions.RemoveEmptyEntries) is not [var directory, FoldersName, .. var above, var last]
-            || !directory.Equals(mailbox.Directory, StringComparison.OrdinalIgnoreCase))
+        if (FolderSegments(mailbox, to) is not [.. var above, var last])
         {
             return Invalid<FsMoveResult>($"A mail folder goes from one place to another of its own mailbox: {within}/<folder>/{place.Path.Split('/')[^1]}.");
-        }
-
-        var (parent, named) = tree.Locate(above);
-        if (named < above.Length)
-        {
-            return Fail<FsMoveResult>(ToolError.Codes.NotFound, $"There is no mail folder {string.Join('/', above)} to put it in.",
-                $"Make it first, with ./{MailAction.NewFolderName} in {MountPoint}/{mailbox.Directory}. {FoldersOf(tree)}");
         }
 
         var name = MailNames.FolderNameOf(last);
@@ -176,42 +166,48 @@ public sealed partial class MailFileSystem
             return Invalid<FsMoveResult>(unusable);
         }
 
-        if (parent?.Upwards.Contains(place) == true)
+        if ((await TreeAsync(mailbox, ct)).Locate(above).Place?.Upwards.Any(one => one.Folder.Id == place.Folder.Id) == true)
         {
             return Invalid<FsMoveResult>($"{place.Path} cannot go inside itself, so nothing was moved.");
         }
 
+        if (!(await LandingAsync(mailbox, above, mayMake, ct)).TryGetValue(out var landing, out var nowhere))
+        {
+            return new FsResult<FsMoveResult>.Err(nowhere);
+        }
+
+        var tree = await TreeAsync(mailbox, ct);
+        var parent = landing.Place;
+        place = tree.At(place.Folder.Id) ?? place;
         if (MailFolderSteps.IsTaken(tree, parent, name, but: place))
         {
             return Fail<FsMoveResult>(ToolError.Codes.AlreadyExists, $"There is a mail folder {string.Join('/', above.Append(last))} already.",
                 $"To put {place.Path} inside it, move it to {within}/{string.Join('/', above.Append(last))}/{place.Path.Split('/')[^1]}. To make them "
-                + $"one, run ./{MailAction.MoveName} --{MailAction.To} \"{string.Join('/', above.Append(last))}\" --{MailAction.Where} \"folder = '{place.Path.Replace("'", "''")}'\" "
-                + $"in {MountPoint}/{mailbox.Directory}, and remove the empty one.");
+                + $"one, move the messages of {within}/{place.Path} there with the pattern \"*\", and remove the empty one.");
         }
 
         var steps = MailFolderSteps.Place(tree, place, parent, name);
         var becomes = string.Join('/', new[] { parent?.Path, MailNames.FolderSegment(name) }.OfType<string>());
         return steps.Count == 0
             ? Invalid<FsMoveResult>($"{place.Path} is there already.")
-            : (await ChangeFolderAsync(mailbox, place, $"move folder {place.Path} to {becomes}", steps, ct)).TryGetValue(out var undo, out var failed)
-                ? new FsResult<FsMoveResult>.Ok(new FsMoveResult
+            : Beside(await ChangeFolderAsync(mailbox, place, $"move folder {place.Path} to {becomes}", steps, ct), mailbox, landing)
+                .Map(operation => new FsMoveResult
                 {
                     Status = "ok",
                     Message = $"It is {becomes} now, with all it holds.",
                     Source = from,
                     Destination = to,
-                    Note = undo
-                })
-                : new FsResult<FsMoveResult>.Err(failed);
+                    Note = DoneBy(mailbox, operation, landing)
+                });
     }
 
-    // One folder's steps made, and how they are undone.
-    private async Task<FsResult<string>> ChangeFolderAsync(
+    // One folder's steps made.
+    private async Task<FsResult<MailOperation>> ChangeFolderAsync(
         IndexedMailbox mailbox, MailPlace place, string what, IReadOnlyList<MailStep> steps, CancellationToken ct)
     {
         if (mailbox.Ended)
         {
-            return SignInEnded<string>(mailbox);
+            return SignInEnded<MailOperation>(mailbox);
         }
 
         var operation = await filing.BeginAsync(_reader!, mailbox.Id, what, steps, within: null, ct);
@@ -220,15 +216,15 @@ public sealed partial class MailFileSystem
             : null;
         return operation switch
         {
-            null => Fail<string>(ToolError.Codes.NotFound, NoLongerLinked),
-            _ when operation.Of(MailStepState.Done) == steps.Count => new FsResult<string>.Ok(UndoOf(mailbox, operation)),
+            null => Fail<MailOperation>(ToolError.Codes.NotFound, NoLongerLinked),
+            _ when operation.Of(MailStepState.Done) == steps.Count => new FsResult<MailOperation>.Ok(operation),
             { EndedAt: null } => GoingOn(mailbox, operation),
-            { StoppedBy: MailStop.SignInEnded } => SignInEnded<string>(mailbox),
-            { StoppedBy: not null } => Fail<string>(ToolError.Codes.TransientDependency,
+            { StoppedBy: MailStop.SignInEnded } => SignInEnded<MailOperation>(mailbox),
+            { StoppedBy: not null } => Fail<MailOperation>(ToolError.Codes.TransientDependency,
                 $"Outlook could not be reached, so {place.Path} was not changed as asked.", partly),
-            _ when operation.Of(MailStepState.Refused) > 0 => Fail<string>(ToolError.Codes.UnsupportedOperation,
+            _ when operation.Of(MailStepState.Refused) > 0 => Fail<MailOperation>(ToolError.Codes.UnsupportedOperation,
                 $"Outlook refuses to change {place.Path} so: the name may be taken there by now.", partly),
-            _ => Fail<string>(ToolError.Codes.NotFound,
+            _ => Fail<MailOperation>(ToolError.Codes.NotFound,
                 $"{place.Path} or where it was to go was changed by somebody meanwhile, so it was left there.", partly ?? "List the folders again.")
         };
     }
@@ -236,7 +232,7 @@ public sealed partial class MailFileSystem
     private string UndoOf(IndexedMailbox mailbox, MailOperation operation) =>
         $"Undo it with ./{MailAction.UndoName} {MailNames.OperationOf(operation.Number)} in {MountPoint}/{mailbox.Directory}.";
 
-    private FsResult<string> GoingOn(IndexedMailbox mailbox, MailOperation operation) => new FsResult<string>.Err(GoingOnWith(mailbox, operation));
+    private FsResult<MailOperation> GoingOn(IndexedMailbox mailbox, MailOperation operation) => new FsResult<MailOperation>.Err(GoingOnWith(mailbox, operation));
 
     private ToolErrorResult GoingOnWith(IndexedMailbox mailbox, MailOperation operation) => ToolError.Result(ToolError.Codes.Timeout,
         $"Outlook puts it off, and {MailNames.OperationOf(operation.Number)} goes on trying: it says when it is done.",
@@ -248,29 +244,32 @@ public sealed partial class MailFileSystem
     private static (IndexedMailbox Of, MailPlace Place) InTheTree(MailNode.Message message) => (message.Of, message.Place);
 
     // The folder a message's new path names: the folder itself, or its own name in it.
-    private async Task<FsResult<MailPlace>> DestinationAsync(MailNode.Message message, string path, CancellationToken ct)
+    private async Task<FsResult<Landing>> DestinationAsync(MailNode.Message message, string path, bool mayMake, CancellationToken ct)
     {
         var key = MailNames.KeyOf(message.It.Number);
-        var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (segments is not [var directory, FoldersName, .. var under]
-            || !directory.Equals(message.Of.Directory, StringComparison.OrdinalIgnoreCase))
+        if (FolderSegments(message.Of, path) is not { } under)
         {
-            return Invalid<MailPlace>(
+            return Invalid<Landing>(
                 $"A message goes from one mail folder to another of its own mailbox: {MountPoint}/{message.Of.Directory}/{FoldersName}/<folder>/{key}.");
         }
 
-        var tree = await TreeAsync(message.Of, ct);
-        var (place, named) = tree.Locate(under);
-        return (place, under[named..]) switch
+        var ownName = MailNames.MessageSegment(message.It, await ZoneAsync(ct), message.Place.HoldsOwn);
+        // Its name alone without its key is no folder's either: that is a message renamed, or its key forgotten.
+        var folder = under is [.. var above, var last]
+                     && (MailNames.NumberIn(last) is not null || last == ownName[..^key.Length].TrimEnd()) ? above : under;
+        var (there, found) = (await TreeAsync(message.Of, ct)).Locate(folder);
+        // What is made for it is the folders on the way to its name: a last name there is none of may be one meant for it.
+        if (folder.Length == 0 || folder.Length == under.Length && found < folder.Length
+            || under.Length > folder.Length && MailNames.NumberIn(under[^1]) is { } number && number != message.It.Number)
         {
-            ({ } found, []) => new FsResult<MailPlace>.Ok(found),
-            ({ } found, [var name]) when MailNames.NumberIn(name) == message.It.Number => new FsResult<MailPlace>.Ok(found),
-            _ => Fail<MailPlace>(ToolError.Codes.NotFound,
+            var folders = $"{MountPoint}/{message.Of.Directory}/{FoldersName}";
+            return Fail<Landing>(ToolError.Codes.NotFound,
                 $"There is no mail folder at {FileSystemResolution.ToVirtualPath(MountPoint, path)}, and a message keeps its own name wherever it goes.",
-                place is null
-                    ? FoldersOf(tree)
-                    : $"To put it in {place.Path}, move it to {MountPoint}/{message.Of.Directory}/{FoldersName}/{place.Path}/{key}. {FoldersOf(tree)}")
-        };
+                $"To move it, name the folder and its key: {folders}/{there?.Path ?? "<folder>"}/{key}. A folder on the way that is not there is made. "
+                + FoldersOf(await TreeAsync(message.Of, ct)));
+        }
+
+        return await LandingAsync(message.Of, folder, mayMake, ct);
     }
 
     // Why this neither moves nor goes; null for a whole message, and for a folder its person made.

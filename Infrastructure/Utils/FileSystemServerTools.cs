@@ -69,6 +69,10 @@ public static class FileSystemServerTools
             async (RequestContext<CallToolRequestParams> call, string path, string content, bool overwrite = false, bool createDirectories = true, CancellationToken ct = default) =>
                 ToolResponse.Create(await served.Call(call, fs => fs.CreateAsync(path, content, overwrite, createDirectories, ct)))),
 
+        [FileSystemOperations.MakeDirectory] = new(b => b.DescribeMakeDirectory, served =>
+            async (RequestContext<CallToolRequestParams> call, string path, CancellationToken ct = default) =>
+                ToolResponse.Create(await served.Call(call, fs => fs.MakeDirectoryAsync(path, ct)))),
+
         ["fs_edit"] = new(b => b.DescribeEdit, served =>
             async (RequestContext<CallToolRequestParams> call, string path, IReadOnlyList<TextEdit> edits, CancellationToken ct = default) =>
                 ToolResponse.Create(await served.Call(call, fs => fs.EditAsync(path, edits, ct)))),
@@ -76,6 +80,12 @@ public static class FileSystemServerTools
         ["fs_move"] = new(b => b.DescribeMove, served =>
             async (RequestContext<CallToolRequestParams> call, string sourcePath, string destinationPath, bool overwrite = false, bool createDirectories = true, CancellationToken ct = default) =>
                 ToolResponse.Create(await served.Call(call, fs => fs.MoveAsync(sourcePath, destinationPath, overwrite, createDirectories, ct)))),
+
+        [FileSystemOperations.MoveMatching] = new(b => b.DescribeMoveMatching, served =>
+            async (RequestContext<CallToolRequestParams> call, string sourcePath, string destinationPath, IReadOnlyList<string>? patterns = null,
+                    string? where = null, bool createDirectories = true, CancellationToken ct = default) =>
+                ToolResponse.Create(await served.Call(call, fs => fs.MoveMatchingAsync(
+                    sourcePath, destinationPath, new MoveSelection(patterns ?? [], where), createDirectories, ct)))),
 
         ["fs_delete"] = new(b => b.DescribeDelete, served =>
             async (RequestContext<CallToolRequestParams> call, string path, CancellationToken ct = default) =>

@@ -48,11 +48,41 @@ public sealed partial class MailFileSystem
         return paths.GetValueOrDefault;
     }
 
-    private static RuleWords InWords(MailRule rule, MailTree tree)
+    // A folder a rule is to file into that is not there yet, until its person has said yes and it is made: its path, where
+    // one that is there has its provider's id.
+    private const string ToBeMade = "to be made: ";
+
+    private string? FolderForRule(IndexedMailbox mailbox, MailTree tree, string path)
     {
-        var paths = FolderPaths(tree);
-        return RuleWords.Of(rule, folder => paths(folder) ?? RuleFile.FolderGone);
+        if (path == RuleFile.FolderGone || SaidSegments(mailbox, path) is not { Length: > 0 } segments || segments.Any(segment => segment is "." or ".."))
+        {
+            return null;
+        }
+
+        var (place, named) = tree.Locate(segments);
+        return named == segments.Length ? place!.Folder.ProviderId
+            : WhyNotMade(mailbox, tree, segments, named, mayMake: true) is not null ? null
+            : ToBeMade + string.Join('/', segments.Skip(named).Select(segment => MailNames.FolderSegment(MailNames.FolderNameOf(segment)))
+                .Prepend(place?.Path).OfType<string>());
     }
+
+    // The segments of the path a rule's file says a folder by, whether from folders/, from the mailbox or whole. Null for one
+    // of another mailbox.
+    private static string[]? SaidSegments(IndexedMailbox mailbox, string path)
+    {
+        var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var folders = Array.IndexOf(segments, FoldersName);
+        return folders < 0 ? segments
+            : folders == 0 || segments[folders - 1].Equals(mailbox.Directory, StringComparison.OrdinalIgnoreCase) ? segments[(folders + 1)..]
+            : path.StartsWith('/') ? null
+            : segments;
+    }
+
+    private static bool FilesInto(RuleTerm term) =>
+        RuleTerms.Actions.Any(kind => kind.Name == term.Name && kind.Takes == RuleValue.Folder);
+
+    private static RuleWords InWords(MailRule rule, Func<string, string?> folderOf) =>
+        RuleWords.Of(rule, folder => folderOf(folder) ?? RuleFile.FolderGone);
 
     // Asked for only by a statement that names them: they are the provider's to answer, a call for each mailbox.
     private async Task<(IReadOnlyList<RuleRow> Rows, string? Note)> RuleRowsAsync(
@@ -67,7 +97,7 @@ public sealed partial class MailFileSystem
         return (
             [
                 .. asked.SelectMany(at => at.Rules.TryGetValue(out var all, out _)
-                    ? all.Select(rule => new RuleRow(rule.Of.Directory, rule.Name, rule.It, InWords(rule.It, at.Tree)))
+                    ? all.Select(rule => new RuleRow(rule.Of.Directory, rule.Name, rule.It, InWords(rule.It, FolderPaths(at.Tree))))
                     : [])
             ],
             MailStanding.Joined([.. asked.Select(at => at.Rules.TryGetValue(out _, out var failed) ? null : failed.Message)]));
@@ -145,7 +175,7 @@ public sealed partial class MailFileSystem
             (content, details) = (applied.Text, applied.Details);
         }
 
-        if (!RuleFile.Parse(content, path => FolderNamed(mailbox, tree, path)?.Folder.ProviderId, FoldersOf(tree), standing?.It).TryGetValue(out var what, out var wrong))
+        if (!RuleFile.Parse(content, path => FolderForRule(mailbox, tree, path), FoldersOf(tree), standing?.It).TryGetValue(out var what, out var wrong))
         {
             return new FsResult<RulePlan>.Err(wrong);
         }
@@ -202,7 +232,7 @@ public sealed partial class MailFileSystem
     private static CallPreview ShownRule(RulePlan plan)
     {
         var rule = plan.Will ?? plan.Was!;
-        var words = InWords(rule, plan.Tree);
+        var words = InWords(rule, plan.FolderOf);
         var does = plan switch
         {
             { Will: null } => "Remove this inbox rule?",
@@ -220,17 +250,18 @@ public sealed partial class MailFileSystem
                 ("When", words.When),
                 ("Unless", words.Unless),
                 ("Then", words.Does),
+                ("New folder", plan.ToMake is { Count: > 0 } folders ? $"{string.Join(", ", folders)}, made with it" : null),
                 ("Order", rule.Order.ToString(CultureInfo.InvariantCulture)),
                 ("On", rule.IsOn ? null : "no, it does nothing until it is turned on"),
-                ("Until now", plan is { Was: { } was, Will: { } will } ? Difference(was, will, plan.Tree) : null)
+                ("Until now", plan is { Was: { } was, Will: { } will } ? Difference(was, will, plan.FolderOf) : null)
             }.Where(fact => fact.Value is not null).Select(fact => new CallPreviewFact(fact.Name, fact.Value!))
         ]);
     }
 
     // What else than its being on is another than it was.
-    private static string? Difference(MailRule was, MailRule will, MailTree tree)
+    private static string? Difference(MailRule was, MailRule will, Func<string, string?> folderOf)
     {
-        var (before, after) = (InWords(was, tree).Sentence, InWords(will, tree).Sentence);
+        var (before, after) = (InWords(was, folderOf).Sentence, InWords(will, folderOf).Sentence);
         return string.Join("; ", new[]
         {
             was.Name == will.Name ? null : $"its name was {MessageText.OneLine(was.Name)}",
@@ -259,7 +290,13 @@ public sealed partial class MailFileSystem
                     "Read it, and write it again: they are asked again.");
         }
 
-        return await AskedAsync(mailbox,
+        if (!(await WithItsFoldersAsync(plan, ct)).TryGetValue(out var whole, out var unmade))
+        {
+            return new FsResult<KeptRule>.Err(unmade);
+        }
+
+        (plan, will) = (whole, whole.Will);
+        var changed = await AskedAsync(mailbox,
             $"Outlook could not be reached, and whether the rule '{name}' was changed is not known: list {MountPoint}/{mailbox.Directory}/{RulesName} before writing it again.",
             async () =>
             {
@@ -272,9 +309,41 @@ public sealed partial class MailFileSystem
                     ChangeEnd.Gone => Fail<KeptRule>(ToolError.Codes.NotFound, $"The rule '{name}' is no longer in the mailbox."),
                     ChangeEnd.NotNow => Fail<KeptRule>(ToolError.Codes.TransientDependency, $"Outlook takes no more for now, so the rule '{name}' was not changed."),
                     _ => Fail<KeptRule>(ToolError.Codes.UnsupportedOperation,
-                        $"Outlook will not have the rule '{name}' so{(answer.Code is { } code ? $" ({code})" : "")}. Nothing was changed.")
+                        $"Outlook will not have the rule '{name}' so{(answer.Code is { } code ? $" ({code})" : "")}.")
                 };
             });
+        return changed.TryGetValue(out _, out var unchanged) || plan.Made is null
+            ? changed
+            : new FsResult<KeptRule>.Err(unchanged with { Hint = MailStanding.Joined(unchanged.Hint, plan.Made) });
+    }
+
+    // The plan with the folders it files into made, where they were not there.
+    private async Task<FsResult<RulePlan>> WithItsFoldersAsync(RulePlan plan, CancellationToken ct)
+    {
+        var made = new Dictionary<string, Landing>(StringComparer.Ordinal);
+        foreach (var path in plan.ToMake)
+        {
+            if (!(await LandingAsync(plan.Of, path.Split('/'), mayMake: true, ct)).TryGetValue(out var landing, out var failed))
+            {
+                return new FsResult<RulePlan>.Err(failed);
+            }
+
+            made[ToBeMade + path] = landing;
+        }
+
+        return made.Count == 0
+            ? new FsResult<RulePlan>.Ok(plan)
+            : new FsResult<RulePlan>.Ok(new RulePlan(plan.Of, await TreeAsync(plan.Of, ct), plan.Was, plan.Will! with { Do = [.. plan.Will.Do.Select(there)] })
+            {
+                Applied = plan.Applied,
+                Made = string.Join(' ', made.Values.Where(landing => landing.Made is not null)
+                    .Select(landing => $"The mail folder {landing.Place!.Path} was made for it. {UndoOf(plan.Of, landing.Made!)}"))
+            });
+
+        RuleTerm there(RuleTerm term) => term with
+        {
+            Values = !FilesInto(term) ? term.Values : [.. term.Values.Select(value => made.TryGetValue(value, out var landing) ? landing.Place!.Folder.ProviderId : value)]
+        };
     }
 
     private async Task<KeptRule> KeptAsync(RulePlan plan, MailRule? now, CancellationToken ct)
@@ -290,6 +359,7 @@ public sealed partial class MailFileSystem
             : null;
         return new KeptRule(MailStanding.Joined(
             $"It is {MountPoint}/{plan.Of.Directory}/{RulesName}/{file ?? MailNames.Rules([now])[0].File}.",
+            plan.Made,
             now.IsOn ? arrivingAlone : "It is off, and does nothing until it is turned on.",
             now.IsInError ? "Outlook marks it as in error, and does not run it." : null,
             RuleFile.Write(now with { IsInError = false }, plan.FolderOf) == plan.After ? null : "Outlook has it otherwise than it was written: read it.")!, plan.Applied)
@@ -304,7 +374,20 @@ public sealed partial class MailFileSystem
     private sealed record RulePlan(IndexedMailbox Of, MailTree Tree, MailRule? Was, MailRule? Will)
     {
         public IReadOnlyList<FsEditDetail> Applied { get; init; } = [];
-        public Func<string, string?> FolderOf { get; } = FolderPaths(Tree);
+
+        private readonly Func<string, string?> _there = FolderPaths(Tree);
+
+        public string? FolderOf(string folder) =>
+            folder.StartsWith(ToBeMade, StringComparison.Ordinal) ? folder[ToBeMade.Length..] : _there(folder);
+
+        // The folders it files into that are not there yet, and once they are, what was said of their making.
+        public IReadOnlyList<string> ToMake =>
+        [
+            .. (Will?.Do ?? []).Where(FilesInto).SelectMany(term => term.Values)
+                .Where(value => value.StartsWith(ToBeMade, StringComparison.Ordinal)).Select(value => value[ToBeMade.Length..]).Distinct()
+        ];
+
+        public string? Made { get; init; }
 
         public string? Before => Was is null ? null : RuleFile.Write(Was, FolderOf);
         public string? After => Will is null ? null : RuleFile.Write(Will, FolderOf);

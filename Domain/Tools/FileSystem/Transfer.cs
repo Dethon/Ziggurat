@@ -359,7 +359,8 @@ internal static class Transfer
     private static FsResult<FsTransferResult> Fail(string code, string message, string? hint = null) =>
         FsError.Fail<FsTransferResult>(code, message, hint);
 
-    private static string? ExtractTail(string srcRel, string sourceDir)
+    // What of a listed entry is under the directory it was listed from, however its mount spells it. Null for one that is not.
+    public static string? ExtractTail(string srcRel, string sourceDir)
     {
         var normalized = srcRel.Replace('\\', '/');
         var dir = sourceDir.Trim('/');

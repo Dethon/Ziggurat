@@ -187,7 +187,7 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
             call, cts.Token);
 
         Stdout(result).ShouldBe(
-            "/mail:\nREADME.md\noutlook\n\n/mail/outlook:\ndrafts\nfolders\nmark\nmessages.parquet\nmove\nnew_folder\noperations\nundo\n200\n50000\ndirectory\n"
+            "/mail:\nREADME.md\noutlook\n\n/mail/outlook:\ndrafts\nfolders\nmark\nmessages.parquet\noperations\nundo\n200\n50000\ndirectory\n"
             + "links.md\nmessage.md\nthread.md\n1\n", result.ToString());
     }
 
@@ -251,24 +251,29 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
             mv *factura* ../Archivo/ && ls ../Archivo | grep -c factura
             rm -r *oferta*
             cd /mail/outlook
-            ./move --to Archivo --where "subject like 'recibo%'" | jq .done
+            ./mark --read --where "subject like 'recibo%'" | jq .done
+            mkdir -p folders/Recibos/2026
+            for recibo in folders/*/*recibo*; do mv "$recibo" folders/Recibos/2026/; done
             rm "$(ls -d folders/*/*saludo*)/message.md" 2>/dev/null
             true
             """, call, cts.Token);
 
         Stdout(result).ShouldBe("1\n5\n", result.ToString());
         (mailbox.FolderOf(moved), mailbox.FolderOf(removed), mailbox.FolderOf(kept)).ShouldBe(("f-archive", "f-deleted", "f-inbox"));
-        many.ShouldAllBe(id => mailbox.FolderOf(id) == "f-archive");
+        mailbox.FolderPaths.ShouldBe(["Recibos", "Recibos/2026"]);
+        var receipts = mailbox.Folders.Single(folder => folder.Name == "2026").Id;
+        many.ShouldAllBe(id => mailbox.FolderOf(id) == receipts);
         var changes = call.Changes;
         changes.Select(change => (change.Operation, change.Status)).ShouldBe(
-            [("move", "applied"), ("delete", "applied"), ("action", "applied"), ("delete", "refused")], ignoreOrder: true, result.ToString());
-        var undo = changes.Select(change => change.Note).OfType<string>()
-            .Select(note => note[(note.IndexOf("./undo ", StringComparison.Ordinal) + 7)..].Split(' ')[0]).ToList();
-        undo.Count.ShouldBe(2);
+            [.. Enumerable.Repeat(("move", "applied"), 1 + many.Count), ("delete", "applied"), ("action", "applied"), ("delete", "refused")],
+            ignoreOrder: true, result.ToString());
+        // The first into a folder that was not there is undone with the folder made for it.
+        changes.Count(change => change.Note?.Contains("was made for it") == true).ShouldBe(1, result.ToString());
 
-        await ExecAsync(client, $"cd /mail/outlook; ./undo $(ls operations | tail -1); ./undo {string.Join(' ', undo)}", Mint((mail, "/mail", null)), cts.Token);
+        await ExecAsync(client, "cd /mail/outlook; ./undo $(ls -r operations)", Mint((mail, "/mail", null)), cts.Token);
 
         many.Append(moved).Append(removed).ShouldAllBe(id => mailbox.FolderOf(id) == "f-inbox");
+        mailbox.FolderPaths.ShouldAllBe(folder => folder.StartsWith("Elementos eliminados/"));
     }
 
     // Folders made, renamed, nested and thrown away as a script does it on a disk.
@@ -290,8 +295,8 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
         var result = await ExecAsync(client,
             """
             cd /mail/outlook
-            ./new_folder Casa/2026 | jq -r .state
             cd folders
+            mkdir -p Casa/2026 "Por pagar/Luz"
             mv Facturas Casa/2026/ && mv Casa/2026/Facturas Casa/2026/Recibos
             ls Casa/2026/Recibos | grep -c recibo
             rm -r Viejo
@@ -300,11 +305,11 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
             """, call, cts.Token);
 
         Stdout(result).ShouldBe(
-            "ended\n1\nArchivo\nBandeja de entrada\nBorradores\nCasa\nCorreo no deseado\nElementos eliminados\nElementos enviados\n",
+            "1\nArchivo\nBandeja de entrada\nBorradores\nCasa\nCorreo no deseado\nElementos eliminados\nElementos enviados\nPor pagar\n",
             result.ToString());
-        mailbox.FolderPaths.ShouldBe(["Casa", "Casa/2026", "Casa/2026/Recibos", "Elementos eliminados/Viejo"]);
+        mailbox.FolderPaths.ShouldBe(["Casa", "Casa/2026", "Casa/2026/Recibos", "Elementos eliminados/Viejo", "Por pagar", "Por pagar/Luz"]);
         mailbox.FolderOf(message).ShouldBe(bills);
-        call.Changes.Count(change => change.Note?.Contains("./undo ") == true).ShouldBe(3, result.ToString());
+        call.Changes.Count(change => change.Note?.Contains("./undo ") == true).ShouldBe(4, result.ToString());
         // A removal is made once the command ends, so what is refused is said in its record alone.
         call.Changes.Single(change => change.Status == "refused").Error!.ToJsonString().ShouldContain("own folders");
     }

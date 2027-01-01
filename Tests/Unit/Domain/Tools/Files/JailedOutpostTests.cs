@@ -151,6 +151,18 @@ public sealed class JailedOutpostTests : IDisposable
         File.Exists(Path.Combine(_elsewhere, "secrets.md")).ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task AJailedOutpost_MakesDirectoriesInItsWorkingDirectoryAlone()
+    {
+        var tool = new VfsTextCreateTool(Registry(jailed: true));
+
+        (await tool.RunAsync(Virtual(_elsewhere, "new/"), "")).ShouldBeError(ToolError.Codes.InvalidArgument);
+        (await tool.RunAsync(Virtual(_workingDirectory, "a/b/"), "")).ShouldBeOk();
+
+        Directory.Exists(Path.Combine(_elsewhere, "new")).ShouldBeFalse();
+        Directory.Exists(Path.Combine(_workingDirectory, "a", "b")).ShouldBeTrue();
+    }
+
     // A transfer off the mount never reaches MoveAsync — it streams the bytes out and then deletes
     // the source — so it has to obey the rule by its own route.
     [Fact]

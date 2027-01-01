@@ -20,6 +20,13 @@ public sealed record AppWriteEntry
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Destination { get; init; }
 
+    // Which of what is in Path an ask's move of many took: by pattern, and by a condition on the mount's table.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Patterns { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Where { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Args { get; init; }
 
@@ -56,7 +63,9 @@ public sealed record AppWriteEntry
         VfsTextCreateTool.Name => MockedAt(AppCalls.Operations.Create, call),
         VfsTextEditTool.Name => MockedAt(AppCalls.Operations.Edit, call),
         VfsRemoveTool.Name => MockedAt(AppCalls.Operations.Remove, call),
-        VfsMoveTool.Name => MockedAt(AppCalls.Operations.Move, call),
+        VfsMoveTool.Name => MockedAt(AppCalls.Operations.Move, call) is { } move
+            ? move with { Patterns = AppCalls.Words(call.Arguments?["patterns"]) is { Count: > 0 } some ? some : null, Where = Text(call.Arguments, "where") }
+            : null,
         VfsCopyTool.Name => MockedAt(AppCalls.Operations.Copy, call),
         VfsExecTool.Name => Text(call.Arguments, "command") is { } command && BareAction.Parse(command, quotedLineBreaks: true) is { } action
             ? new AppWriteEntry

@@ -223,7 +223,7 @@ public sealed record RuleFile
             RuleValue.Folder => text is null ? (null, "is a folder's path, as under folders/.")
                 : text == FolderGone && had?.FirstOrDefault(term => term.Name == kind.Name) is { } before ? (before.Values[0], "")
                 : folderAt(text) is { } folder ? (folder, "")
-                : (null, $"names a folder there is not: {text}. Make it first with ./new_folder. {folders}"),
+                : (null, $"names no folder of the mailbox, nor one that can be made: {text}. {folders}"),
             _ => text is { Length: > 0 } ? (text, "") : (null, "is a text, or several.")
         };
     }

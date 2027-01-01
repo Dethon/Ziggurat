@@ -58,6 +58,33 @@ public class VfsTextCreateToolTests
     }
 
     [Fact]
+    public async Task APathEndingInASlash_MakesAnEmptyDirectory_AndNoFile()
+    {
+        var (registry, backend) = Wire();
+        backend.Setup(b => b.MakeDirectoryAsync("notes/2026/", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FsResult<FsMakeDirectoryResult>.Ok(new FsMakeDirectoryResult { Status = "created", Path = "notes/2026", Note = "made" }));
+        registry.Setup(r => r.Resolve("/vault/notes/2026/")).Returns(Resolved(backend.Object, "notes/2026/", "/vault"));
+
+        var node = await new VfsTextCreateTool(registry.Object).RunAsync("/vault/notes/2026/", "");
+
+        node.ShouldBeOk();
+        (node["path"]!.GetValue<string>(), node["note"]!.GetValue<string>()).ShouldBe(("/vault/notes/2026/", "made"));
+        backend.Verify(b => b.CreateAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // A body aimed at the directory of the one file it is for goes on being the mount's to place.
+    [Fact]
+    public async Task APathEndingInASlash_WithAText_IsAFileStill()
+    {
+        string? written = null;
+        var (registry, _) = Wire(content => written = content);
+
+        await new VfsTextCreateTool(registry.Object).RunAsync("/schedules/x/", "{}");
+
+        written.ShouldBe("{}");
+    }
+
+    [Fact]
     public async Task Body_NoNote_WhenContentArgWasString()
     {
         var (registry, _) = Wire();

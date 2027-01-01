@@ -30,6 +30,7 @@ public class DiskFileSystem(
     private readonly RemoveTool _remove = new(client, root);
     private readonly CopyTool _copy = new(root.BaseLibraryPath);
     private readonly FileInfoTool _info = new(root.BaseLibraryPath);
+    private readonly MakeDirectoryTool _makeDirectory = new(root.BaseLibraryPath);
     private readonly BlobReadTool _blobRead = new(root.BaseLibraryPath);
     private readonly BlobWriteTool _blobWrite = new(root.BaseLibraryPath, arriving);
 
@@ -88,6 +89,9 @@ public class DiskFileSystem(
 
     public override Task<FsResult<FsInfoResult>> InfoAsync(string path, CancellationToken ct) =>
         Task.FromResult(_info.Run(path));
+
+    public override Task<FsResult<FsMakeDirectoryResult>> MakeDirectoryAsync(string path, CancellationToken ct) =>
+        Task.FromResult(_makeDirectory.Run(path));
 
     public override Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) =>
         Task.FromResult(_move.Run(sourcePath, destinationPath, overwrite, createDirectories));

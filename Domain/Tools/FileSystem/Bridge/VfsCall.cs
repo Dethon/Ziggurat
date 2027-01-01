@@ -319,6 +319,27 @@ public sealed class VfsCall
         return Revoked ? Dropped<bool>(path, operation) : Logged(TooLarge<bool>(path), path, operation);
     }
 
+    // A directory the command made and put nothing in: the create tool's call on a path that ends in a slash. One that is
+    // there by now, made by what the command ran after it, is no change and no refusal.
+    public async Task<BridgeAnswer<bool>> MakeDirectoryAsync(string path, CancellationToken ct)
+    {
+        using var making = new Making(this);
+        if (Revoked)
+        {
+            return Dropped<bool>(path, VfsChange.Operations.MakeDirectory);
+        }
+
+        if (Resolve<bool>(path, VfsTextCreateTool.Name, out var resolution) is { } refused)
+        {
+            return Logged(refused, path, VfsChange.Operations.MakeDirectory);
+        }
+
+        var made = (await resolution.Backend.MakeDirectoryAsync(resolution.RelativePath, ct)).TryGetValue(out var directory, out var error)
+            ? new BridgeAnswer<bool>.Ok(true) { Note = directory.Note }
+            : BridgeAnswer<bool>.From(error);
+        return made is BridgeAnswer<bool>.Refused { Errno: Errnos.Exists } ? made : Logged(made, path, VfsChange.Operations.MakeDirectory);
+    }
+
     // The remove tool's call. A directory goes whole: `rm -r` reaches here as the directory's one
     // delete, which on a timer is its cancel.
     public async Task<BridgeAnswer<bool>> DeleteAsync(string path, CancellationToken ct)

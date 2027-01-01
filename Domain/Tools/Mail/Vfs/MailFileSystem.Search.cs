@@ -36,7 +36,7 @@ public sealed partial class MailFileSystem
         {
             MailNode.MessagesTable => FsError.QueryOnly<FsSearchResult>(FileSystemResolution.ToVirtualPath(MountPoint, scan.Path), MountPoint),
             MailNode.Readme => await SearchNodesAsync(
-                [$"/{ReadmeName}"], async (readme, c) => (readme, MailReadme.For(await ZoneAsync(c), Actions)), scan, ct),
+                [$"/{ReadmeName}"], async (readme, c) => (readme, await ReadmeAsync(c)), scan, ct),
             MailNode.Message or MailNode.Attachments or MailNode.InAMessage => await SearchInAMessageAsync(node, scan, admits, ct),
             MailNode.Action action => ExecutableOnly<FsSearchResult>(scan.Path, action.Name),
             MailNode.Send => ExecutableOnly<FsSearchResult>(scan.Path, MailNode.Send.Name),

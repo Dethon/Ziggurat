@@ -23,6 +23,8 @@ public class InProcessMount(FileSystemBackendBase served) : IFileSystemBackend
         string path, string content, bool overwrite, bool createDirectories, CancellationToken ct) =>
         served.CreateAsync(path, content, overwrite, createDirectories, ct);
 
+    public Task<FsResult<FsMakeDirectoryResult>> MakeDirectoryAsync(string path, CancellationToken ct) => served.MakeDirectoryAsync(path, ct);
+
     public Task<FsResult<FsEditResult>> EditAsync(string path, IReadOnlyList<TextEdit> edits, CancellationToken ct) =>
         served.EditAsync(path, edits, ct);
 
@@ -36,6 +38,10 @@ public class InProcessMount(FileSystemBackendBase served) : IFileSystemBackend
 
     public Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) =>
         served.MoveAsync(sourcePath, destinationPath, overwrite, createDirectories, ct);
+
+    public Task<FsResult<FsMoveMatchingResult>> MoveMatchingAsync(
+        string sourcePath, string destinationPath, MoveSelection which, bool createDirectories, CancellationToken ct) =>
+        served.MoveMatchingAsync(sourcePath, destinationPath, which, createDirectories, ct);
 
     public Task<FsResult<FsRemoveResult>> DeleteAsync(string path, CancellationToken ct) => served.DeleteAsync(path, ct);
 

@@ -235,10 +235,13 @@ internal static class McpFileSystemDiscovery
             AskedEachTime = metadata.AskedEachTime is { } asked
                 ? new AskedEachTimePaths(asked.Writes ?? [], asked.Runs ?? [])
                 : null,
+            // The operation is what moves by it: a table said without one would be a condition nobody answers.
+            MoveTable = operations.Contains(FileSystemOperations.MoveMatching) ? metadata.MoveTable : null,
             IsPersonal = metadata.Personal,
             EditMatching = Enum.TryParse<TextEditMatching>(metadata.EditMatching, ignoreCase: true, out var matching) && Enum.IsDefined(matching)
                 ? matching
                 : TextEditMatching.Unique,
+            MakesDirectories = operations.Contains(FileSystemOperations.MakeDirectory),
             TakesBytes = operations.Contains($"fs_{FileSystemBackendBase.BlobWriteOperation}")
         }, operations, metadata.ArrivesWhole);
     }
@@ -265,7 +268,8 @@ internal static class McpFileSystemDiscovery
     private record FileSystemResourceMetadata(
         string Name, string MountPoint, string? Description, string? Workspace, bool LandingTarget,
         string? ShellReach, IReadOnlyList<string>? OccupiedNames, IReadOnlyList<string>? Operations,
-        UnionMetadata? Union, AskedEachTimeMetadata? AskedEachTime, string? EditMatching, bool ArrivesWhole, bool Personal);
+        UnionMetadata? Union, AskedEachTimeMetadata? AskedEachTime, string? EditMatching, bool ArrivesWhole, bool Personal,
+        string? MoveTable);
 
     private record AskedEachTimeMetadata(IReadOnlyList<string>? Writes, IReadOnlyList<string>? Runs);
 

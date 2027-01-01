@@ -97,64 +97,44 @@ public sealed partial class MailFileSystem
 
         return action.Name switch
         {
-            MailAction.MoveName => await MoveManyAsync(mailbox, linked, action, words, within, ct),
             MailAction.MarkName => await MarkManyAsync(mailbox, linked, action, words, within, ct),
-            MailAction.NewFolderName => await NewFolderAsync(mailbox, action, words, within, ct),
             _ => await UndoAsync(mailbox, action, words, within, ct)
         };
     }
 
-    private async Task<Ran> MoveManyAsync(
+    private async Task<Ran> MarkManyAsync(
         IndexedMailbox mailbox, Linked linked, MailAction action, MailActionWords words, TimeSpan? within, CancellationToken ct)
     {
-        if (!words.Values.TryGetValue(MailAction.To, out var to))
+        if (MailMark.All.Where(mark => words.Switches.Contains(mark.Name)).ToList() is not [var mark])
         {
-            return Misused($"Say where with --{MailAction.To}.\n{action.Usage}");
+            return Misused($"Say one mark, and one only.\n{action.Usage}");
         }
 
-        var tree = await TreeAsync(mailbox, ct);
-        return FolderNamed(mailbox, tree, to) is { } place
-            ? await ChangeManyAsync(
-                mailbox, linked, tree, action, words, (MailAspect.Folder, place.Folder.Id), $"move to {place.Path}", within, ct)
-            : Misused($"There is no mail folder '{to}'. {FoldersOf(tree)} Make one with ./{MailAction.NewFolderName}.");
-    }
-
-    private async Task<Ran> MarkManyAsync(
-        IndexedMailbox mailbox, Linked linked, MailAction action, MailActionWords words, TimeSpan? within, CancellationToken ct) =>
-        MailMark.All.Where(mark => words.Switches.Contains(mark.Name)).ToList() is [var mark]
-            ? await ChangeManyAsync(
-                mailbox, linked, await TreeAsync(mailbox, ct), action, words, (mark.Of, mark.IsSet ? 1 : 0), $"mark {mark.Name}", within, ct)
-            : Misused($"Say one mark, and one only.\n{action.Usage}");
-
-    private async Task<Ran> ChangeManyAsync(
-        IndexedMailbox mailbox, Linked linked, MailTree tree, MailAction action, MailActionWords words, (MailAspect Of, int Becomes) wanted,
-        string what, TimeSpan? within, CancellationToken ct)
-    {
         var condition = words.Values.GetValueOrDefault(MailAction.Where);
         if (condition is null == words.Rest.Count is 0)
         {
             return Misused($"Name the messages by their keys, or by one --{MailAction.Where}, and not both.\n{action.Usage}");
         }
 
+        var tree = await TreeAsync(mailbox, ct);
+        var what = $"mark {mark.Name}";
         var chosen = condition is null
             ? await NamedAsync(mailbox, words.Rest, ct)
-            : await MatchingAsync(mailbox, tree, condition, ct);
+            : WithoutThoseLeftOut(await MatchingAsync(mailbox, condition, ct), tree, condition);
         if (chosen.Problem is { } problem)
         {
             return Misused(problem);
         }
 
         var steps = chosen.Messages
-            .Select(message => (It: message, Step: new MailStep(message.Number, wanted.Of, ValueOf(message, wanted.Of), wanted.Becomes)))
+            .Select(message => (It: message, Step: new MailStep(message.Number, mark.Of, ValueOf(message, mark.Of), mark.IsSet ? 1 : 0)))
             .Where(one => one.Step.Was != one.Step.Becomes)
             .ToList();
         var taken = steps.Take(filing.MostMessages).ToList();
         var places = tree.Folders.ToDictionary(place => place.Folder.Id);
         var zone = await ZoneAsync(ct);
         var notes = MailStanding.Joined(
-            chosen.LeftOut is { Count: > 0 } leftOut
-                ? $"Left out: {string.Join(", ", leftOut.Select(one => $"{one.Count} in {one.Folder}"))}. Name `folder` in the condition to take them."
-                : null,
+            LeftOutOf(chosen, "Name `folder` in the condition to take them."),
             steps.Count == 0 && chosen.Messages.Count > 0 ? "Every one of them is so already." : null,
             MailStanding.Of(MountPoint, [(mailbox, tree)], linked.Troubles, zone));
         if (taken.Count == 0 || words.Switches.Contains(MailAction.DryRun))
@@ -202,35 +182,6 @@ public sealed partial class MailFileSystem
                 "What is where in the mailbox could not be read in time, so nothing was put back: try again in a minute."),
             _ => new Ran(1, "", NoLongerLinked)
         };
-    }
-
-    private async Task<Ran> NewFolderAsync(
-        IndexedMailbox mailbox, MailAction action, MailActionWords words, TimeSpan? within, CancellationToken ct)
-    {
-        if (words.Rest is not [var path] || UnderFolders(mailbox, path) is not { Length: > 0 } segments)
-        {
-            return Misused(action.Usage);
-        }
-
-        var tree = await TreeAsync(mailbox, ct);
-        var (parent, named) = tree.Locate(segments);
-        var names = segments[named..].Select(MailNames.FolderNameOf).ToList();
-        if (names.Count == 0)
-        {
-            return new Ran(1, "", $"There is a mail folder {parent!.Path} already.");
-        }
-
-        if (names.FirstOrDefault(name => WhyNoName(name) is not null) is { } unusable)
-        {
-            return Misused(WhyNoName(unusable)!);
-        }
-
-        var whole = string.Join('/', names.Select(MailNames.FolderSegment).Prepend(parent?.Path).OfType<string>());
-        return await filing.MakeFoldersAsync(
-                _reader!, mailbox.Id, $"new folder {whole}", MailFolderSteps.NumberOf(parent), names, within, ct) is { } operation
-            ? await ToldAsync(mailbox, operation, left: 0,
-                operation.EndedAt is not null && operation.StoppedBy is null ? $"It is at {MountPoint}/{mailbox.Directory}/{FoldersName}/{whole}." : null, ct)
-            : new Ran(1, "", NoLongerLinked);
     }
 
     private static string? WhyNoName(string name) => name switch
@@ -296,7 +247,7 @@ public sealed partial class MailFileSystem
 
     // The messages a condition is true of, newest first. It is answered as any statement is, over this mailbox alone, and of
     // its answer only keys are taken.
-    private async Task<Chosen> MatchingAsync(IndexedMailbox mailbox, MailTree tree, string condition, CancellationToken ct)
+    private async Task<Chosen> MatchingAsync(IndexedMailbox mailbox, string condition, CancellationToken ct)
     {
         var zone = await ZoneAsync(ct);
         var contents = await ContentsAsync(mailbox, ct);
@@ -310,37 +261,34 @@ public sealed partial class MailFileSystem
         }
 
         var known = contents.Messages.ToDictionary(message => message.Number);
-        var places = tree.Folders.ToDictionary(place => place.Folder.Id);
-        var found = answer.Rows
+        return new Chosen([.. answer.Rows
             .Select(row => row is [JsonValue key, ..] && key.TryGetValue<string>(out var written) ? MailNames.NumberIn(written) : null)
             .OfType<int>()
             .Distinct()
             .Where(known.ContainsKey)
-            .Select(number => known[number])
-            .ToLookup(message => !SaysWhere().IsMatch(condition)
-                                 && _leftOut.Any(places[message.FolderId!.Value].IsWithin));
-        return new Chosen([.. found[false]])
+            .Select(number => known[number])]);
+    }
+
+    // Without what is thrown away, taken for junk or not sent, unless the condition says where, or `within`, the folder looked
+    // in, is one of those itself.
+    private static Chosen WithoutThoseLeftOut(Chosen chosen, MailTree tree, string? condition, MailPlace? within = null)
+    {
+        if (condition is not null && SaysWhere().IsMatch(condition) || within is not null && _leftOut.Any(within.IsWithin))
         {
-            LeftOut = [.. found[true].CountBy(message => places[message.FolderId!.Value].Path).Select(folder => (folder.Key, folder.Value))]
+            return chosen;
+        }
+
+        var found = chosen.Messages.ToLookup(message => tree.At(message.FolderId!.Value) is { } place && _leftOut.Any(place.IsWithin));
+        return chosen with
+        {
+            Messages = [.. found[false]],
+            LeftOut = [.. found[true].CountBy(message => tree.At(message.FolderId!.Value)!.Path).Select(folder => (folder.Key, folder.Value))]
         };
     }
 
-    // The segments of a folder's path that stand under folders/, whether it is said from there, from the mailbox or whole.
-    // Null for one of another mailbox.
-    private static string[]? UnderFolders(IndexedMailbox mailbox, string path)
-    {
-        var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        var folders = Array.IndexOf(segments, FoldersName);
-        return folders < 0 ? segments
-            : folders == 0 || segments[folders - 1].Equals(mailbox.Directory, StringComparison.OrdinalIgnoreCase) ? segments[(folders + 1)..]
-            : path.StartsWith('/') ? null
-            : segments;
-    }
-
-    private static MailPlace? FolderNamed(IndexedMailbox mailbox, MailTree tree, string name) =>
-        UnderFolders(mailbox, name) is { } segments && tree.Locate(segments) is ({ } place, var named) && named == segments.Length
-            ? place
-            : null;
+    private static string? LeftOutOf(Chosen chosen, string how) => chosen.LeftOut.Count == 0
+        ? null
+        : $"Left out: {string.Join(", ", chosen.LeftOut.Select(one => $"{one.Count} in {one.Folder}"))}. {how}";
 
     private static string FoldersOf(MailTree tree) =>
         $"The folders are: {string.Join(", ", tree.Folders.Take(MostNamed).Select(place => place.Path))}"

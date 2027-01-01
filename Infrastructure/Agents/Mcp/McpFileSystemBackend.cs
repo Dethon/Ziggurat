@@ -80,6 +80,13 @@ internal class McpFileSystemBackend(
         }), delegated, ct));
     }
 
+    public Task<FsResult<FsMakeDirectoryResult>> MakeDirectoryAsync(string path, CancellationToken ct) =>
+        advertisedOperations?.Contains(FileSystemOperations.MakeDirectory) == false
+            ? Task.FromResult<FsResult<FsMakeDirectoryResult>>(
+                new FsResult<FsMakeDirectoryResult>.Err(FileSystemBackendBase.NoEmptyDirectories(filesystemName)))
+            : CallTypedAsync<FsMakeDirectoryResult>(
+                FileSystemOperations.MakeDirectory, WithFilesystem(new Dictionary<string, object?> { ["path"] = path }), ct);
+
     public async Task<FsResult<FsEditResult>> EditAsync(string path, IReadOnlyList<TextEdit> edits, CancellationToken ct)
     {
         if (LeavesALaterTurnRefused(path) is { } refused)
@@ -144,6 +151,19 @@ internal class McpFileSystemBackend(
             ["createDirectories"] = createDirectories
         }), delegated, ct));
     }
+
+    public Task<FsResult<FsMoveMatchingResult>> MoveMatchingAsync(
+        string sourcePath, string destinationPath, MoveSelection which, bool createDirectories, CancellationToken ct) =>
+        LeavesALaterTurnRefused(destinationPath) is { } refused
+            ? Task.FromResult<FsResult<FsMoveMatchingResult>>(new FsResult<FsMoveMatchingResult>.Err(refused))
+            : CallTypedAsync<FsMoveMatchingResult>(FileSystemOperations.MoveMatching, WithFilesystem(new Dictionary<string, object?>
+            {
+                ["sourcePath"] = sourcePath,
+                ["destinationPath"] = destinationPath,
+                ["patterns"] = which.Patterns,
+                ["where"] = which.Where,
+                ["createDirectories"] = createDirectories
+            }), ct);
 
     public Task<FsResult<FsRemoveResult>> DeleteAsync(string path, CancellationToken ct) =>
         CallTypedAsync<FsRemoveResult>("fs_delete", WithFilesystem(new Dictionary<string, object?>

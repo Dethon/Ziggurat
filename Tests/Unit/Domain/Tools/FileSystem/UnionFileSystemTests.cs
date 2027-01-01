@@ -47,6 +47,17 @@ public class UnionFileSystemTests
         glob.Unavailable.ShouldBeNull();
     }
 
+    // An entry is a member's by what it holds, and a directory holds nothing yet to say whose it is.
+    [Fact]
+    public async Task AnEmptyDirectory_IsMadeInAnEntryByItsHolder_AndNowhereElse()
+    {
+        (await Union().MakeDirectoryAsync("porch/notes/", CancellationToken.None)).ShouldBeOfType<FsResult<FsMakeDirectoryResult>.Ok>();
+        _home.Made.ShouldBe(["porch/notes/"]);
+
+        Error(await Union().MakeDirectoryAsync("garden/", CancellationToken.None)).ErrorCode.ShouldBe(ToolError.Codes.UnsupportedOperation);
+        (_home.Made.Count, _sugary.Made.Count).ShouldBe((1, 0));
+    }
+
     [Fact]
     public async Task ReadEditAndRemove_ReachTheMemberHoldingTheEntry()
     {
@@ -406,8 +417,12 @@ public class UnionFileSystemTests
 
         public string FilesystemName => inner.FilesystemName;
         public Task<FsResult<FsReadResult>> ReadAsync(string path, int? offset, int? limit, CancellationToken ct) => Note().ReadAsync(path, offset, limit, ct);
+        public Task<FsResult<FsMoveMatchingResult>> MoveMatchingAsync(
+            string sourcePath, string destinationPath, MoveSelection which, bool createDirectories, CancellationToken ct) =>
+            Note().MoveMatchingAsync(sourcePath, destinationPath, which, createDirectories, ct);
         public Task<FsResult<FsInfoResult>> InfoAsync(string path, CancellationToken ct) => Note().InfoAsync(path, ct);
         public Task<FsResult<FsCreateResult>> CreateAsync(string path, string content, bool overwrite, bool createDirectories, CancellationToken ct) => Note().CreateAsync(path, content, overwrite, createDirectories, ct);
+        public Task<FsResult<FsMakeDirectoryResult>> MakeDirectoryAsync(string path, CancellationToken ct) => Note().MakeDirectoryAsync(path, ct);
         public Task<FsResult<FsEditResult>> EditAsync(string path, IReadOnlyList<TextEdit> edits, CancellationToken ct) => Note().EditAsync(path, edits, ct);
         public Task<FsResult<FsGlobResult>> GlobAsync(string basePath, string pattern, CancellationToken ct) => Note().GlobAsync(basePath, pattern, ct);
         public Task<FsResult<FsSearchResult>> SearchAsync(string query, bool regex, string? path, string? directoryPath, string? filePattern, int maxResults, int contextLines, VfsTextSearchOutputMode outputMode, CancellationToken ct) => Note().SearchAsync(query, regex, path, directoryPath, filePattern, maxResults, contextLines, outputMode, ct);
@@ -441,6 +456,15 @@ internal sealed class EntryMount(string name, Dictionary<string, string> files) 
 
     // Every path a stat was asked of.
     public List<string> Probed { get; } = [];
+
+    public List<string> Made { get; } = [];
+
+    public override Task<FsResult<FsMakeDirectoryResult>> MakeDirectoryAsync(string path, CancellationToken ct)
+    {
+        Made.Add(path);
+        return Task.FromResult<FsResult<FsMakeDirectoryResult>>(
+            new FsResult<FsMakeDirectoryResult>.Ok(new FsMakeDirectoryResult { Status = "created", Path = path }));
+    }
 
     public override string FilesystemName => name;
 
