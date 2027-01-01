@@ -153,15 +153,79 @@ fn a_held_directory_arrives_with_the_first_file_under_it() {
     assert_eq!(vfs.bridge().mutations(), ["write /vault/a/b/c.md create x\n"]);
 }
 
+// `mkdir -p a/b` and nothing more: one directory to make, which brings the one above it.
 #[test]
-fn an_empty_mkdir_leaves_nothing_on_the_mount() {
+fn an_empty_mkdir_is_made_at_the_end_by_its_deepest_directory() {
     let vfs = vault();
     let vault_ino = ino(&vfs, "/vault");
 
-    vfs.mkdir(vault_ino, "empty").unwrap();
+    let a = vfs.mkdir(vault_ino, "a").unwrap().ino;
+    vfs.mkdir(a, "b").unwrap();
+    vfs.mkdir(vault_ino, "a b").unwrap();
+    assert!(vfs.bridge().mutations().is_empty());
+    vfs.finish();
+
+    assert_eq!(vfs.bridge().mutations(), ["mkdir /vault/a b", "mkdir /vault/a/b"]);
+}
+
+// A sibling something landed in says nothing of one still empty.
+#[test]
+fn only_the_directory_nothing_landed_in_is_made_on_its_own() {
+    let vfs = vault();
+    let vault_ino = ino(&vfs, "/vault");
+
+    let a = vfs.mkdir(vault_ino, "a").unwrap().ino;
+    vfs.mkdir(a, "empty").unwrap();
+    let (_, fh) = vfs.create(a, "c.md").unwrap();
+    vfs.write(fh, 0, b"x\n").unwrap();
+    vfs.release(fh);
+    vfs.finish();
+
+    assert_eq!(vfs.bridge().mutations(), ["write /vault/a/c.md create x\n", "mkdir /vault/a/empty"]);
+}
+
+// Made for a file the mount refused, as a `cp -r` makes every one of a tree: the file's refusal says it all.
+#[test]
+fn a_directory_whose_only_file_was_refused_is_not_made_on_its_own() {
+    let vfs = vault();
+    vfs.bridge().refuse("/vault/a/b/c.md");
+    let vault_ino = ino(&vfs, "/vault");
+
+    let a = vfs.mkdir(vault_ino, "a").unwrap().ino;
+    let b = vfs.mkdir(a, "b").unwrap().ino;
+    vfs.mkdir(a, "empty").unwrap();
+    let (_, fh) = vfs.create(b, "c.md").unwrap();
+    vfs.release(fh);
+    vfs.finish();
+
+    assert_eq!(vfs.bridge().mutations(), ["write /vault/a/b/c.md create ", "mkdir /vault/a/empty"]);
+}
+
+#[test]
+fn a_directory_made_and_removed_in_the_call_never_reaches_the_mount() {
+    let vfs = vault();
+    let vault_ino = ino(&vfs, "/vault");
+
+    vfs.mkdir(vault_ino, "scratch").unwrap();
+    vfs.rmdir(vault_ino, "scratch").unwrap();
     vfs.finish();
 
     assert!(vfs.bridge().mutations().is_empty());
+}
+
+// It takes the name of one deleted before it, so the delete goes first.
+#[test]
+fn a_directory_made_where_one_was_deleted_is_made_after_the_delete() {
+    let vfs = vault();
+    let vault_ino = ino(&vfs, "/vault");
+    let notes = ino(&vfs, "/vault/notes");
+
+    vfs.unlink(notes, "todo.md").unwrap();
+    vfs.rmdir(vault_ino, "notes").unwrap();
+    vfs.mkdir(vault_ino, "notes").unwrap();
+    vfs.finish();
+
+    assert_eq!(vfs.bridge().mutations(), ["delete /vault/notes", "mkdir /vault/notes"]);
 }
 
 // What the command made is there for the rest of the command, held or not.

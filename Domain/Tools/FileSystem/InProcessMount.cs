@@ -23,6 +23,8 @@ public class InProcessMount(FileSystemBackendBase served) : IFileSystemBackend
         string path, string content, bool overwrite, bool createDirectories, CancellationToken ct) =>
         served.CreateAsync(path, content, overwrite, createDirectories, ct);
 
+    public Task<FsResult<FsMakeDirectoryResult>> MakeDirectoryAsync(string path, CancellationToken ct) => served.MakeDirectoryAsync(path, ct);
+
     public Task<FsResult<FsEditResult>> EditAsync(string path, IReadOnlyList<TextEdit> edits, CancellationToken ct) =>
         served.EditAsync(path, edits, ct);
 

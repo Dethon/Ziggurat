@@ -267,6 +267,9 @@ public class SandboxFileSystem(
         Within([path], async on => Wrote(await base.CreateAsync(on[0], content, overwrite, createDirectories, ct), on[0]),
             (own, r) => r with { FilePath = own.Spelled(r.FilePath) });
 
+    public override Task<FsResult<FsMakeDirectoryResult>> MakeDirectoryAsync(string path, CancellationToken ct) =>
+        Within([path], async on => Wrote(await base.MakeDirectoryAsync(on[0], ct), on[0]), (own, r) => r with { Path = own.Spelled(r.Path) });
+
     public override Task<FsResult<FsEditResult>> EditAsync(string path, IReadOnlyList<TextEdit> edits, CancellationToken ct) =>
         Within([path], async on => Wrote(await base.EditAsync(on[0], edits, ct), on[0]),
             (own, r) => r with { FilePath = own.Spelled(r.FilePath) });

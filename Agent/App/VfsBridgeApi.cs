@@ -56,6 +56,11 @@ public static class VfsBridgeApi
                     : call.WriteTooLarge(path, @new),
                 _ => new { })));
 
+        // A directory the command made and put nothing in, with the ones above it.
+        bridge.MapPost("/mkdir", (HttpContext http, IVfsBridge vfs, string path, CancellationToken ct) =>
+            WithCall(http, vfs, async call => Json(
+                await MakingAsync(ct, making => call.MakeDirectoryAsync(path, making)), _ => new { })));
+
         bridge.MapPost("/delete", (HttpContext http, IVfsBridge vfs, string path, CancellationToken ct) =>
             WithCall(http, vfs, async call => Json(
                 await MakingAsync(ct, making => call.DeleteAsync(path, making)), _ => new { })));

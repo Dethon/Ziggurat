@@ -86,18 +86,18 @@ public class FileSystemServerConformanceTests
             // the only one that registers the check.
             ["media"] =
             [
-                "fs_read", "fs_info", "fs_glob", "fs_move", "fs_delete", "fs_copy",
+                "fs_read", "fs_info", "fs_glob", "fs_make_directory", "fs_move", "fs_delete", "fs_copy",
                 "fs_blob_read", "fs_blob_write", "fs_move_out_check"
             ],
             ["vault"] =
             [
-                "fs_read", "fs_info", "fs_glob", "fs_search", "fs_create", "fs_edit", "fs_move",
+                "fs_read", "fs_info", "fs_glob", "fs_search", "fs_create", "fs_make_directory", "fs_edit", "fs_move",
                 "fs_delete", "fs_copy", "fs_blob_read", "fs_blob_write"
             ],
             // Exec is the one thing the sandbox has and the vault does not.
             ["sandbox"] =
             [
-                "fs_read", "fs_info", "fs_glob", "fs_search", "fs_create", "fs_edit", "fs_move",
+                "fs_read", "fs_info", "fs_glob", "fs_search", "fs_create", "fs_make_directory", "fs_edit", "fs_move",
                 "fs_delete", "fs_copy", "fs_exec", "fs_blob_read", "fs_blob_write"
             ],
             // The vault's surface plus the move-out check, and no exec. Exec is off unless the
@@ -107,7 +107,7 @@ public class FileSystemServerConformanceTests
             // fs_move to be refused there.
             ["outpost"] =
             [
-                "fs_read", "fs_info", "fs_glob", "fs_search", "fs_create", "fs_edit", "fs_move",
+                "fs_read", "fs_info", "fs_glob", "fs_search", "fs_create", "fs_make_directory", "fs_edit", "fs_move",
                 "fs_delete", "fs_copy", "fs_blob_read", "fs_blob_write", "fs_move_out_check"
             ],
             // Her log, rendered from the database on every read. Nothing that writes: the only way to

@@ -241,6 +241,7 @@ internal static class McpFileSystemDiscovery
             EditMatching = Enum.TryParse<TextEditMatching>(metadata.EditMatching, ignoreCase: true, out var matching) && Enum.IsDefined(matching)
                 ? matching
                 : TextEditMatching.Unique,
+            MakesDirectories = operations.Contains(FileSystemOperations.MakeDirectory),
             TakesBytes = operations.Contains($"fs_{FileSystemBackendBase.BlobWriteOperation}")
         }, operations, metadata.ArrivesWhole);
     }

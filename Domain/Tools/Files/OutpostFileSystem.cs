@@ -116,6 +116,9 @@ public class OutpostFileSystem(
         Refused<FsCreateResult>(path)
         ?? await base.CreateAsync(path, content, overwrite, createDirectories, ct);
 
+    public override async Task<FsResult<FsMakeDirectoryResult>> MakeDirectoryAsync(string path, CancellationToken ct) =>
+        Refused<FsMakeDirectoryResult>(path) ?? await base.MakeDirectoryAsync(path, ct);
+
     public override async Task<FsResult<FsEditResult>> EditAsync(
         string path, IReadOnlyList<TextEdit> edits, CancellationToken ct) =>
         Refused<FsEditResult>(path) ?? await base.EditAsync(path, edits, ct);

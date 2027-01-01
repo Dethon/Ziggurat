@@ -69,6 +69,10 @@ public static class FileSystemServerTools
             async (RequestContext<CallToolRequestParams> call, string path, string content, bool overwrite = false, bool createDirectories = true, CancellationToken ct = default) =>
                 ToolResponse.Create(await served.Call(call, fs => fs.CreateAsync(path, content, overwrite, createDirectories, ct)))),
 
+        [FileSystemOperations.MakeDirectory] = new(b => b.DescribeMakeDirectory, served =>
+            async (RequestContext<CallToolRequestParams> call, string path, CancellationToken ct = default) =>
+                ToolResponse.Create(await served.Call(call, fs => fs.MakeDirectoryAsync(path, ct)))),
+
         ["fs_edit"] = new(b => b.DescribeEdit, served =>
             async (RequestContext<CallToolRequestParams> call, string path, IReadOnlyList<TextEdit> edits, CancellationToken ct = default) =>
                 ToolResponse.Create(await served.Call(call, fs => fs.EditAsync(path, edits, ct)))),

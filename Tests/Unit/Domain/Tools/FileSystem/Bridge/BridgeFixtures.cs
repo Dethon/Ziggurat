@@ -120,6 +120,19 @@ internal class MemoryDisk(string name, IDictionary<string, string> files, string
         }));
     }
 
+    public override Task<FsResult<FsMakeDirectoryResult>> MakeDirectoryAsync(string path, CancellationToken ct)
+    {
+        var key = path.Trim('/');
+        if (Files.Keys.Any(file => file.StartsWith(key + "/", StringComparison.Ordinal)))
+        {
+            return Task.FromResult(FsError.AlreadyExists<FsMakeDirectoryResult>(path));
+        }
+
+        Writes.Add($"mkdir {key}");
+        return Task.FromResult<FsResult<FsMakeDirectoryResult>>(new FsResult<FsMakeDirectoryResult>.Ok(
+            new FsMakeDirectoryResult { Status = "created", Path = path, Note = "made for a test" }));
+    }
+
     public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct)
     {
         var key = part.Path.Trim('/');

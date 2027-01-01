@@ -95,6 +95,9 @@ public class FileSystemOperationsTests
             bool createDirectories, CancellationToken ct) =>
             base.CreateAsync(path, content, overwrite, createDirectories, ct);
 
+        public override Task<FsResult<FsMakeDirectoryResult>> MakeDirectoryAsync(string path, CancellationToken ct) =>
+            base.MakeDirectoryAsync(path, ct);
+
         public override Task<FsResult<FsEditResult>> EditAsync(string path,
             IReadOnlyList<global::Domain.DTOs.TextEdit> edits, CancellationToken ct) =>
             base.EditAsync(path, edits, ct);

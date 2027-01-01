@@ -184,6 +184,15 @@ impl Bridge for FakeBridge {
         Ok(())
     }
 
+    fn mkdir(&self, path: &str) -> Result<(), Errno> {
+        self.record(format!("mkdir {path}"));
+        if self.is_revoked() || self.refusing.lock().unwrap().iter().any(|p| p == path) {
+            return Err(libc::EACCES);
+        }
+        self.nodes.lock().unwrap().insert(path.to_string(), FakeNode::Dir);
+        Ok(())
+    }
+
     fn delete(&self, path: &str) -> Result<(), Errno> {
         self.record(format!("delete {path}"));
         if self.is_revoked() || self.refusing.lock().unwrap().iter().any(|p| p == path) {

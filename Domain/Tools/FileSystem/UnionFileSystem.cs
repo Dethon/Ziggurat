@@ -247,6 +247,12 @@ public sealed class UnionFileSystem : IFileSystemBackend, ICallerBoundBackend
             : new FsResult<FsCreateResult>.Err(target.Error!);
     }
 
+    // In an entry its holder's. An entry itself is a member's by what a file of it holds, and a directory holds nothing yet.
+    public async Task<FsResult<FsMakeDirectoryResult>> MakeDirectoryAsync(string path, CancellationToken ct) =>
+        (await ListRootsAsync(ct)).HolderOf(Entry(path)) is { } holder
+            ? await holder.Backend.MakeDirectoryAsync(path, ct)
+            : new FsResult<FsMakeDirectoryResult>.Err(FileSystemBackendBase.NoEmptyDirectories(FilesystemName));
+
     // Within one member's entries an operation of that member's; between two members' it would be a
     // write one member makes and another loses, which no member can do, so it is refused rather than
     // half done. A destination nobody holds is the source holder's new entry.

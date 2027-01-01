@@ -80,6 +80,23 @@ public class MockedWritesTests
         }
     }
 
+    // What a write tool does by another of the mount's operations is mocked as well, and said back with all that says what.
+    [Theory]
+    [InlineData(VfsTextCreateTool.Name, """{"filePath":"/home/new/","content":""}""", """{"operation":"create","path":"/home/new/","mocked":true}""")]
+    [InlineData(VfsMoveTool.Name, """{"sourcePath":"/home","destinationPath":"/home/kept","patterns":["*.md"]}""",
+        """{"operation":"move","path":"/home","destination":"/home/kept","patterns":["*.md"],"mocked":true}""")]
+    public async Task AWriteByAnotherOperation_IsMockedToo(string tool, string call, string write)
+    {
+        var home = new RecordingHome();
+        var mocked = new MockedWrites();
+        var function = Feature(home).GetTools(new FeatureConfig()).Single(f => Leaf(f) == tool);
+
+        await function.InvokeAsync(Arguments(call, mocked));
+
+        home.Changes.ShouldBeEmpty();
+        JsonSerializer.Serialize(AppWriteEntry.Of(mocked.Drain().ShouldHaveSingleItem()), JsonSerializerOptions.Web).ShouldBe(write);
+    }
+
     // A mount runs an action named at its own path as from its directory, so the mock answers it as run, and the
     // write said back is the action's one path.
     [Fact]
@@ -330,6 +347,9 @@ public class MockedWritesTests
             {
                 Path = path, Columns = [], Rows = [], RowCount = 0, Truncated = false
             }));
+
+        public override Task<FsResult<FsMakeDirectoryResult>> MakeDirectoryAsync(string path, CancellationToken ct) =>
+            Changed($"make {path}", new FsMakeDirectoryResult { Status = "created", Path = path });
 
         public override Task<FsResult<FsCreateResult>> CreateAsync(
             string path, string content, bool overwrite, bool createDirectories, CancellationToken ct) =>

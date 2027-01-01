@@ -12,6 +12,11 @@ public interface IFileSystemBackend
     Task<FsResult<FsReadResult>> ReadAsync(string path, int? offset, int? limit, CancellationToken ct);
     Task<FsResult<FsInfoResult>> InfoAsync(string path, CancellationToken ct);
     Task<FsResult<FsCreateResult>> CreateAsync(string path, string content, bool overwrite, bool createDirectories, CancellationToken ct);
+
+    // An empty directory, with those above it that are not there. Refused by a mount whose directories are only what its
+    // files are in, and where something is there already.
+    Task<FsResult<FsMakeDirectoryResult>> MakeDirectoryAsync(string path, CancellationToken ct);
+
     Task<FsResult<FsEditResult>> EditAsync(string path, IReadOnlyList<TextEdit> edits, CancellationToken ct);
     Task<FsResult<FsGlobResult>> GlobAsync(string basePath, string pattern, CancellationToken ct);
     Task<FsResult<FsSearchResult>> SearchAsync(string query, bool regex, string? path, string? directoryPath, string? filePattern,

@@ -76,6 +76,15 @@ internal sealed class MockedBackend(IFileSystemBackend inner, FileSystemMount? m
         });
     }
 
+    public async Task<FsResult<FsMakeDirectoryResult>> MakeDirectoryAsync(string path, CancellationToken ct) =>
+        mount is { MakesDirectories: false }
+            ? new FsResult<FsMakeDirectoryResult>.Err(FileSystemBackendBase.NoEmptyDirectories(FilesystemName))
+            : !(await WhatIsAtAsync(path, ct)).TryGetValue(out var there, out var unreadable)
+                ? new FsResult<FsMakeDirectoryResult>.Err(unreadable)
+                : there.Exists || there.Hidden
+                    ? FsError.AlreadyExists<FsMakeDirectoryResult>(MakeDirectoryTool.AlreadyExistsMessage(Virtual(path)))
+                    : Judged(new FsMakeDirectoryResult { Status = "created", Path = path });
+
     // The edits laid over the file as it is — its bytes, never the numbered text read — as the mount's own edit lays
     // them (its TextEditMatching), so an edit is refused exactly where the mount's would be for its text. Read whole
     // up to the call's ceiling, as a command's read of it would be.

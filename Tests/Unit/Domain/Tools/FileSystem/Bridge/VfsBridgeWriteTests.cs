@@ -2,6 +2,7 @@ using System.Text;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.FileSystem;
+using Domain.Tools;
 using Domain.Tools.FileSystem;
 using Domain.Tools.FileSystem.Bridge;
 using Infrastructure.Agents;
@@ -57,6 +58,47 @@ public class VfsBridgeWriteTests
 
         _vault.Files["a/b/c.md"].ShouldBe("x\n");
         Changes(result).ShouldBe([("/vault/a/b/c.md", VfsChange.Operations.Create, VfsChange.Statuses.Applied)]);
+    }
+
+    // What nothing landed in reaches the mount on its own. A mount that has no empty directories says so in the list; one made
+    // meanwhile is no change.
+    [Fact]
+    public async Task AnEmptyDirectory_IsMade_AndListedWithWhatTheMountSaysOfIt()
+    {
+        var result = await Tool(async (call, ct) =>
+            {
+                await call.MakeDirectoryAsync("/vault/recetas/postres", ct);
+                (await call.MakeDirectoryAsync("/vault/notes", ct)).ShouldBeOfType<BridgeAnswer<bool>.Refused>().Errno.ShouldBe(Errnos.Exists);
+                await call.MakeDirectoryAsync("/timers/tea", ct);
+            })
+            .RunAsync("/sandbox", "mkdir -p /vault/recetas/postres /vault/notes /timers/tea", arguments: BridgeFixtures.Whitelisted);
+
+        _vault.Writes.ShouldBe(["mkdir recetas/postres"]);
+        Changes(result).ShouldBe(
+        [
+            ("/vault/recetas/postres", VfsChange.Operations.MakeDirectory, VfsChange.Statuses.Applied),
+            ("/timers/tea", VfsChange.Operations.MakeDirectory, VfsChange.Statuses.Refused)
+        ]);
+        result["vfsChanges"]![0]!["note"]!.GetValue<string>().ShouldBe("made for a test");
+        result["vfsChanges"]![1]!["error"]!["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.UnsupportedOperation);
+    }
+
+    // It is the create tool's call, allowed only where that would run unasked, and never after the kill.
+    [Fact]
+    public async Task AnEmptyDirectory_IsHeldToTheCreateToolsPermission()
+    {
+        var refused = await Tool((call, ct) => call.MakeDirectoryAsync("/vault/new", ct))
+            .RunAsync("/sandbox", "mkdir /vault/new", arguments: BridgeFixtures.Allowing(FileSystemToolFeature.Callable(VfsRemoveTool.Name)));
+        var dropped = await Tool((call, ct) =>
+            {
+                _bridge.Revoke(call.Token);
+                return call.MakeDirectoryAsync("/vault/new", ct);
+            })
+            .RunAsync("/sandbox", "mkdir /vault/new", arguments: BridgeFixtures.Whitelisted);
+
+        _vault.Writes.ShouldBeEmpty();
+        Changes(refused).ShouldBe([("/vault/new", VfsChange.Operations.MakeDirectory, VfsChange.Statuses.Refused)]);
+        Changes(dropped).ShouldBe([("/vault/new", VfsChange.Operations.MakeDirectory, VfsChange.Statuses.Dropped)]);
     }
 
     // Bytes that are not text go the way a copy would put them there.

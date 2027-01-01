@@ -9,11 +9,13 @@
 //!   `echo a > f` would otherwise commit an empty intermediate first;
 //! - a **new** file is held until it is renamed onto a path (a write there — temp-then-rename
 //!   writers like `sed -i` never commit their temp), an action runs, or the command ends;
-//! - a new directory exists only here until a file is committed under it, and arrives with it;
+//! - a new directory exists only here until a file is committed under it, and arrives with it; one
+//!   left empty is made when the command ends;
 //! - a **delete** is held the same way, and an `rmdir` subsumes every held delete beneath it: GNU
 //!   `rm -r` unlinks every child before it removes the directory, and stops at the first child a
 //!   mount refuses — a timer's files refuse alone, its directory is the cancel — so the mount sees
-//!   the one delete the remove tool makes. At the end, deletes commit before held files.
+//!   the one delete the remove tool makes. At the end, deletes commit before held files, and those
+//!   before the empty directories.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -81,6 +83,8 @@ struct State {
     handles: HashMap<u64, Handle>,
     held_files: BTreeMap<String, Held>,
     held_dirs: BTreeSet<String>,
+    /// New files the mount refused: a directory made for one is not one left empty.
+    refused: BTreeSet<String>,
     /// Paths deleted in the call and not yet on the mount.
     deleted: BTreeSet<String>,
     writers: HashMap<u64, Writer>,
@@ -477,7 +481,7 @@ impl<B: Bridge> Vfs<B> {
         self.node_at(&path)
     }
 
-    /// A new directory lives here until a file is committed under it.
+    /// A new directory lives here until a file is committed under it, or the command ends.
     pub fn mkdir(&self, parent_ino: u64, name: &str) -> Result<Node, Errno> {
         let path = join(&self.lock().path(parent_ino)?, name);
         // A path deleted earlier in the command is free again, as it would be on a disk.
@@ -660,6 +664,23 @@ impl<B: Bridge> Vfs<B> {
         });
         self.commit_deletes();
         self.commit_held();
+        self.commit_dirs();
+    }
+
+    /// The directories the command left empty. Each is made with the ones above it, so only the
+    /// deepest are asked for. One whose file was refused is the file's refusal, said already: a
+    /// `cp -r` the mount keeps nothing of would say it again for every directory of the tree.
+    fn commit_dirs(&self) {
+        let (dirs, refused) = {
+            let mut state = self.lock();
+            (std::mem::take(&mut state.held_dirs), std::mem::take(&mut state.refused))
+        };
+        let holds_another = |dir: &str| dirs.iter().any(|other| other != dir && is_within(other, dir));
+        let was_refused = |dir: &str| refused.iter().any(|file| is_within(file, dir));
+        dirs.iter().filter(|dir| !holds_another(dir) && !was_refused(dir)).for_each(|dir| {
+            let _ = self.unsealed().and_then(|()| self.bridge.mkdir(dir));
+        });
+        self.lock().forget_answers();
     }
 
     /// Every held delete, shallowest first. With none held nothing is asked and nothing forgotten:
@@ -685,8 +706,12 @@ impl<B: Bridge> Vfs<B> {
         };
         // A directory nothing landed in stays held: after an action the command can still fill it.
         held.into_iter().for_each(|(path, data)| {
-            if self.commit_write(&path, &data, true).is_ok() {
-                self.lock().carry_on(&path, data);
+            let result = self.commit_write(&path, &data, true);
+            let mut state = self.lock();
+            if result.is_ok() {
+                state.carry_on(&path, data);
+            } else {
+                state.refused.insert(path);
             }
         });
     }

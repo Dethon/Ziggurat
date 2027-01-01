@@ -167,7 +167,8 @@ internal static class CheckWords
     // them, and how a run ended where it ended badly (a mocked run of an action not there ends 127).
     private static IEnumerable<string> Written(AppWriteEntry write) =>
         new[] { write.Operation, write.Path, write.Destination }.OfType<string>()
-            .Concat((write.Args ?? []).Select(BareAction.Quote))
+            .Concat((write.Args ?? write.Patterns ?? []).Select(BareAction.Quote))
+            .Concat(write.Where is { } where ? [$"where {where}"] : [])
             .Concat(write.ExitCode is { } code and not 0 ? [$"(exit {code})"] : []);
 
     // Where a console line came from, before its text so clipping keeps it: Chromium's line for a failed

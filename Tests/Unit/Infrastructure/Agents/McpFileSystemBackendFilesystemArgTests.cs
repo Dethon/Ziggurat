@@ -39,6 +39,7 @@ public class McpFileSystemBackendFilesystemArgTests
 
         await backend.ReadAsync("a", null, null, ct);
         await backend.CreateAsync("a", "c", false, true, ct);
+        await backend.MakeDirectoryAsync("d/", ct);
         await backend.EditAsync("a", [new TextEdit("x", "y")], ct);
         await backend.GlobAsync("", "*", ct);
         await backend.SearchAsync("q", false, null, null, null, 5, 1, VfsTextSearchOutputMode.Content, ct);

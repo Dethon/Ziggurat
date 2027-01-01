@@ -24,6 +24,7 @@ public sealed record VfsChange
     {
         public const string Write = "write";
         public const string Create = "create";
+        public const string MakeDirectory = "mkdir";
         public const string Delete = "delete";
         public const string Move = "move";
         public const string Action = "action";

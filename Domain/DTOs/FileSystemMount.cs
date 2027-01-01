@@ -55,6 +55,9 @@ public record FileSystemMount(string Name, string MountPoint, string Description
     // server) is taken to, as its proxy tries the write.
     public bool TakesBytes { get; init; } = true;
 
+    // Whether an empty directory can be made there (fs_make_directory): a mount from before the operation makes none.
+    public bool MakesDirectories { get; init; } = true;
+
     // Whether a sandbox command may reach the mount. Not the conversation itself: what a command runs is anybody's code.
     // The prompt lists it all the same, and says so, since it calls its list complete and any other path out of reach.
     public bool ReachedByCommands { get; init; } = true;

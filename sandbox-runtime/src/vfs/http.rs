@@ -107,6 +107,10 @@ impl Bridge for HttpBridge {
         self.post("read", &[("path", path)], &[])
     }
 
+    fn mkdir(&self, path: &str) -> Result<(), Errno> {
+        self.post("mkdir", &[("path", path)], &[]).map(|_| ())
+    }
+
     fn delete(&self, path: &str) -> Result<(), Errno> {
         self.post("delete", &[("path", path)], &[])
             .map(|_| ())

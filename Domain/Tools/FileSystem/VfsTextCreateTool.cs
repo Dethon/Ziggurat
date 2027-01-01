@@ -15,15 +15,15 @@ public class VfsTextCreateTool(IVirtualFileSystemRegistry registry)
         "The 'content' argument arrived as structured JSON rather than a string; its JSON text was written. Pass 'content' as a string next time.";
 
     public const string ToolDescription = """
-        Creates a new text file.
+        Creates a new text file, or an empty directory where the path ends in a slash.
         The file must not already exist unless overwrite is set to true.
         """;
 
     [Description(ToolDescription)]
     public async Task<JsonNode> RunAsync(
-        [Description("Virtual path for the new file (e.g., /library/notes/new-topic.md)")]
+        [Description("Virtual path for the new file (e.g., /library/notes/new-topic.md), or for an empty directory (e.g., /library/notes/2026/)")]
         string filePath,
-        [Description("Initial content for the file")]
+        [Description("Initial content for the file; empty for a directory")]
         string content,
         [Description("Overwrite if file already exists (default: false)")]
         bool overwrite = false,
@@ -35,6 +35,13 @@ public class VfsTextCreateTool(IVirtualFileSystemRegistry registry)
         if (!registry.Resolve(filePath, arguments).TryGetValue(out var resolution, out var unresolved))
         {
             return unresolved.ToNode();
+        }
+
+        // With a text, a body aimed at the directory of the one file it is for: the mount's to place or refuse.
+        if (filePath.EndsWith('/') && string.IsNullOrWhiteSpace(content))
+        {
+            return (await resolution.Backend.MakeDirectoryAsync(resolution.RelativePath, cancellationToken))
+                .Map(made => made with { Path = filePath }).ToNode();
         }
 
         if (ReadAs(filePath) is { } kind)

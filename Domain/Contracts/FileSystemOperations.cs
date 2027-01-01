@@ -53,6 +53,8 @@ public static class FileSystemOperations
             VfsFileReadTool.Key, VfsFileReadTool.Name),
         Op(Create, nameof(FileSystemBackendBase.CreateAsync), typeof(FsCreateResult),
             VfsTextCreateTool.Key, VfsTextCreateTool.Name, changes: true),
+        // The same tool's, for a path that ends in a slash.
+        Op(MakeDirectory, nameof(FileSystemBackendBase.MakeDirectoryAsync), typeof(FsMakeDirectoryResult), changes: true),
         Op(Edit, nameof(FileSystemBackendBase.EditAsync), typeof(FsEditResult),
             VfsTextEditTool.Key, VfsTextEditTool.Name, changes: true),
         Op("fs_glob", nameof(FileSystemBackendBase.GlobAsync), typeof(FsGlobResult),
@@ -88,6 +90,7 @@ public static class FileSystemOperations
 
     // Those a mount is asked about before they are made (AskedCall).
     public const string Create = "fs_create";
+    public const string MakeDirectory = "fs_make_directory";
     public const string Edit = "fs_edit";
     public const string Move = "fs_move";
     public const string MoveMatching = "fs_move_matching";

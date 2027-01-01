@@ -112,6 +112,15 @@ public abstract class FileSystemBackendBase
         bool createDirectories, CancellationToken ct) =>
         Task.FromResult(Unsupported<FsCreateResult>(VfsTextCreateTool.Name));
 
+    public virtual Task<FsResult<FsMakeDirectoryResult>> MakeDirectoryAsync(string path, CancellationToken ct) =>
+        Task.FromResult<FsResult<FsMakeDirectoryResult>>(new FsResult<FsMakeDirectoryResult>.Err(NoEmptyDirectories(FilesystemName)));
+
+    // The one spelling of it, as UnsupportedError is, for whoever holds the mount rather than the backend.
+    public static ToolErrorResult NoEmptyDirectories(string filesystemName) => CapabilityError.For(
+        CapabilityState.Unsupported,
+        $"The {filesystemName} filesystem has no empty directories, so none was made.",
+        "Write a file where it is to go, and the directories of its path are made with it.");
+
     public virtual Task<FsResult<FsEditResult>> EditAsync(string path, IReadOnlyList<TextEdit> edits, CancellationToken ct) =>
         Task.FromResult(Unsupported<FsEditResult>(VfsTextEditTool.Name));
 
@@ -191,6 +200,7 @@ public abstract class FileSystemBackendBase
     public virtual string DescribeRead => "Read a text file from this filesystem.";
     public virtual string DescribeInfo => "Get metadata for a path: exists, isDirectory, size, lastModified.";
     public virtual string DescribeCreate => "Create a file in this filesystem.";
+    public virtual string DescribeMakeDirectory => "Make an empty directory in this filesystem, with those above it that are not there.";
     public virtual string DescribeEdit => "Edit a text file by applying an ordered list of replacements.";
 
     public virtual string DescribeGlob =>

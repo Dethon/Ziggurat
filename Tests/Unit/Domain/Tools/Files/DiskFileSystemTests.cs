@@ -29,6 +29,32 @@ public class DiskFileSystemTests : IDisposable
         new("vault", "A text disk root.", new LocalFileSystemClient(), new LibraryPathConfig(_root),
             [".md", ".txt"], Arriving.Aside);
 
+    [Theory]
+    [InlineData("a/")]
+    [InlineData("a/b/c/")]
+    [InlineData("a/b")]
+    public async Task ADirectory_IsMadeWithThoseAboveIt(string path)
+    {
+        (await PlainRoot().MakeDirectoryAsync(path, CancellationToken.None)).ShouldBeOfType<FsResult<FsMakeDirectoryResult>.Ok>();
+
+        Directory.Exists(Path.Combine(_root, path.Trim('/'))).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("there/", ToolError.Codes.AlreadyExists)]
+    [InlineData("note.md/", ToolError.Codes.AlreadyExists)]
+    [InlineData("note.md/in/", ToolError.Codes.InvalidArgument)]
+    [InlineData("../out/", ToolError.Codes.InvalidArgument)]
+    public async Task ADirectoryThatCannotBeMade_IsRefused(string path, string code)
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "there"));
+        await File.WriteAllTextAsync(Path.Combine(_root, "note.md"), "hi");
+
+        (await TextRoot().MakeDirectoryAsync(path, CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsMakeDirectoryResult>.Err>().Error.ErrorCode.ShouldBe(code);
+        Directory.Exists(Path.Combine(Path.GetDirectoryName(_root)!, "out")).ShouldBeFalse();
+    }
+
     // A plain disk root has no text tooling, so read, create, edit and search are left unoverridden
     // and the base answers them. That is what keeps /media from advertising operations it never had.
     [Fact]
