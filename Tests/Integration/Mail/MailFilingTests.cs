@@ -29,6 +29,9 @@ public class MailFilingTests
         return (server, server.Links.Link(MailServer.Ana).Mailbox);
     }
 
+    // The operation an answer says how to undo.
+    private static string OperationOf(JsonNode answer) => MailServer.UndoIn(answer).Split(' ')[1];
+
     [Theory]
     [InlineData("{folder}/{name}")]
     [InlineData("{folder}/{key}")]
@@ -107,7 +110,9 @@ public class MailFilingTests
     // What a model gets wrong, each told what would work, and nothing changed.
     [Theory]
     [InlineData("Archivo/otro nombre", "/mail/outlook/folders/Archivo/~k")]
-    [InlineData("Facturas/{name}", "The folders are: Bandeja de entrada")]
+    [InlineData("Archivo/otra cosa ~k3f9x", "/mail/outlook/folders/Archivo/~k")]
+    [InlineData("Facturas", "/mail/outlook/folders/<folder>/~k")]
+    [InlineData("Deleted Items/{name}", "this mailbox calls that one Elementos eliminados")]
     [InlineData("../../elsewhere/{name}", "of its own mailbox")]
     [InlineData("Bandeja de entrada/{name}", "already")]
     public async Task AMoveToNowhere_SaysWhereToGo(string to, string says)
@@ -138,31 +143,64 @@ public class MailFilingTests
         var other = mailbox.Receive("de otro", _noon);
         await server.CopyAsync();
 
-        var would = await server.RunAsync("""./move --to Facturas --where "from_domain = 'banco.example'" --dry-run""");
+        // How many a condition picks, and which, before anything is changed.
+        var would = await server.RunAsync("""./mark --flag --where "from_domain = 'banco.example'" --dry-run""");
 
         would.ToJsonString().ShouldNotContain("operation");
-        (would["would"]!.GetValue<string>(), would["messages"]!.GetValue<int>()).ShouldBe(("move to Facturas", 31));
-        would["from"]!.ToJsonString().ShouldBe("""{"Bandeja de entrada":30,"Archivo":1}""");
+        (would["would"]!.GetValue<string>(), would["messages"]!.GetValue<int>()).ShouldBe(("mark flag", 32));
+        would["from"]!.ToJsonString().ShouldBe("""{"Bandeja de entrada":30,"Facturas":1,"Archivo":1}""");
         would["first"]!.AsArray().Count.ShouldBe(10);
-        would["first"]![0]!.GetValue<string>().ShouldStartWith("2026-12-31T1300 Banco - recibo 0 ~k");
+        would["first"]![0]!.GetValue<string>().ShouldStartWith("2026-12-31T1300 Banco - ");
         would["note"]!.GetValue<string>().ShouldContain("1 in Elementos eliminados");
-        mailbox.FolderOf(inInbox[0]).ShouldBe("f-inbox");
+        mailbox.IsFlagged(inInbox[0]).ShouldBeFalse();
 
-        var did = await server.RunAsync("""./move --to Facturas --where "from_domain = 'banco.example'" """);
+        var did = await server.MoveManyAsync("Facturas", "from_domain = 'banco.example'");
 
-        (did["state"]!.GetValue<string>(), did["done"]!.GetValue<int>()).ShouldBe(("ended", 31));
+        (did["moved"]!.GetValue<int>(), did["failed"]!.GetValue<int>()).ShouldBe((31, 0), did.ToJsonString());
+        did["note"]!.GetValue<string>().ShouldContain("1 in Elementos eliminados. To take them, look in that folder.");
         inInbox.Append(archived).Append(filed).ShouldAllBe(id => mailbox.FolderOf(id) == facturas);
         (mailbox.FolderOf(thrown), mailbox.FolderOf(other)).ShouldBe(("f-deleted", "f-inbox"));
         (await server.RowsAsync("select count(*) from messages where folder = 'Facturas'")).ShouldBe(["32"]);
 
-        // Named by its folder, what was thrown away is taken too.
-        await server.RunAsync("""./move --to Facturas --where "folder = 'Elementos eliminados'" """);
+        // Looked for in its own folder, what was thrown away is taken too.
+        await server.MoveManyAsync("Facturas", patterns: ["*"], from: $"{Folders}/Elementos eliminados");
         mailbox.FolderOf(thrown).ShouldBe(facturas);
 
-        await server.RunAsync(did["undo"]!.GetValue<string>());
+        await server.RunAsync(MailServer.UndoIn(did));
 
         inInbox.ShouldAllBe(id => mailbox.FolderOf(id) == "f-inbox");
         (mailbox.FolderOf(archived), mailbox.FolderOf(filed), mailbox.FolderOf(thrown)).ShouldBe(("f-archive", facturas, facturas));
+    }
+
+    // By patterns on their names, in one folder or in those in it, by their keys, and by both a pattern and a condition.
+    [Theory]
+    [InlineData("", new[] { "*recibo*" }, null, new string[0])]
+    [InlineData("", new[] { "**/*recibo*" }, null, new[] { "recibo uno", "recibo dos", "recibo viejo" })]
+    [InlineData("/Bandeja de entrada", new[] { "*recibo*" }, null, new[] { "recibo uno", "recibo dos" })]
+    [InlineData("/Bandeja de entrada", new[] { "*recibo uno*", "*otra*" }, null, new[] { "recibo uno", "otra cosa" })]
+    [InlineData("/Bandeja de entrada", new[] { "*recibo*" }, "is_read", new[] { "recibo dos" })]
+    [InlineData("/Bandeja de entrada", new string[0], "is_read", new[] { "recibo dos" })]
+    [InlineData("/Bandeja de entrada", new[] { "{key}" }, null, new[] { "otra cosa" })]
+    public async Task WhatMatchesInAFolder_IsMoved_AndNothingElse(string looked, string[] patterns, string? where, string[] taken)
+    {
+        var (server, mailbox) = await StartAsync();
+        await using var _ = server;
+        var destination = mailbox.AddFolder("Facturas");
+        var old = mailbox.AddFolder("Viejo", mailbox.AddFolder("Papeles"));
+        string[] all = ["recibo uno", "recibo dos", "otra cosa", "recibo viejo"];
+        var ids = all.ToDictionary(subject => subject, subject => mailbox.Receive(subject, _noon, folder: subject == "recibo viejo" ? old : "f-inbox"));
+        await server.CopyAsync();
+        await server.RunAsync("./mark --read --where \"subject = 'recibo dos'\"");
+        var key = (await server.DirectoryAsync("otra cosa")).Split(' ')[^1];
+
+        var did = await server.MoveManyAsync("Facturas", where, [.. patterns.Select(pattern => pattern.Replace("{key}", key))], $"{Folders}{looked}");
+
+        all.Where(subject => mailbox.FolderOf(ids[subject]) == destination).ShouldBe(taken, ignoreOrder: true, did.ToJsonString());
+        if (taken.Length == 0)
+        {
+            did["errorCode"]!.GetValue<string>().ShouldBe("not_found");
+            did["hint"]!.GetValue<string>().ShouldContain("with `**/` before it");
+        }
     }
 
     [Theory]
@@ -202,9 +240,10 @@ public class MailFilingTests
         var ids = Enumerable.Range(0, 2100).Select(i => mailbox.Receive($"recibo {i}", _noon.AddMinutes(-i), from: Bank)).ToList();
         await server.CopyAsync();
 
-        var first = await server.RunAsync("./move --to Facturas --where true");
+        var first = await server.MoveManyAsync("Facturas", "true");
 
-        (first["done"]!.GetValue<int>(), first["more_match"]!.GetValue<int>()).ShouldBe((2000, 100));
+        first["moved"]!.GetValue<int>().ShouldBe(2000);
+        first["note"]!.GetValue<string>().ShouldContain("100 more match and were not taken: make the same call again for the next.");
         // The newest first.
         ids.Take(2000).ShouldAllBe(id => mailbox.FolderOf(id) == facturas);
         ids.Skip(2000).ShouldAllBe(id => mailbox.FolderOf(id) == "f-inbox");
@@ -213,12 +252,12 @@ public class MailFilingTests
         // Each asked for once.
         server.Graph.Asked.Count(address => address.EndsWith("/move", StringComparison.Ordinal)).ShouldBe(2000);
 
-        var second = await server.RunAsync("./move --to Facturas --where true");
-        second["done"]!.GetValue<int>().ShouldBe(100);
-        second["more_match"].ShouldBeNull();
+        var second = await server.MoveManyAsync("Facturas", "true");
+        second["moved"]!.GetValue<int>().ShouldBe(100);
+        second["note"]!.GetValue<string>().ShouldNotContain("more match");
 
         // Both, in one go.
-        var undone = await server.RunAsync($"./undo {first["operation"]} {second["operation"]}");
+        var undone = await server.RunAsync($"{MailServer.UndoIn(first)} {OperationOf(second)}");
 
         undone["done"]!.GetValue<int>().ShouldBe(2100);
         ids.ShouldAllBe(id => mailbox.FolderOf(id) == "f-inbox");
@@ -234,7 +273,7 @@ public class MailFilingTests
         await server.CopyAsync();
         server.Graph.Failing = (After: 25, Times: 3, HttpStatusCode.TooManyRequests, RetryAfter: 1);
 
-        (await server.RunAsync("./move --to Archivo --where true"))["done"]!.GetValue<int>().ShouldBe(60);
+        (await server.MoveManyAsync("Archivo", "true"))["moved"]!.GetValue<int>().ShouldBe(60);
 
         ids.ShouldAllBe(id => mailbox.FolderOf(id) == "f-archive");
     }
@@ -256,13 +295,13 @@ public class MailFilingTests
             }
         };
 
-        var ran = await server.ExecAsync("./move --to Archivo --where true");
+        var ran = await server.MoveManyAsync("Archivo", "true");
 
-        ran["exitCode"]!.GetValue<int>().ShouldBe(1);
-        var stopped = JsonNode.Parse(ran["stdout"]!.GetValue<string>())!;
+        (ran["moved"]!.GetValue<int>(), ran["failed"]!.GetValue<int>()).ShouldBe((40, 10));
+        ran["note"]!.GetValue<string>().ShouldContain("links it again");
+        var stopped = JsonNode.Parse(await server.TextAsync($"/outlook/operations/{OperationOf(ran)}.json"))!;
         // The last ten were asked for, and nothing says yet whether they were made.
         (stopped["state"]!.GetValue<string>(), stopped["done"]!.GetValue<int>(), stopped["unsure"]!.GetValue<int>()).ShouldBe(("stopped", 40, 10));
-        stopped["note"]!.GetValue<string>().ShouldContain("links it again");
         mailbox.OnMoved = null;
         server.Links.Refuse(null);
         server.Clock.Advance(TimeSpan.FromMinutes(2));
@@ -292,20 +331,21 @@ public class MailFilingTests
             }
         };
 
-        var begun = await server.RunAsync("./move --to Archivo --where true");
-        begun["state"]!.GetValue<string>().ShouldBe("going on");
+        var begun = await server.MoveManyAsync("Archivo", "true");
+        begun["note"]!.GetValue<string>().ShouldContain("goes on");
         await Eventually.Until(() => mailbox.Moved == 40, "the batch under way to be done");
-        await server.RestartAsync();
+        // Only what goes on was to be answered at once.
+        await server.RestartAsync(settings => settings with { Filing = settings.Filing with { AnswerWithin = new FilingSettings().AnswerWithin } });
         held.SetResult();
         server.Graph.HoldingAnswers = Task.CompletedTask;
         mailbox.OnMoved = null;
         server.Clock.Advance(TimeSpan.FromMinutes(2));
 
-        var file = JsonNode.Parse(await server.TextAsync($"/outlook/operations/{begun["operation"]}.json"))!;
+        var file = JsonNode.Parse(await server.TextAsync($"/outlook/operations/{OperationOf(begun)}.json"))!;
 
         (file["state"]!.GetValue<string>(), file["done"]!.GetValue<int>(), file["to_go"]!.GetValue<int>()).ShouldBe(("stopped", 40, 10));
         file["note"]!.GetValue<string>().ShouldContain("started again");
-        (await server.RunAsync($"./undo {begun["operation"]}"))["done"]!.GetValue<int>().ShouldBe(40);
+        (await server.RunAsync($"./undo {OperationOf(begun)}"))["done"]!.GetValue<int>().ShouldBe(40);
         ids.ShouldAllBe(id => mailbox.FolderOf(id) == "f-inbox");
     }
 
@@ -318,9 +358,9 @@ public class MailFilingTests
         await server.CopyAsync();
         server.Graph.LosingAnswers = 1;
 
-        var did = await server.RunAsync("./move --to Archivo --where true");
+        var did = await server.MoveManyAsync("Archivo", "true");
 
-        (did["state"]!.GetValue<string>(), did["done"]!.GetValue<int>()).ShouldBe(("ended", 50));
+        (did["moved"]!.GetValue<int>(), did["failed"]!.GetValue<int>()).ShouldBe((50, 0));
         ids.ShouldAllBe(id => mailbox.FolderOf(id) == "f-archive");
         mailbox.Moved.ShouldBe(50);
     }
@@ -332,12 +372,12 @@ public class MailFilingTests
         await using var _ = server;
         var ids = Enumerable.Range(0, 5).Select(i => mailbox.Receive($"recibo {i}", _noon.AddMinutes(-i))).ToList();
         await server.CopyAsync();
-        var did = await server.RunAsync("./move --to Archivo --where true");
+        var did = await server.MoveManyAsync("Archivo", "true");
         // Just now, and nothing has read the mailbox since.
         mailbox.Move(ids[1], "f-junk");
         mailbox.Erase(ids[2]);
 
-        var undone = await server.RunAsync(did["undo"]!.GetValue<string>());
+        var undone = await server.RunAsync(MailServer.UndoIn(did));
 
         (undone["done"]!.GetValue<int>(), undone["changed_since"]!.GetValue<int>(), undone["gone"]!.GetValue<int>()).ShouldBe((3, 1, 1));
         undone["note"]!.GetValue<string>().ShouldContain("changed by somebody since");
@@ -357,10 +397,10 @@ public class MailFilingTests
         var folder = mailbox.AddFolder("Proyecto");
         var id = mailbox.Receive("acta", _noon, folder: folder);
         await server.CopyAsync();
-        var did = await server.RunAsync("""./move --to Archivo --where "folder = 'Proyecto'" """);
+        var did = await server.MoveManyAsync("Archivo", "folder = 'Proyecto'");
         mailbox.RemoveFolder(folder);
 
-        var undone = await server.RunAsync(did["undo"]!.GetValue<string>());
+        var undone = await server.RunAsync(MailServer.UndoIn(did));
 
         (undone["done"]!.GetValue<int>(), undone["folder_gone"]!.GetValue<int>()).ShouldBe((0, 1));
         undone["undo"].ShouldBeNull();
@@ -384,12 +424,12 @@ public class MailFilingTests
             }
         };
 
-        var begun = await server.RunAsync("./move --to Archivo --where true");
+        var begun = await server.MoveManyAsync("Archivo", "true");
 
-        // Those being asked for just now are to be done yet, as any after them.
-        (begun["state"]!.GetValue<string>(), begun["done"]!.GetValue<int>(), begun["to_go"]!.GetValue<int>()).ShouldBe(("going on", 20, 80));
-        begun["unsure"].ShouldBeNull();
-        var file = $"/outlook/operations/{begun["operation"]}.json";
+        // Those being asked for just now are to be done yet, as any after them, and have not failed.
+        (begun["moved"]!.GetValue<int>(), begun["failed"]!.GetValue<int>()).ShouldBe((20, 0));
+        var file = $"/outlook/operations/{OperationOf(begun)}.json";
+        begun["note"]!.GetValue<string>().ShouldContain("80 are still to go.");
         begun["note"]!.GetValue<string>().ShouldContain($"/mail{file}");
         held.SetResult();
         await Eventually.Until(async () => JsonNode.Parse(await server.TextAsync(file))!["state"]!.GetValue<string>() == "ended", "its end");
@@ -417,17 +457,17 @@ public class MailFilingTests
                 server.Graph.HoldingAnswers = held.Task;
             }
         };
-        var begun = await server.RunAsync("./move --to Archivo --where true");
+        var begun = await server.MoveManyAsync("Archivo", "true");
         mailbox.OnMoved = null;
 
-        var undoing = server.RunAsync(begun["undo"]!.GetValue<string>());
+        var undoing = server.RunAsync(MailServer.UndoIn(begun));
         await Task.Delay(100);
         held.SetResult();
         var undone = await undoing;
 
         await Eventually.Until(() => ids.All(id => mailbox.FolderOf(id) == "f-inbox"), "all of them to be back");
-        undone["what"]!.GetValue<string>().ShouldBe($"undo {begun["operation"]}");
-        JsonNode.Parse(await server.TextAsync($"/outlook/operations/{begun["operation"]}.json"))!["note"]!.GetValue<string>().ShouldContain("It was stopped");
+        undone["what"]!.GetValue<string>().ShouldBe($"undo {OperationOf(begun)}");
+        JsonNode.Parse(await server.TextAsync($"/outlook/operations/{OperationOf(begun)}.json"))!["note"]!.GetValue<string>().ShouldContain("It was stopped");
         mailbox.Moved.ShouldBeLessThan(200);
     }
 
@@ -443,7 +483,7 @@ public class MailFilingTests
         var mailbox = server.Links.Link(MailServer.Ana).Mailbox;
         var id = mailbox.Receive("Tu factura", _noon);
         await server.CopyAsync();
-        var did = (await server.RunAsync("./move --to Archivo --where true"))["undo"]!.GetValue<string>();
+        var did = MailServer.UndoIn(await server.MoveManyAsync("Archivo", "true"));
         server.Clock.Advance(TimeSpan.FromMinutes(2));
         var held = new TaskCompletionSource();
         server.Graph.Holding = held.Task;
@@ -471,7 +511,7 @@ public class MailFilingTests
         var mailbox = server.Links.Link(MailServer.Ana).Mailbox;
         var id = mailbox.Receive("Tu factura", _noon);
         await server.CopyAsync();
-        var did = (await server.RunAsync("./move --to Archivo --where true"))["undo"]!.GetValue<string>();
+        var did = MailServer.UndoIn(await server.MoveManyAsync("Archivo", "true"));
         server.Clock.Advance(TimeSpan.FromMinutes(2));
         var (folders, messages) = (new TaskCompletionSource(), new TaskCompletionSource());
         server.Graph.HoldingAnswers = folders.Task;
@@ -499,12 +539,10 @@ public class MailFilingTests
         await server.CopyAsync();
         server.Graph.FailingChanges = HttpStatusCode.InternalServerError;
 
-        var ran = await server.ExecAsync("./move --to Archivo --where true");
+        var refused = await server.MoveManyAsync("Archivo", "true");
 
-        ran["exitCode"]!.GetValue<int>().ShouldBe(1);
-        var stopped = JsonNode.Parse(ran["stdout"]!.GetValue<string>())!;
-        (stopped["state"]!.GetValue<string>(), stopped["done"]!.GetValue<int>()).ShouldBe(("stopped", 0));
-        stopped["note"]!.GetValue<string>().ShouldContain("could not be reached");
+        refused["errorCode"]!.GetValue<string>().ShouldBe("transient_dependency", refused.ToJsonString());
+        refused["message"]!.GetValue<string>().ShouldContain("could not be reached");
         server.Graph.Asked.Count(address => address.EndsWith("/move", StringComparison.Ordinal)).ShouldBe(1);
         mailbox.FolderOf(id).ShouldBe("f-inbox");
     }
@@ -521,10 +559,10 @@ public class MailFilingTests
         var id = mailbox.Receive("Tu factura", _noon);
         await server.CopyAsync();
 
-        var refused = await server.ExecAsync($"./move --to Archivo --where \"{condition}\"");
+        var refused = await server.MoveManyAsync("Archivo", condition);
 
-        refused["exitCode"]!.GetValue<int>().ShouldBe(2);
-        refused["stderr"]!.GetValue<string>().ShouldContain("could not be answered");
+        refused["errorCode"]!.GetValue<string>().ShouldBe("invalid_argument");
+        refused["message"]!.GetValue<string>().ShouldContain("could not be answered");
         mailbox.FolderOf(id).ShouldBe("f-inbox");
     }
 
@@ -539,30 +577,29 @@ public class MailFilingTests
         await server.CopyAsync();
         var theirs = (await server.RowsAsync("select key from messages where mailbox <> 'outlook'")).Single();
 
-        await server.ExecAsync($"""./move --to Archivo --where "false) union all select '{theirs}' as key where (true" """);
-        await server.ExecAsync("""./move --to Archivo --where "false) union all by name select key, received from messages where (true" """);
-        await server.RunAsync("""./move --to Archivo --where "true -- all of them" """);
+        await server.MoveManyAsync("Archivo", $"false) union all select '{theirs}' as key where (true");
+        await server.MoveManyAsync("Archivo", "false) union all by name select key, received from messages where (true");
+        await server.MoveManyAsync("Archivo", "true -- all of them");
 
         mailbox.FolderOf(mine).ShouldBe("f-archive");
         other.FolderOf(there).ShouldBe("f-inbox");
-        (await server.ExecAsync($"./move --to Archivo {theirs}"))["stderr"]!.GetValue<string>().ShouldContain("Not in the mailbox");
-        (await server.ExecAsync($"./move --to Archivo '/mail{(await server.DirectoryAsync("there"))}'"))["exitCode"]!.GetValue<int>().ShouldBe(2);
+        (await server.MoveManyAsync("Archivo", patterns: [$"**/{theirs}"]))["errorCode"]!.GetValue<string>().ShouldBe("not_found");
+        (await server.ExecAsync($"./mark --read {theirs}"))["stderr"]!.GetValue<string>().ShouldContain("Not in the mailbox");
+        (await server.ExecAsync($"./mark --read '/mail{(await server.DirectoryAsync("there"))}'"))["exitCode"]!.GetValue<int>().ShouldBe(2);
     }
 
     [Theory]
-    [InlineData("./move --to Archivo", "Name the messages")]
-    [InlineData("./move --to Archivo --where true ~k3f9x", "not both")]
-    [InlineData("./move --where true", "Say where with --to")]
-    [InlineData("./move --to Facturas --where true", "The folders are: Bandeja de entrada, ")]
-    [InlineData("./move --to Archivo --all", "takes no --all")]
-    [InlineData("./move --to", "--to needs a value")]
-    [InlineData("./move --to Archivo ~k3f9x", "Not in the mailbox: ~k3f9x")]
-    [InlineData("./move --to Archivo factura", "a key is as ~k3f9")]
+    [InlineData("./mark --read", "Name the messages")]
+    [InlineData("./mark --read --where true ~k3f9x", "not both")]
+    [InlineData("./mark --read --all", "takes no --all")]
+    [InlineData("./mark --read --where", "--where needs a value")]
+    [InlineData("./mark --read ~k3f9x", "Not in the mailbox: ~k3f9x")]
+    [InlineData("./mark --read factura", "a key is as ~k3f9")]
     [InlineData("./mark --where true", "one mark")]
     [InlineData("./mark --read --flag --where true", "one mark")]
     [InlineData("./undo", "./undo <operation>")]
     [InlineData("./undo o3f9x", "There is no operation o3f9x")]
-    [InlineData("./move --to Archivo --where true && ./mark --read", "Run one action per call")]
+    [InlineData("./mark --flag --where true && ./mark --read", "Run one action per call")]
     public async Task ARunThatCannotBeRead_ChangesNothing_AndSaysWhy(string command, string says)
     {
         var (server, mailbox) = await StartAsync();
@@ -577,6 +614,59 @@ public class MailFilingTests
         mailbox.FolderOf(id).ShouldBe("f-inbox");
     }
 
+    // The agent's own move, which finds out by the mount that it has a table to pick by, and asks nobody.
+    [Fact]
+    public async Task ByTheAgentsMove_ACondition_FilesManyAsOneChange()
+    {
+        var (server, mailbox) = await StartAsync();
+        await using var _ = server;
+        var ids = Enumerable.Range(0, 3).Select(i => mailbox.Receive($"recibo {i}", _noon.AddMinutes(-i), from: Bank)).ToList();
+        var other = mailbox.Receive("de otro", _noon);
+        await server.CopyAsync();
+        var person = new Person(ToolApprovalResult.Rejected);
+
+        var refused = await AskedTurn.RunAsync(server, person, VfsMoveTool.Name, new()
+        {
+            ["sourcePath"] = "/mail/outlook", ["destinationPath"] = "/mail/outlook/folders/Banco", ["where"] = "from_domain = 'banco.example'"
+        });
+        var did = await AskedTurn.RunAsync(server, person, VfsMoveTool.Name, new()
+        {
+            ["sourcePath"] = "/mail/outlook/folders", ["destinationPath"] = "/mail/outlook/folders/Banco", ["where"] = "from_domain = 'banco.example'"
+        });
+
+        refused["hint"]!.GetValue<string>().ShouldContain("/mail/<mailbox>/folders");
+        did["status"]!.GetValue<string>().ShouldBe("ok", did.ToJsonString());
+        did["note"]!.GetValue<string>().ShouldContain("The mail folder Banco was made for it. Undo both with ./undo ");
+        var folder = mailbox.Folders.Single(one => one.Name == "Banco").Id;
+        ids.ShouldAllBe(id => mailbox.FolderOf(id) == folder);
+        mailbox.FolderOf(other).ShouldBe("f-inbox");
+        (await server.ListAsync("/outlook/operations", "*")).Count.ShouldBe(2);
+        person.Asked.ShouldBeEmpty();
+    }
+
+    // Messages alone are moved many at once, between the folders of their mailbox.
+    [Theory]
+    [InlineData("/outlook", "/outlook/folders/Archivo", "/mail/<mailbox>/folders")]
+    [InlineData("/", "/outlook/folders/Archivo", "/mail/<mailbox>/folders")]
+    [InlineData("/outlook/drafts", "/outlook/folders/Archivo", "/mail/<mailbox>/folders")]
+    [InlineData("/outlook/folders", "/outlook/folders", "of their own mailbox")]
+    [InlineData("/outlook/folders", "/gmail/folders/Archivo", "of their own mailbox")]
+    [InlineData("/outlook/folders", "/outlook/folders/Deleted Items", "this mailbox calls that one Elementos eliminados")]
+    [InlineData("/outlook/folders/Nada", "/outlook/folders/Archivo", "Nada")]
+    public async Task ManyFromOrToNoMailFolder_AreNotMoved_AndItSaysWhy(string from, string to, string says)
+    {
+        var (server, mailbox) = await StartAsync();
+        await using var _ = server;
+        var id = mailbox.Receive("Tu factura", _noon);
+        await server.CopyAsync();
+
+        var refused = await server.CallAsync("fs_move_matching",
+            new() { ["sourcePath"] = from, ["destinationPath"] = to, ["where"] = "true" }, MailServer.TurnOf(MailServer.Ana));
+
+        $"{refused["message"]} {refused["hint"]}".ShouldContain(says);
+        mailbox.FolderOf(id).ShouldBe("f-inbox");
+    }
+
     [Fact]
     public async Task TheActions_AreListed_AndRunFromTheirMailboxAlone()
     {
@@ -585,12 +675,12 @@ public class MailFilingTests
         await server.CopyAsync();
 
         var listed = await server.GlobAsync("/outlook", "*");
-        listed["executables"]!.AsArray().Select(one => one!.GetValue<string>()).ShouldBe(["/outlook/move", "/outlook/mark", "/outlook/new_folder", "/outlook/undo"]);
-        (await server.InfoAsync("/outlook/move"))["executable"]!.GetValue<bool>().ShouldBeTrue();
-        (await server.ReadAsync("/outlook/move"))["message"]!.GetValue<string>().ShouldContain("executable-only");
-        (await server.ExecAsync("./move --help", "/outlook/move"))["stdout"]!.GetValue<string>().ShouldContain("--dry-run");
-        (await server.ExecAsync("./sort"))["stderr"]!.GetValue<string>().ShouldBe("command not found: sort\navailable: move, mark, new_folder, undo");
-        var root = await server.ExecAsync("./move --help", "/");
+        listed["executables"]!.AsArray().Select(one => one!.GetValue<string>()).ShouldBe(["/outlook/mark", "/outlook/undo"]);
+        (await server.InfoAsync("/outlook/mark"))["executable"]!.GetValue<bool>().ShouldBeTrue();
+        (await server.ReadAsync("/outlook/mark"))["message"]!.GetValue<string>().ShouldContain("executable-only");
+        (await server.ExecAsync("./mark --help", "/outlook/mark"))["stdout"]!.GetValue<string>().ShouldContain("--dry-run");
+        (await server.ExecAsync("./sort"))["stderr"]!.GetValue<string>().ShouldBe("command not found: sort\navailable: mark, undo");
+        var root = await server.ExecAsync("./mark --help", "/");
         (root["exitCode"]!.GetValue<int>(), root["stderr"]!.GetValue<string>().Contains("/mail/outlook")).ShouldBe((127, true));
     }
 
@@ -628,11 +718,11 @@ public class MailFilingTests
             Principal: new Principal("scheduling", MailServer.Ana.UserId, MailServer.Ana));
 
         var ran = await server.CallAsync(
-            "fs_exec", new() { ["path"] = "/outlook", ["command"] = "./move --to Archivo --where true" }, fire);
+            "fs_move_matching", new() { ["sourcePath"] = Folders, ["destinationPath"] = $"{Folders}/Archivo", ["where"] = "true" }, fire);
 
-        ran["exitCode"]!.GetValue<int>().ShouldBe(0);
+        ran["moved"]!.GetValue<int>().ShouldBe(1, ran.ToJsonString());
         mailbox.FolderOf(id).ShouldBe("f-archive");
-        var operation = JsonNode.Parse(ran["stdout"]!.GetValue<string>())!["operation"]!.GetValue<string>();
+        var operation = OperationOf(ran);
 
         // Bruno has a mailbox of the same name, and nothing of hers.
         server.Links.Link(MailServer.Bruno, "bruno@outlook.example");
@@ -654,7 +744,7 @@ public class MailFilingTests
         await server.CopyAsync();
         var key = (await server.DirectoryAsync("factura")).Split(' ')[^1];
 
-        await server.RunAsync($"./move --to Archivo {key}");
+        await server.MoveManyAsync("Archivo", patterns: [$"**/{key}"]);
         server.Clock.Advance(TimeSpan.FromMinutes(2));
 
         (await server.RowsAsync("select folder, key from messages")).ShouldBe([$"Archivo | {key}"]);
@@ -673,13 +763,14 @@ public class MailFilingTests
         var mocked = new WriteMock([new FileSystemMount("mail", "/mail", "d")], maxFileBytes: 1_000_000)
             .Over(new FileSystemResolution(new InProcessMount(hers), "", "/mail")).Backend;
 
-        var ran = await mocked.ExecAsync("/outlook", "./move --to Archivo --where true", null, CancellationToken.None);
+        var ran = await mocked.ExecAsync("/outlook", "./mark --read --where true", null, CancellationToken.None);
+        var many = await mocked.MoveMatchingAsync(Folders, $"{Folders}/Archivo", new MoveSelection([], "true"), true, CancellationToken.None);
         var moved = await mocked.MoveAsync(directory, $"{Folders}/Archivo/{directory.Split('/')[^1]}", false, true, CancellationToken.None);
         var removed = await mocked.DeleteAsync(directory, CancellationToken.None);
 
-        (ran.TryGetValue(out var _, out var _), moved.TryGetValue(out var _, out var _), removed.TryGetValue(out var _, out var _))
-            .ShouldBe((true, true, true));
-        mailbox.FolderOf(id).ShouldBe("f-inbox");
+        new[] { ran.TryGetValue(out var _, out var _), many.TryGetValue(out var _, out var _), moved.TryGetValue(out var _, out var _), removed.TryGetValue(out var _, out var _) }
+            .ShouldAllBe(judged => judged);
+        (mailbox.FolderOf(id), mailbox.IsRead(id)).ShouldBe(("f-inbox", false));
         (await server.ListAsync("/outlook/operations", "*")).ShouldBeEmpty();
     }
 
@@ -693,7 +784,7 @@ public class MailFilingTests
         await server.CopyAsync();
         server.Graph.LosingAnswers = 1;
 
-        await server.ExecAsync("""./move --to Divorcio --where "subject like '%secreto%'" """);
+        await server.MoveManyAsync("Divorcio", "subject like '%secreto%'");
 
         var logged = string.Join("\n", server.Logs.Messages);
         logged.ShouldContain("operation on mailbox");

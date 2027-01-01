@@ -77,6 +77,19 @@ public static class OperationPage
         return told;
     }
 
+    // How far it got, for whoever is told of it in a sentence. Null where every change was made.
+    public static string? Told(MailOperation operation, string at)
+    {
+        var said = _states
+            .Where(one => one.Means is not null && CountOf(operation, one.State) > 0)
+            .Select(one => $"{CountOf(operation, one.State)} {one.Means}.")
+            .Prepend(CountOf(operation, MailStepState.Waiting) is var left and > 0 ? $"{left} are still to go." : null)
+            .Prepend(WhyOf(operation, at, MailNames.OperationOf(operation.Number)))
+            .OfType<string>()
+            .ToList();
+        return said.Count == 0 ? null : string.Join(' ', said);
+    }
+
     // One change to a line, so that a long one is read in pages.
     public static string File(
         MailOperation operation, IReadOnlyList<MailStep> steps, Func<int, string?> folder, string at, TimeZoneInfo zone)

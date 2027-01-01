@@ -89,8 +89,8 @@ public sealed partial class MailFileSystem(
         + "Ask about more than a few messages with query, never by listing: tables messages (who, when, subject, preview, folder, "
         + "marks, path), folders, contacts and rules, over every mailbox at once. README.md explains every column. <mailbox>/messages.parquet is "
         + "the same table for a script. A message is filed with move and thrown away with remove, by its directory, and so is a "
-        + "folder with all it holds; many messages at once with the actions ./move and ./mark of the mailbox's directory, where "
-        + "./new_folder makes a folder and ./undo puts any of it back. A message is written as a draft, "
+        + "folder with all it holds; many messages go in one move with `where` or patterns, from <mailbox>/folders or a folder in it. A "
+        + "folder that is not there is made on the way. ./mark in the mailbox's directory marks many, and ./undo puts any of it back. A message is written as a draft, "
         + "<mailbox>/drafts/<name>/draft.md, with the files that go with it in its attachments/, and sent with the ./send beside "
         + "it. <mailbox>/contacts/<name> ~<key>.json is somebody the person knows. <mailbox>/rules/<name>.json is one of the rules Outlook runs on what arrives. Nobody else's mail is here.";
 
@@ -122,9 +122,13 @@ public sealed partial class MailFileSystem(
         + "`received` has a `received_local` sibling on the home's clock.";
 
     public override string DescribeMove =>
-        "File one message: move its directory into another mail folder of the same mailbox. Its key stays. For more than a couple, "
-        + "run ./move in the mailbox's directory instead. A mail folder is renamed, or put in another, by moving its directory to "
-        + "its new path. The answer says how to undo it.";
+        "File one message: move its directory into another mail folder of the same mailbox, made where there is none. Its key stays. "
+        + "A mail folder is renamed, or put in another, by moving its directory to its new path. The answer says how to undo it.";
+
+    public override string DescribeMoveMatching =>
+        "File many messages as one change: sourcePath is the mail folder looked in with those in it, <mailbox>/folders for all of "
+        + "them, destinationPath the one they go to, made where there is none. where is a condition on messages, patterns are "
+        + "matched against names. The answer says how to undo it.";
 
     public override string DescribeDelete =>
         "Throw one message away, or a mail folder with all it holds: its directory goes to the mailbox's deleted items. Nothing is "
@@ -136,9 +140,9 @@ public sealed partial class MailFileSystem(
         + "its own goes to the deleted items.";
 
     public override string DescribeExec =>
-        "Change many messages at once. path is the mailbox's directory (/mail/outlook); command is one action file: ./move --to "
-        + "<folder>, ./mark --read|--unread|--flag|--unflag, both by keys or by --where '<condition on messages>', with --dry-run "
-        + "to see which first; ./new_folder <path> makes a mail folder; ./undo <operation> puts back what one did. In a draft's "
+        "Run one action file. In the mailbox's directory (path /mail/outlook): ./mark --read|--unread|--flag|--unflag marks many "
+        + "messages at once, by keys or by --where '<condition on messages>', with --dry-run to see which first; ./undo <operation> "
+        + "puts back what a move, a mark or any other change did. In a draft's "
         + "directory, ./send sends it: the person is shown it whole and asked each time, so never ask them first. ./<action> "
         + "--help says more. Not a shell: one action per call, and anything else returns exit 127.";
 
@@ -160,7 +164,7 @@ public sealed partial class MailFileSystem(
         (await ResolveAsync(path, ct)).TryGetValue(out var node, out var refused)
             ? node switch
             {
-                MailNode.Readme => NumberedRead.Paged(path, MailReadme.For(await ZoneAsync(ct), Actions), offset, limit),
+                MailNode.Readme => NumberedRead.Paged(path, await ReadmeAsync(ct), offset, limit),
                 MailNode.InAMessage file => (await WrittenAsync(file, ct)).TryGetValue(out var written, out var failed)
                     ? TextFile.Of(written) is { } text
                         ? NumberedRead.Paged(path, text, offset, limit)
@@ -186,7 +190,7 @@ public sealed partial class MailFileSystem(
         switch (node)
         {
             case MailNode.Readme:
-                return RangeOf(await ReadmeAsync(ct), offset, length);
+                return RangeOf(_utf8.GetBytes(await ReadmeAsync(ct)), offset, length);
             case MailNode.MessagesTable table:
                 var zone = await ZoneAsync(ct);
                 return PartOf(
@@ -233,7 +237,7 @@ public sealed partial class MailFileSystem(
             IsDirectory = node.IsDirectory,
             Size = node switch
             {
-                MailNode.Readme => (await ReadmeAsync(ct)).Length,
+                MailNode.Readme => _utf8.GetByteCount(await ReadmeAsync(ct)),
                 MailNode.MessagesTable table => await SizeAsync(table.Of, ct),
                 MailNode.Rule rule => _utf8.GetByteCount(await RuleTextAsync(rule, ct)),
                 MailNode.Contact contact => _utf8.GetByteCount(ContactFile.Write(contact.It.It)),
@@ -456,7 +460,7 @@ public sealed partial class MailFileSystem(
 
     private Task<TimeZoneInfo> ZoneAsync(CancellationToken ct) => _household.ZoneAsync(serverZone, ct);
 
-    private async Task<byte[]> ReadmeAsync(CancellationToken ct) => _utf8.GetBytes(MailReadme.For(await ZoneAsync(ct), Actions));
+    private async Task<string> ReadmeAsync(CancellationToken ct) => MailReadme.For(await ZoneAsync(ct), Actions, filing.MostMessages);
 
     private async Task<long?> SizeAsync(IndexedMailbox mailbox, CancellationToken ct)
     {

@@ -77,8 +77,8 @@ public class RuleFileTests
     [InlineData("""{ "when": { "subject_contains": [] } }""", "is empty")]
     [InlineData("""{ "when": { "subject_contains": [""] } }""", "is a text")]
     [InlineData("""{ "when": {}, "when": {} }""", "this is none")]
-    [InlineData("""{ "do": { "move_to": "Luz" } }""", "a folder there is not: Luz. Make it first with ./new_folder. The folders are: Facturas")]
-    [InlineData("""{ "do": { "move_to": "(a folder no longer there)" } }""", "a folder there is not")]
+    [InlineData("""{ "do": { "move_to": "Luz" } }""", "names no folder of the mailbox, nor one that can be made: Luz. The folders are: Facturas")]
+    [InlineData("""{ "do": { "move_to": "(a folder no longer there)" } }""", "names no folder of the mailbox")]
     public void WhatIsNoRule_IsRefused_NamingWhatIsWrong(string content, string said)
     {
         Parse(content).TryGetValue(out _, out var error).ShouldBeFalse();

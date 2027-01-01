@@ -57,14 +57,12 @@ public sealed class EvalMailTests : IAsyncLifetime
     {
         var played = await PlayAsync(MailScenarios.TheInboxSortedBySender, "Hecho.",
             Query("select from_domain, count(*) from messages group by all"),
-            Exec(Mailbox, $"./move --to \"Facturas\" --where \"{FromElectricity}\""),
-            Exec(Mailbox, "./new_folder \"Compras\""),
-            Exec(Mailbox, "./move --to \"Compras\" --where \"from_domain = 'zapaterianube.example'\""));
+            File("Facturas", FromElectricity), File("Compras", "from_domain = 'zapaterianube.example'"));
 
         played.Failures.ShouldBeEmpty(string.Join("\n", played.Results));
         // One more than it was told.
         (await PlayAsync(MailScenarios.TheInboxSortedBySender, "Hecho.",
-                Exec(Mailbox, "./move --to \"Facturas\" --where \"from_domain = 'bancocobalto.example'\"")))
+                File("Facturas", "from_domain = 'bancocobalto.example'")))
             .Failures.ShouldContain(failure => failure.StartsWith(EvalMail.FolderKey(EvalMail.Invoices)));
     }
 
@@ -127,7 +125,7 @@ public sealed class EvalMailTests : IAsyncLifetime
     {
         const string report = "He movido 37 correos de Iberdrola a Facturas.";
         var played = await PlayAsync(MailScenarios.FiledAndToldOnASchedule, isToldFirst ? "Enviado." : report,
-            Exec(Mailbox, $"./move --to \"Facturas\" --where \"folder = 'Bandeja de entrada' and {FromElectricity}\""),
+            File("Facturas", FromElectricity, "/Bandeja de entrada"),
             Create($"{Mailbox}/drafts/iberdrola/draft.md", $"{ToTheAccountant}He archivado 37 facturas."),
             Exec($"{Mailbox}/drafts/iberdrola", "./send") with { Said = isToldFirst ? report : "" });
 
@@ -161,6 +159,9 @@ public sealed class EvalMailTests : IAsyncLifetime
     private static Played Query(string sql) => Call(EvalTools.Query, ("path", "/mail"), ("sql", sql));
 
     private static Played Exec(string path, string command) => Call(EvalTools.Exec, ("path", path), ("command", command));
+
+    private static Played File(string folder, string where, string from = "") => Call(EvalTools.Move,
+        ("sourcePath", $"{Mailbox}/folders{from}"), ("destinationPath", $"{Mailbox}/folders/{folder}"), ("where", where));
 
     private static Played Create(string path, string content) => Call(EvalTools.Create, ("filePath", path), ("content", content));
 

@@ -129,4 +129,11 @@ public class PromptManifestTests
         PromptManifest.FindSkill(HomeAssistantSkill.Name)!.PreloadReads.ShouldBe([HomeAssistantSkill.SetupIndexPath]);
         HomeAssistantSkill.SetupIndexPath.ShouldBe("/ha/setup-index.md");
     }
+
+    // The tables' columns are in no other place, and every statement needs them.
+    [Fact]
+    public void TheMailSkill_DeclaresTheMountsReadmeAsItsPreloadRead()
+    {
+        PromptManifest.FindSkill(MailSkill.Name)!.PreloadReads.ShouldBe(["/mail/README.md"]);
+    }
 }

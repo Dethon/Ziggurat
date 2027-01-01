@@ -224,7 +224,7 @@ public class MailRulesTests
     }
 
     [Fact]
-    public async Task AFolderCalledOtherwise_IsToldByItsPathNow_AndOneThatIsNotThereIsRefused()
+    public async Task AFolderCalledOtherwise_IsToldByItsPathNow_AndOneThatCannotBeIsRefused()
     {
         var (server, mailbox) = await StartAsync();
         await using var _ = server;
@@ -235,16 +235,55 @@ public class MailRulesTests
 
         (await server.TextAsync("/outlook/rules/Luz.json")).ShouldContain("\"move_to\": \"Facturas/Electricidad\"");
         var person = Yes();
-        var refused = await CreateAsync(server, person, $"{Rules}/Gas.json", """{ "do": { "move_to": "Facturas/Gas" } }""");
-        (Code(refused), person.Asked.Count).ShouldBe(("invalid_argument", 0));
-        Said(refused).ShouldContain("a folder there is not: Facturas/Gas");
-        Said(refused).ShouldContain("Facturas/Electricidad");
+        foreach (var nowhere in new[] { "Deleted Items/Gas", "../Gas", "/mail/gmail/folders/Gas", RuleFile.FolderGone })
+        {
+            var refused = await CreateAsync(server, person, $"{Rules}/Gas.json", $$"""{ "do": { "move_to": "{{nowhere}}" } }""");
+            (Code(refused), person.Asked.Count).ShouldBe(("invalid_argument", 0), nowhere);
+            Said(refused).ShouldContain($"names no folder of the mailbox, nor one that can be made: {nowhere}");
+            Said(refused).ShouldContain("Facturas/Electricidad");
+        }
 
         mailbox.RemoveFolder(folder);
         server.Clock.Advance(TimeSpan.FromMinutes(2));
         (await server.TextAsync("/outlook/rules/Luz.json")).ShouldContain(RuleFile.FolderGone);
         Code(await EditAsync(server, Yes(), Luz, "\"on\": true", "\"on\": false")).ShouldBeNull();
         mailbox.Rules.Single()["actions"]!["moveToFolder"]!.GetValue<string>().ShouldBe(folder);
+    }
+
+    // Its person is told on the card that there is none yet, and nothing of it is made before their yes.
+    [Fact]
+    public async Task ARuleThatFilesIntoAFolderThatIsNotThere_MakesItOnceItsPersonSaidYes()
+    {
+        var (server, mailbox) = await StartAsync();
+        await using var _ = server;
+        const string gas = """{ "when": { "subject_contains": "gas" }, "do": { "move_to": "Facturas/Gas/2026", "mark_read": true } }""";
+        var person = Yes(() =>
+        {
+            mailbox.FolderPaths.ShouldBe(["Facturas", "Facturas/Luz"]);
+            return Task.CompletedTask;
+        });
+
+        var made = await CreateAsync(server, person, $"{Rules}/Gas.json", gas);
+
+        Code(made).ShouldBeNull(made.ToJsonString());
+        (person.Fact("Then"), person.Fact("New folder")).ShouldBe(("moves it to Facturas/Gas/2026, marks it read", "Facturas/Gas/2026, made with it"));
+        var folder = mailbox.Folders.Single(one => one.Name == "2026").Id;
+        mailbox.Rules.Single()["actions"]!["moveToFolder"]!.GetValue<string>().ShouldBe(folder);
+        made["note"]!.GetValue<string>().ShouldContain("The mail folder Facturas/Gas/2026 was made for it. Undo it with ./undo ");
+        made["note"]!.GetValue<string>().ShouldNotContain("otherwise than it was written");
+        (await server.TextAsync("/outlook/rules/Gas.json")).ShouldContain("\"move_to\": \"Facturas/Gas/2026\"");
+    }
+
+    [Fact]
+    public async Task ARuleItsPersonSaysNoTo_MakesNoFolder()
+    {
+        var (server, mailbox) = await StartAsync();
+        await using var _ = server;
+
+        await CreateAsync(server, new Person(ToolApprovalResult.Rejected, null), $"{Rules}/Gas.json", """{ "do": { "move_to": "Gas" } }""");
+
+        mailbox.FolderPaths.ShouldBe(["Facturas", "Facturas/Luz"]);
+        mailbox.Rules.ShouldBeEmpty();
     }
 
     [Fact]

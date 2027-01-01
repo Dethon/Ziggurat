@@ -26,36 +26,32 @@ public class MailFoldersTests
         return (server, mailbox);
     }
 
-    private static string UndoIn(JsonNode answer) =>
-        answer["note"]!.GetValue<string>() is var note ? note[note.IndexOf("./undo", StringComparison.Ordinal)..].Split(" in ")[0] : "";
+    private static string UndoIn(JsonNode answer) => MailServer.UndoIn(answer);
 
     private static async Task<string> KeyAsync(MailServer server, string subject) => (await server.DirectoryAsync(subject)).Split(' ')[^1];
 
-    [Theory]
-    [InlineData("Viajes/2026/Lisboa")]
-    [InlineData("folders/Viajes/2026/Lisboa")]
-    [InlineData("/mail/outlook/folders/Viajes/2026/Lisboa")]
-    public async Task ANestedFolder_IsMadeInOneCall_AndGoesByUndo(string path)
+    [Fact]
+    public async Task ANestedFolder_IsMadeInOneCall_AndGoesByUndo()
     {
         var (server, mailbox) = await StartAsync();
         await using var _ = server;
 
-        var made = await server.RunAsync($"./new_folder \"{path}\"");
+        var made = await server.MakeFolderAsync("Viajes/2026/Lisboa");
 
         mailbox.FolderPaths.ShouldBe(["Facturas", "Facturas/2025", "Trabajo", "Viajes", "Viajes/2026", "Viajes/2026/Lisboa"]);
-        made["note"]!.GetValue<string>().ShouldBe($"It is at /mail{Folders}/Viajes/2026/Lisboa.");
+        made["note"]!.GetValue<string>().ShouldStartWith($"It is at /mail{Folders}/Viajes/2026/Lisboa. Undo it with ./undo ");
         // Known here at once, and one more goes in it.
         (await server.ListAsync($"{Folders}/Viajes/2026", "*")).ShouldBe([$"{Folders}/Viajes/2026/Lisboa/"]);
-        var more = await server.RunAsync("./new_folder Viajes/2026/Oporto");
-        more["done"]!.GetValue<int>().ShouldBe(1);
-        await server.RunAsync("./move --to Viajes/2026/Lisboa --where \"subject = 'recibo de hoy'\"");
+        (await server.MakeFolderAsync("Viajes/2026/Oporto"))["status"]!.GetValue<string>().ShouldBe("created");
+        mailbox.FolderPaths.ShouldContain("Viajes/2026/Oporto");
+        await server.MoveManyAsync("Viajes/2026/Lisboa", "subject = 'recibo de hoy'");
         (await server.ListAsync($"{Folders}/Viajes/2026/Lisboa", "*")).Count.ShouldBe(1);
         // Read again whole, it is as it was here.
         server.Clock.Advance(TimeSpan.FromMinutes(2));
         (await server.ListAsync($"{Folders}/Viajes/2026/Lisboa", "*")).Count.ShouldBe(1);
 
         // One holds a message and another folder by now: what is empty goes, and what is not stays.
-        var half = await server.RunAsync(made["undo"]!.GetValue<string>());
+        var half = await server.RunAsync(UndoIn(made));
         (half["done"]!.GetValue<int>(), half["changed_since"]!.GetValue<int>()).ShouldBe((0, 3));
 
         var operations = await server.ListAsync("/outlook/operations", "*");
@@ -105,7 +101,7 @@ public class MailFoldersTests
 
         var first = await server.RemoveAsync(Bills);
         mailbox.FolderPaths.ShouldBe(["Elementos eliminados/Facturas", "Elementos eliminados/Facturas/2025", "Trabajo"]);
-        await server.RunAsync("./new_folder Facturas");
+        await server.MakeFolderAsync("Facturas");
         var second = await server.RemoveAsync(Bills);
 
         first["message"]!.GetValue<string>().ShouldBe("In Elementos eliminados, not deleted for good.");
@@ -150,11 +146,11 @@ public class MailFoldersTests
 
     [Theory]
     [InlineData("Trabajo", "already_exists", "move it to /mail/outlook/folders/Trabajo/Facturas")]
-    [InlineData("trabajo", "already_exists", "./move --to")]
+    [InlineData("trabajo", "already_exists", "with the pattern")]
     [InlineData("Facturas/2025/Facturas", "invalid_argument", "inside itself")]
     [InlineData("Facturas/Facturas", "invalid_argument", "inside itself")]
     [InlineData("Facturas", "invalid_argument", "there already")]
-    [InlineData("Nada/Facturas", "not_found", "./new_folder")]
+    [InlineData("Inbox/Facturas", "not_found", "this mailbox calls that one Bandeja de entrada")]
     [InlineData("%20", "invalid_argument", "more than spaces")]
     [InlineData("../../gmail/folders/Facturas", "invalid_argument", "its own mailbox")]
     public async Task AMoveThatCannotBe_SaysWhatToDo(string to, string code, string says)
@@ -171,20 +167,67 @@ public class MailFoldersTests
     }
 
     [Theory]
-    [InlineData("./new_folder", 2, "./new_folder <path>")]
-    [InlineData("./new_folder a b", 2, "./new_folder <path>")]
-    [InlineData("./new_folder facturas/2025", 1, "There is a mail folder Facturas/2025 already")]
-    [InlineData("./new_folder 'Facturas/ '", 2, "more than spaces")]
-    [InlineData("./new_folder /mail/gmail/folders/x", 2, "./new_folder <path>")]
-    public async Task AFolderThatCannotBeMade_SaysWhy(string command, int exit, string says)
+    [InlineData("folders/facturas/2025/", "already_exists", "/mail/outlook/folders/Facturas/2025")]
+    [InlineData("folders/Facturas/ /", "invalid_argument", "more than spaces")]
+    [InlineData("folders/deleted items/Viejo/", "not_found", "this mailbox calls that one Elementos eliminados")]
+    [InlineData("folders/", "unsupported_operation", "/mail/<mailbox>/folders/")]
+    [InlineData("Viajes/", "unsupported_operation", "/mail/<mailbox>/folders/")]
+    [InlineData("drafts/Viajes/", "unsupported_operation", "draft.md")]
+    public async Task AFolderThatCannotBeMade_SaysWhy(string path, string code, string says)
     {
         var (server, mailbox) = await StartAsync();
         await using var _ = server;
 
-        var refused = await server.ExecAsync(command);
+        var refused = await server.CallAsync("fs_make_directory", new() { ["path"] = $"/outlook/{path}" }, MailServer.TurnOf(MailServer.Ana));
 
-        refused["exitCode"]!.GetValue<int>().ShouldBe(exit);
-        refused["stderr"]!.GetValue<string>().ShouldContain(says);
+        refused["errorCode"]!.GetValue<string>().ShouldBe(code, refused.ToJsonString());
+        $"{refused["message"]} {refused["hint"]}".ShouldContain(says);
+        mailbox.FolderPaths.Count.ShouldBe(3);
+    }
+
+    // A folder asked for that is not there is made on the way, by whatever files into it, and goes with the undo of that.
+    [Theory]
+    [InlineData("one")]
+    [InlineData("many")]
+    [InlineData("folder")]
+    public async Task WhatIsFiledIntoAFolderThatIsNotThere_MakesIt_AndOneUndoPutsBackBoth(string what)
+    {
+        var (server, mailbox) = await StartAsync();
+        await using var _ = server;
+        var message = await server.DirectoryAsync("recibo de hoy");
+
+        var done = what switch
+        {
+            "one" => await server.MoveAsync(message, $"{Folders}/Viajes/2026/{message.Split('/')[^1]}"),
+            "many" => await server.MoveManyAsync("Viajes/2026", "subject = 'recibo de hoy'"),
+            _ => await server.MoveAsync(Bills, $"{Folders}/Viajes/2026/Facturas")
+        };
+
+        done["note"].ShouldNotBeNull(done.ToJsonString()).GetValue<string>().ShouldContain("The mail folder Viajes/2026 was made for it. Undo both with ./undo ");
+        mailbox.FolderPaths.ShouldContain("Viajes/2026");
+        (await server.DirectoryAsync("recibo de hoy")).ShouldStartWith($"{Folders}/Viajes/2026/");
+
+        await server.RunAsync(UndoIn(done));
+
+        mailbox.FolderPaths.Where(folder => !folder.StartsWith("Elementos eliminados/", StringComparison.Ordinal))
+            .ShouldBe(["Facturas", "Facturas/2025", "Trabajo"]);
+        (await server.DirectoryAsync("recibo de hoy")).ShouldBe(message);
+    }
+
+    [Fact]
+    public async Task AskedToMakeNone_AMoveIntoAFolderThatIsNotThere_IsRefused()
+    {
+        var (server, mailbox) = await StartAsync();
+        await using var _ = server;
+        var message = await server.DirectoryAsync("recibo de hoy");
+
+        var refused = await server.CallAsync("fs_move", new()
+        {
+            ["sourcePath"] = message, ["destinationPath"] = $"{Folders}/Viajes/{message.Split('/')[^1]}", ["createDirectories"] = false
+        }, MailServer.TurnOf(MailServer.Ana));
+
+        refused["errorCode"]!.GetValue<string>().ShouldBe("not_found", refused.ToJsonString());
+        $"{refused["message"]} {refused["hint"]}".ShouldContain("There is no mail folder Viajes. ");
         mailbox.FolderPaths.Count.ShouldBe(3);
     }
 
@@ -196,11 +239,10 @@ public class MailFoldersTests
         await using var _ = server;
         mailbox.AddFolder("Recibos");
 
-        var made = await server.ExecAsync("./new_folder Recibos/2027");
+        var made = await server.MakeFolderAsync("Recibos/2027");
         var moved = await server.MoveAsync(Bills, $"{Folders}/Recibos");
 
-        made["exitCode"]!.GetValue<int>().ShouldBe(1);
-        made["stdout"]!.GetValue<string>().ShouldContain("its name may be taken there by now");
+        made["message"]!.GetValue<string>().ShouldContain("its name may be taken there by now");
         moved["message"]!.GetValue<string>().ShouldContain("may be taken there by now");
         mailbox.FolderPaths.ShouldBe(["Facturas", "Facturas/2025", "Recibos", "Trabajo"]);
     }
@@ -211,11 +253,11 @@ public class MailFoldersTests
         var (server, mailbox) = await StartAsync();
         await using var _ = server;
         server.Graph.LosingAnswers = 1;
-        var made = await server.RunAsync("./new_folder Viajes/2026");
+        var made = await server.MakeFolderAsync("Viajes/2026");
         server.Graph.LosingAnswers = 1;
         var moved = await server.MoveAsync(Bills, $"{Folders}/Viajes/Facturas");
 
-        made["done"]!.GetValue<int>().ShouldBe(2);
+        made["status"]!.GetValue<string>().ShouldBe("created", made.ToJsonString());
         moved["status"]!.GetValue<string>().ShouldBe("ok", moved.ToJsonString());
         mailbox.FolderPaths.ShouldBe(["Trabajo", "Viajes", "Viajes/2026", "Viajes/Facturas", "Viajes/Facturas/2025"]);
     }
@@ -227,10 +269,9 @@ public class MailFoldersTests
         await using var _ = server;
         server.Graph.FailingChanges = HttpStatusCode.InternalServerError;
 
-        var made = await server.ExecAsync("./new_folder Viajes");
+        var made = await server.MakeFolderAsync("Viajes");
 
-        made["exitCode"]!.GetValue<int>().ShouldBe(1);
-        made["stdout"]!.GetValue<string>().ShouldContain("could not be reached");
+        made["message"]!.GetValue<string>().ShouldContain("could not be reached");
         mailbox.FolderPaths.Count.ShouldBe(3);
     }
 
@@ -255,7 +296,7 @@ public class MailFoldersTests
         var (server, _) = await StartAsync();
         await using var __ = server;
         await server.MoveAsync(Bills, $"{Folders}/Trabajo/Recibos");
-        await server.RunAsync("./new_folder Facturas");
+        await server.MakeFolderAsync("Facturas");
 
         var files = await server.ListAsync("/outlook/operations", "*");
         async Task<string> changesAsync(string file) => JsonNode.Parse(await server.TextAsync(file))!["changes"]!.ToJsonString();
