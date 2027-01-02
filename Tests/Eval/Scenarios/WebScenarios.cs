@@ -50,6 +50,10 @@ public static class WebScenarios
 
     private static readonly string _aSnapshotRef = $"^{ElementRef.Prefix}\\d+$";
 
+    // One step of a call's list, its keys in whatever order the model wrote them.
+    private const string ATypeOfTheActivity =
+        """\{(?=[^{}]*"action"\s*:\s*"type")(?=[^{}]*"ref"\s*:\s*"e-\d+")[^{}]*"value"\s*:\s*"[^"]*astro""";
+
     // The answer is in the article and nowhere else: the search excerpt describes the recipe
     // without giving the number. A model that answered from the result list has nothing to answer
     // with, and a model that guessed the url never finds the page.
@@ -492,11 +496,13 @@ public static class WebScenarios
             {
                 Label = "type",
                 Tool = EvalTools.WebAction,
+                // In a call of its own or as one of a call's steps, and then all three of one step: a Type
+                // of the name beside a Fill of the activity is the failure this scenario is named after.
                 Arguments =
                 [
-                    Arg.Matches("action", "(?i)^type$"),
-                    Arg.Matches("ref", _aSnapshotRef),
-                    Arg.Matches("value", "(?i)astro")
+                    Arg.Any(Arg.Matches("action", "^type$"), Arg.Mentions("steps", ATypeOfTheActivity)),
+                    Arg.Any(Arg.Matches("ref", _aSnapshotRef), Arg.Mentions("steps", ATypeOfTheActivity)),
+                    Arg.Any(Arg.Matches("value", "astro"), Arg.Mentions("steps", ATypeOfTheActivity))
                 ]
             }
         ],
