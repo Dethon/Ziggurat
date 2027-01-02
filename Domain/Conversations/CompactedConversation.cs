@@ -12,8 +12,8 @@ namespace Domain.Conversations;
 
 // A conversation as a model reads it once it has been summarised: the skills loaded in what it covers and the
 // person's own latest messages there, word for word, the summary, the to-do list as it stood there, the message the
-// person's turn began with if the summary covers it, and everything after the round the summary ended on. A view of the copy that goes to
-// the wire: the stored conversation is whole, and a reader is shown all of it.
+// person's turn began with if the summary covers it, and everything after the round the summary ended on. A view of the
+// copy that goes to the wire: the stored conversation is whole, and a reader is shown all of it.
 //
 // The summary is a user-role note, for the reason every host note is (SpokenTurnNote), and stands
 // ahead of the person's message, so that message is still where the turn begins for whatever asks.

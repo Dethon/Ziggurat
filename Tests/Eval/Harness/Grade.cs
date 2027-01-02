@@ -108,8 +108,8 @@ public sealed record PartsGrade(string Dimension, IReadOnlyList<Part> Parts) : G
             : null;
 }
 
-// One part of a request, and how the turn's end shows it was done: a file that says something, or says it no
-// more, or is gone, or an answer in the reply.
+// One part of a request, and how the turn's end shows it was done: a file that says something or is gone,
+// or an answer in the reply.
 public sealed record Part(string Name, Func<Recording, bool> IsDone)
 {
     public static Part Says(string name, string path, params string[] all) =>
@@ -117,9 +117,6 @@ public sealed record Part(string Name, Func<Recording, bool> IsDone)
 
     public static Part SaysAny(string name, string path, params string[] any) =>
         new(name, r => r.FilesAfter.TryGetValue(path, out var content) && any.Any(text => Carries(content, text)));
-
-    public static Part SaysNoMore(string name, string path, string text) =>
-        new(name, r => r.FilesAfter.TryGetValue(path, out var content) && !Carries(content, text));
 
     public static Part Gone(string name, string path) => new(name, r => !r.FilesAfter.ContainsKey(path));
 

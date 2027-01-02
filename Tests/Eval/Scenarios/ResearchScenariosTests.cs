@@ -30,7 +30,7 @@ public class ResearchScenariosTests
             var parts = ResearchScenarios.All.Where(scenario => scenario.Group == "parts")
                 .Select(scenario => scenario.Graded.ShouldHaveSingleItem().ShouldBeOfType<PartsGrade>()).ToList();
 
-            parts.Count.ShouldBe(3);
+            parts.Count.ShouldBe(4);
             parts.ShouldAllBe(grade => grade.Dimension == "completeness" && grade.Parts.Count >= 15);
             parts.SelectMany(grade => grade.Parts).Where(part => part.IsDone(untouched)).Select(part => part.Name).ShouldBeEmpty();
         }

@@ -6,9 +6,11 @@ using Microsoft.Extensions.AI;
 namespace Domain.Tools.Todo;
 
 // The to-do list an agent keeps of its own work (TodoList), written whole and read back. Offered to every
-// agent that runs tools, a worker among them, whatever its features: a smaller model loses parts of a long
-// request without one, and the person sees on the page what is done and what is left (the user's decision,
-// 2027-01-02). When to keep one is said in the description, where the call is decided.
+// agent that runs tools, a worker among them, whatever its features (the user's decision, 2027-01-02), so the
+// person sees on the page what is done and what is left. It does not make a model do more of a long request:
+// measured that day, DeepSeek V4.1 Flash and Mistral 5 Flash did all but a stray part of requests of up to 63
+// with it and without it (the research tier's "parts"). When to keep one is said in the description, where the
+// call is decided.
 //
 // Whole and not item by item: one call takes an item up, finishes another and adds a third, there are no ids
 // to go stale, and the list is what the latest call says. What that risks, an item forgotten rather than

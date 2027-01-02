@@ -25,7 +25,7 @@ public static partial class ResearchScenarios
         TheAnkleOnAnAnticoagulant, TheYieldPerKilowatt, TheShareTheExpansionAdds,
         TheYearNobodyTotalled, TheMonthSomethingBegan, TheNoticeThatChangedTheCount, TheBriefingAtScale,
         TheFourYearTotal, TheFirstMonthOverTheLine,
-        TheErrandsInOneBreath, TheRuleForEveryNote, TheErrandsAroundAResearch
+        TheErrandsInOneBreath, TheRuleForEveryNote, TheErrandsAroundAResearch, TheTwoYearsMonthByMonth
     ];
 
     // The list a model keeps of its own work: how it kept its place is not what is marked.

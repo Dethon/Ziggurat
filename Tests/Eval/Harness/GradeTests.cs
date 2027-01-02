@@ -136,19 +136,19 @@ public class GradeTests
         var recording = new Recording
         {
             Reply = "Hecho todo: hay 7 notas.",
-            FilesAfter = new Dictionary<string, string> { ["/vault/a.md"] = "tags: [Verano]\n- Tercer punto", ["/vault/old.md"] = "" }
+            FilesAfter = new Dictionary<string, string> { ["/vault/a.md"] = "tags: [Verano]", ["/vault/old.md"] = "" }
         };
         var grade = Grade.Done("completeness",
             Part.Says("the tag", "/vault/a.md", "verano"),
             Part.Says("the new note", "/vault/b.md", "x"),
-            Part.SaysNoMore("the third point", "/vault/a.md", "Tercer punto"),
+            Part.SaysAny("the month", "/vault/a.md", "enero", "verano"),
             Part.Gone("the old note", "/vault/old.md"),
             Part.Answers("the count", new SpokenValue("the count", "7")));
 
         var mark = (await Grading.MarksAsync(TheScenario(grade), recording, "key", new CannedJudge("{}"))).ShouldHaveSingleItem();
 
-        mark.Score.ShouldBe(4, 0.001);
-        mark.Reason.ShouldBe("not done: the new note, the third point, the old note");
+        mark.Score.ShouldBe(6, 0.001);
+        mark.Reason.ShouldBe("not done: the new note, the old note");
     }
 
     [Fact]
