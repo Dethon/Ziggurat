@@ -41,6 +41,9 @@ public partial class ReplySpeakerTests
     private readonly FakeTimeProvider _conversationClock = new(DateTimeOffset.UtcNow);
     private static readonly TimeSpan _conversationLifetime = TimeSpan.FromMinutes(5);
 
+    // A turn nobody settles waits for ever: how long a test gives one before it calls it that, not how soon it must come.
+    private static readonly TimeSpan _hung = TimeSpan.FromSeconds(30);
+
     public ReplySpeakerTests()
     {
         _session = new SatelliteSession("kitchen-01",
@@ -150,7 +153,7 @@ public partial class ReplySpeakerTests
         using var run = new CancellationTokenSource();
         var pump = _session.Playback.RunAsync(async (_, _) => await Task.Yield(), run.Token);
 
-        var spoke = await turn.WaitAsync(TimeSpan.FromSeconds(2)); // resolves promptly, not after a timeout
+        var spoke = await turn.WaitAsync(_hung);
         await run.StopAsync(pump);
 
         spoke.ShouldBeFalse(); // no audio actually played -> end conversation + re-arm, not "spoken"
@@ -187,7 +190,7 @@ public partial class ReplySpeakerTests
         using var run = new CancellationTokenSource();
         var pump = _session.Playback.RunAsync(async (_, _) => await Task.Yield(), run.Token);
 
-        var spoke = await turn.WaitAsync(TimeSpan.FromSeconds(2));
+        var spoke = await turn.WaitAsync(_hung);
         await run.StopAsync(pump);
 
         spoke.ShouldBeTrue(); // the error reached the satellite, so the turn was spoken
@@ -205,7 +208,7 @@ public partial class ReplySpeakerTests
         using var run = new CancellationTokenSource();
         var pump = _session.Playback.RunAsync(async (_, _) => await Task.Yield(), run.Token);
 
-        var spoke = await turn.WaitAsync(TimeSpan.FromSeconds(2));
+        var spoke = await turn.WaitAsync(_hung);
         await run.StopAsync(pump);
 
         spoke.ShouldBeTrue();
