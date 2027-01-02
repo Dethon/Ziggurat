@@ -9,7 +9,8 @@ namespace Domain.Tools.Todo;
 // agent that runs tools, a worker among them, whatever its features (the user's decision, 2027-01-02), so the
 // person sees on the page what is done and what is left. It does not make a model do more of a long request:
 // measured that day, DeepSeek V4.1 Flash and Mistral 5 Flash did all but a stray part of requests of up to 63
-// with it and without it (the research tier's "parts"). When to keep one is said in the description, where the
+// with it and without it (the research tier's "parts"), and the calls that keep the list cost time and money. So
+// it is for long, complex work alone (the user's decision, the same day), which the description says, where the
 // call is decided.
 //
 // Whole and not item by item: one call takes an item up, finishes another and adds a third, there are no ids
@@ -30,10 +31,11 @@ public static class TodoTools
     public const string WriteDescription =
         """
         Keeps your own to-do list of the work you were asked for. Each call replaces the whole list: send every item, changed or not. One you leave out is removed, and an empty list clears it.
-        Use it when the request has three or more parts or steps, or came as a list. Write the list before you start, with every part of the request on it, in the order you will do them.
+        Only for long, complex work: several stages, or many parts, that you expect to take more than about ten tool calls. Anything shorter goes without a list, even when it has a few parts or came as a list: a question, a single action, a handful of quick ones. If you are not sure, start without one, and write it if the work turns out long.
+        Write it before the work, with every part that is left on it, in the order you will do them.
         Mark an item `in_progress` as you start it and `completed` as soon as it is done and checked, in the same message as your next call, never several at the end. Add what you find has to be done as well.
         Before you end your reply, go over the list: what is not `completed` is done now, or the reply says why it is not.
-        Do not use it for a question, a single action, or anything one or two calls do. The person sees the list as it changes: do not repeat it in your words.
+        The person sees the list as it changes: do not repeat it in your words.
         """;
 
     public const string ReadDescription =
