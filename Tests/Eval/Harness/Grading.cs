@@ -27,6 +27,8 @@ public static class Grading
                 new GradeMark(facts.Dimension, facts.Score(recording.Reply))),
             GroundedGrade grounded => Task.FromResult<GradeMark?>(
                 new GradeMark(grounded.Dimension, grounded.Score(recording))),
+            PartsGrade parts => Task.FromResult<GradeMark?>(
+                new GradeMark(parts.Dimension, parts.Score(recording), parts.Left(recording))),
             JudgedGrade judged => Judge.GradeAsync(scenario, recording, judged, apiKey, transport),
             _ => throw new InvalidOperationException($"No way to mark a {grade.GetType().Name}.")
         }));

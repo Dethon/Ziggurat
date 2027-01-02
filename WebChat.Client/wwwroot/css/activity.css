@@ -544,7 +544,7 @@
     height: 16px;
     margin-top: 0.08rem;
     box-sizing: border-box;
-    border: 1.5px solid var(--border-color);
+    border: 1.5px solid var(--text-muted);
     border-radius: 50%;
     color: var(--accent);
 }

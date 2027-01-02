@@ -110,11 +110,11 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
             await page.Locator(".btn-approve").ClickAsync();
             await IdleAsync(page);
 
-            await ListIsDoneAsync(page);
-            await ListIsDoneAsync(await StandingPage.OnTheirOtherDeviceAsync(fixture, page, topic));
+            await listIsDoneAsync(page);
+            await listIsDoneAsync(await StandingPage.OnTheirOtherDeviceAsync(fixture, page, topic));
         });
 
-        async Task ListIsDoneAsync(IPage page)
+        async Task listIsDoneAsync(IPage page)
         {
             var todos = page.Locator("#app .turn-activity .turn-todos");
             await Assertions.Expect(todos.Locator(".todos-progress"))

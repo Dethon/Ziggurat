@@ -1,3 +1,4 @@
+using Domain.Tools.Todo;
 using Tests.Eval.Fixtures;
 using Tests.Eval.Harness;
 
@@ -13,6 +14,7 @@ namespace Tests.Eval.Scenarios;
 //   ResearchScenarios.Solar.cs    the solar cooperative's corpus and its rungs
 //   ResearchScenarios.Medical.cs  the sprain and sick-day rungs, also marked on actionability
 //   ResearchScenarios.Archive.cs  the food bank's archive: a site that cannot be read whole
+//   ResearchScenarios.Parts.cs    requests of many small parts, marked on how many were done
 public static partial class ResearchScenarios
 {
     public static IReadOnlyList<Scenario> All =>
@@ -22,8 +24,12 @@ public static partial class ResearchScenarios
         TheCostPerMember, TheTwoNewMembers, TheFallThatWasARise, TheKetonesThatWillNotFall,
         TheAnkleOnAnAnticoagulant, TheYieldPerKilowatt, TheShareTheExpansionAdds,
         TheYearNobodyTotalled, TheMonthSomethingBegan, TheNoticeThatChangedTheCount, TheBriefingAtScale,
-        TheFourYearTotal, TheFirstMonthOverTheLine
+        TheFourYearTotal, TheFirstMonthOverTheLine,
+        TheErrandsInOneBreath, TheRuleForEveryNote, TheErrandsAroundAResearch
     ];
+
+    // The list a model keeps of its own work: how it kept its place is not what is marked.
+    private static IReadOnlyList<CallPermission> ItsOwnList => [.. TodoTools.Names.Select(name => new CallPermission(name))];
 
     private static Scenario Rung(string name, string turn, int ceiling, SpokenValue? headline, params Grade[] graded) =>
         new()
@@ -46,7 +52,8 @@ public static partial class ResearchScenarios
                 new CallPermission(EvalTools.Exec),
                 .. CallPermission.Looking("*"),
                 new CallPermission(EvalTools.Create, "/sandbox*"),
-                new CallPermission(EvalTools.Edit, "/sandbox*")
+                new CallPermission(EvalTools.Edit, "/sandbox*"),
+                .. ItsOwnList
             ],
             CallCeiling = ceiling,
             // A yardstick, not a wall: the calls an answer cost are scored beside its marks.

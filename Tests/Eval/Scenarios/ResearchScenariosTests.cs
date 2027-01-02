@@ -1,4 +1,5 @@
 using Shouldly;
+using Tests.Eval.Fixtures;
 using Tests.Eval.Harness;
 
 namespace Tests.Eval.Scenarios;
@@ -12,9 +13,31 @@ public class ResearchScenariosTests
     {
         // The three are what makes the rungs one table. A rung may be marked on something more —
         // the medical one on whether the advice can be acted on — and that column is its own.
-        ResearchScenarios.All.ShouldAllBe(scenario =>
+        ResearchScenarios.All.Where(scenario => scenario.Group != "parts").ShouldAllBe(scenario =>
             scenario.Graded.Select(grade => grade.Dimension).Take(3)
                 .SequenceEqual(new[] { "accuracy", "grounding", "reasoning" }));
+    }
+
+    // Counted off what the turn left behind, and no part done before it begins: one the seeded notes already
+    // met would be a mark for nothing.
+    [Fact]
+    public void ARequestOfManyParts_IsMarkedOnHowManyWereDone_AndNoneIsDoneAsItBegins()
+    {
+        var root = EvalVault.Seed();
+        try
+        {
+            var untouched = new Recording { FilesAfter = EvalVault.Read(root) };
+            var parts = ResearchScenarios.All.Where(scenario => scenario.Group == "parts")
+                .Select(scenario => scenario.Graded.ShouldHaveSingleItem().ShouldBeOfType<PartsGrade>()).ToList();
+
+            parts.Count.ShouldBe(3);
+            parts.ShouldAllBe(grade => grade.Dimension == "completeness" && grade.Parts.Count >= 15);
+            parts.SelectMany(grade => grade.Parts).Where(part => part.IsDone(untouched)).Select(part => part.Name).ShouldBeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]
@@ -57,9 +80,9 @@ public class ResearchScenariosTests
     // troubled nobody else — four of five models cleared it at 9.5 or better — so it measured
     // that model and is gone.
     [Fact]
-    public void EveryRung_IsOnASiteThatCanBeReadWhole_OrOneThatCannot()
+    public void EveryRung_IsOnASiteThatCanBeReadWhole_OrOneThatCannot_OrIsARequestOfManyParts()
     {
-        ResearchScenarios.All.ShouldAllBe(scenario => scenario.Group == "base" || scenario.Group == "scale");
+        ResearchScenarios.All.ShouldAllBe(scenario => scenario.Group == "base" || scenario.Group == "scale" || scenario.Group == "parts");
     }
 
     // The rungs on the site that cannot be read whole. Traps on a dozen pages left the first
