@@ -17,9 +17,9 @@ public static class TodoTools
 {
     private const string Prefix = "domain__todo__";
 
-    public const string Write = Prefix + "write";
+    public const string Write = Prefix + "todo_write";
 
-    public const string Read = Prefix + "read";
+    public const string Read = Prefix + "todo_read";
 
     public const string TodosParameter = "todos";
 
