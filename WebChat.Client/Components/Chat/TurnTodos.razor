@@ -1,0 +1,52 @@
+@using Domain.DTOs.WebChat
+@using Domain.Tools.Todo
+
+@* The to-do list a reply keeps of its work, under its line whether the group is folded or open: drawn whole
+   while the reply works, and one line that says how far it got once it ended. Either is the reader's to
+   turn round, and what they chose for the one says nothing of the other. *@
+
+@if (_list is { Items.Count: > 0 } list)
+{
+    <div class="turn-todos">
+        <button type="button" class="todos-header" aria-expanded="@(Open ? "true" : "false")" @onclick="Toggle">
+            <span class="todos-title">To-do</span>
+            <span class="todos-progress">@TodoDisplay.Progress(list)</span>
+            <span class="todos-now">@(Live && !Open ? TodoDisplay.Now(list) : null)</span>
+            <Icon Glyph="Icons.ChevronRight" Size="13" Class="@(Open ? "toggle-icon open" : "toggle-icon")" />
+        </button>
+        @if (Open)
+        {
+            <TodoItems List="@list" />
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<ToolCallStep> Calls { get; set; } = [];
+
+    [Parameter] public bool Live { get; set; }
+
+    [Parameter, EditorRequired] public string GroupKey { get; set; } = "";
+
+    [Parameter, EditorRequired] public ActivityExpansion Expansion { get; set; } = default!;
+
+    private IReadOnlyList<string?> _said = [];
+    private TodoList? _list;
+
+    // Read again only as a call changes: the group is drawn with every chunk of a live reply.
+    protected override void OnParametersSet()
+    {
+        List<string?> said = [.. Calls.Select(call => call.Result ?? call.Arguments)];
+        if (!said.SequenceEqual(_said))
+        {
+            _said = said;
+            _list = TodoDisplay.ListOf(Calls);
+        }
+    }
+
+    private string Turned => $"{GroupKey}/todos/{(Live ? "folded" : "opened")}";
+
+    private bool Open => Live != Expansion.IsOpen(Turned);
+
+    private void Toggle() => Expansion.Toggle(Turned);
+}

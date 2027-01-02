@@ -50,7 +50,7 @@ paths:
 - `PersistentReasoning`'s header has each host's shape; a request at a fixed effort carrying a persistent answer's items is refused.
 - Any model not configured for it is asked for `max`: OpenRouter refuses a request for an effort it does not know.
 - **OpenRouter serves it on OpenAI's endpoints alone**, so a routing that leaves OpenAI out refuses the turn.
-- **What makes a turn persist is what the model is told** (`PersistentTurnNote`), said once where the mode began, never beside each turn.
+- **What makes a turn persist is what the model is told** (`PersistentTurnNote`), said once where the mode began, never beside each turn. Only a message that reached work in progress has a line of its own, which one sent after a stop must never have: the model cannot tell the two apart (user's decision, 2027-01-02).
 - Unprobed or unmeasured: the note's and the summary's wording; the plan's `developer` items; a summary at this effort through OpenRouter.
 
 ## Summaries

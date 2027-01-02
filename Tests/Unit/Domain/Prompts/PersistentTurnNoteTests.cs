@@ -117,6 +117,100 @@ public class PersistentTurnNoteTests
         sent[4].ShouldBeSameAs(second);
     }
 
+    private static IReadOnlyList<ChatMessage> Round(string id) =>
+    [
+        new(ChatRole.Assistant, [new FunctionCallContent(id, "render")]),
+        new(ChatRole.Tool, [new FunctionResultContent(id, "rendered")])
+    ];
+
+    // A steer ends the turn at work as its tool call returns, so all the model sees is that call's answer and
+    // then the person's words: told nothing, it answered them and ended, and the work before was left there.
+    [Fact]
+    public void AMessageThatReachesWorkInProgress_IsSaidToHave_AndThatStaysWhereItWas()
+    {
+        var steer = Persistently("what colour are the wings?");
+        IReadOnlyList<ChatMessage> thread = [Persistently("keep improving it"), .. Round("c1"), steer];
+        IReadOnlyList<ChatMessage> later = [.. thread, .. Round("c2"), new(ChatRole.Assistant, "Done."), Persistently("now the tail")];
+
+        var sent = Sent(thread);
+        var sentLater = Sent(later);
+
+        sent.Count.ShouldBe(thread.Count + 2);
+        sent[^1].ShouldBeSameAs(steer);
+        sent[^2].Role.ShouldBe(ChatRole.User);
+        sent[^2].Text.ShouldBe(PersistentTurnNote.MidWork);
+        sentLater.Count.ShouldBe(later.Count + 2);
+        sentLater.Take(sent.Count).Select(m => m.Text).ShouldBe(sent.Select(m => m.Text));
+    }
+
+    // A person who stopped the work did not ask for it back: their next message reads as it always did.
+    [Fact]
+    public void AMessageAfterAStop_IsNotSaidToReachWork()
+    {
+        IReadOnlyList<ChatMessage> beforeAWord = [Persistently("keep improving it"), .. Round("c1"), Persistently("what time is it?")];
+        beforeAWord[2].MarkInterrupted();
+        IReadOnlyList<ChatMessage> afterWords =
+            [Persistently("keep improving it"), new(ChatRole.Assistant, "Rendering"), .. Round("c1"), Persistently("what time is it?")];
+        afterWords[1].MarkInterrupted();
+
+        Sent(beforeAWord).ShouldNotContain(m => m.Text == PersistentTurnNote.MidWork);
+        Sent(afterWords).ShouldNotContain(m => m.Text == PersistentTurnNote.MidWork);
+    }
+
+    [Fact]
+    public void WorkStoppedAndThenContinued_IsWorkAgainForTheNextMessage()
+    {
+        var carryOn = Persistently("continue");
+        carryOn.MarkContinuation();
+        IReadOnlyList<ChatMessage> thread =
+            [Persistently("keep improving it"), .. Round("c1"), carryOn, .. Round("c2"), Persistently("and the tail is missing")];
+        thread[2].MarkInterrupted();
+
+        var sent = Sent(thread);
+
+        sent.Count(m => m.Text == PersistentTurnNote.MidWork).ShouldBe(1);
+        sent[^2].Text.ShouldBe(PersistentTurnNote.MidWork);
+    }
+
+    // The voice rules ride ahead of a spoken message, between it and the work it reached.
+    [Fact]
+    public void ASpokenMessage_ReachesWorkAsATypedOneDoes()
+    {
+        IReadOnlyList<ChatMessage> thread =
+        [
+            Persistently("keep improving it"), .. Round("c1"),
+            new(ChatRole.User, "[By the host: the next message was spoken aloud.]"), Persistently("and the tail is missing")
+        ];
+
+        Sent(thread)[^2].Text.ShouldBe(PersistentTurnNote.MidWork);
+    }
+
+    [Fact]
+    public void SteersThatReachWorkTogether_AreSaidToOnce_AheadOfTheFirst()
+    {
+        var first = Persistently("the legs are too short");
+        IReadOnlyList<ChatMessage> thread = [Persistently("keep improving it"), .. Round("c1"), first, Persistently("and the tail is missing")];
+
+        var sent = Sent(thread);
+
+        sent.Count(m => m.Text == PersistentTurnNote.MidWork).ShouldBe(1);
+        sent[^2].ShouldBeSameAs(first);
+        sent[^3].Text.ShouldBe(PersistentTurnNote.MidWork);
+    }
+
+    // The line says what the mode's rules are about, so a message outside the mode has none, and the one
+    // that begins it over work already going reads the rules first.
+    [Fact]
+    public void WorkInProgress_IsSpokenOfInTheModeAlone()
+    {
+        IReadOnlyList<ChatMessage> leaving = [Persistently("keep improving it"), .. Round("c1"), Asked("what time is it?")];
+        IReadOnlyList<ChatMessage> entering = [Asked("draw a dragon"), .. Round("c1"), Persistently("make it as good as you can")];
+
+        Sent(leaving).ShouldNotContain(m => m.Text == PersistentTurnNote.MidWork);
+        Sent(entering)[^3].Text.ShouldStartWith(PersistentTurnNote.Lead);
+        Sent(entering)[^2].Text.ShouldBe(PersistentTurnNote.MidWork);
+    }
+
     // Continue's hidden ask is asked at an effort of its own, like any message: in the mode it says
     // nothing more, and out of it the mode is over from there.
     [Fact]
@@ -181,5 +275,14 @@ public class PersistentTurnNoteTests
         PersistentPrompt.Instructions.ShouldContain("A reply with no tool call ends your turn");
         PersistentPrompt.Instructions.ShouldContain("keep going");
         PersistentPrompt.Instructions.ShouldContain("starting point");
+    }
+
+    // Codex's rule for what is said while it works (read 2026-12-28): a new request adds to the work, and
+    // answering it is not finishing.
+    [Fact]
+    public void TheRules_SayThatAMessageMidWorkAddsToIt()
+    {
+        PersistentPrompt.Instructions.ShouldContain("adds to the work");
+        PersistentPrompt.Instructions.ShouldContain("go back to whatever is unfinished");
     }
 }

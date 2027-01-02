@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Domain.Agents;
 using Domain.Conversations;
 using Domain.DTOs;
@@ -5,6 +6,7 @@ using Domain.DTOs.Channel;
 using Domain.Extensions;
 using Domain.Prompts;
 using Domain.Skills;
+using Domain.Tools.Todo;
 using Infrastructure.Agents.ChatClients;
 using Microsoft.Extensions.AI;
 using Shouldly;
@@ -197,6 +199,49 @@ public class CompactedConversationTests
 
         read[0].Text.ShouldBe(CompactionPrompt.SkillsKept([SkillLoadTool.Wrapped(TestSkills.Home)]));
         read[^1].Contents.OfType<FunctionResultContent>().Single().Result.ShouldBe(SkillLoadTool.Wrapped(TestSkills.Timers));
+    }
+
+    private static IReadOnlyList<ChatMessage> Todos(string callId, params (string Content, string Status)[] items) =>
+    [
+        new(ChatRole.Assistant, [new FunctionCallContent(callId, TodoTools.Write)]),
+        new(ChatRole.Tool, [new FunctionResultContent(callId, JsonSerializer.SerializeToElement(new
+        {
+            todos = items.Select((i, at) => new { item = at + 1, content = i.Content, status = i.Status })
+        }))])
+    ];
+
+    // What is done and what is left is said exactly where a summary says it in passing: Codex carries its list into none,
+    // and its users saw finished work begun again. After the summary, whose words say the person's stand just above it.
+    [Fact]
+    public void TheToDoListASummaryCovers_IsReadAfterIt_AsItWasLastWritten()
+    {
+        List<ChatMessage> line =
+        [
+            Person("make a dragon"), .. Todos("t1", ("model it", "in_progress"), ("paint it", "pending")),
+            .. Todos("t2", ("model it", "completed"), ("paint it", "in_progress")), Calls("c1"), Results("c1"),
+            .. Todos("t3", ("model it", "completed"), ("paint it", "completed"))
+        ];
+
+        var read = CompactedConversation.AsRead(line, ConversationCompaction.AfterCall("c1", "what was done"));
+
+        read.Take(3).Select(m => m.Text).ShouldBe(
+        [
+            CompactionPrompt.Summarised("what was done"),
+            CompactionPrompt.TodosKept(new TodoList([new(1, "model it", TodoStatus.Completed), new(2, "paint it", TodoStatus.InProgress)])),
+            "make a dragon"
+        ]);
+        read[1].Role.ShouldBe(ChatRole.User);
+        read[1].IsSummary().ShouldBeTrue();
+        read[1].Text.ShouldContain("1. completed: model it\n2. in_progress: paint it");
+        read.Count.ShouldBe(5);
+    }
+
+    [Fact]
+    public void AToDoListCleared_IsNotReadAfterASummary()
+    {
+        List<ChatMessage> line = [Person("go"), .. Todos("t1", ("paint it", "pending")), .. Todos("t2"), Calls("c1"), Results("c1")];
+
+        CompactedConversation.AsRead(line, ConversationCompaction.AfterCall("c1", "what was done")).Count.ShouldBe(2);
     }
 
     [Theory]

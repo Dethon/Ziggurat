@@ -194,6 +194,25 @@ public sealed partial class MultiAgentFactoryHouseholdTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AnAgentThatRunsTools_IsOfferedItsToDoList_WhateverItsFeatures()
+    {
+        var jonas = new AgentDefinition { Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [], EnabledFeatures = [] };
+        var estimator = jonas with { Id = "estimator", Name = "Estimator", NoTools = true };
+        _households.Add(Household, isHome: false, Settings(), new AgentsSection
+        {
+            Agents = [new HouseholdAgent { Id = "jonas", Definition = jonas }, new HouseholdAgent { Id = "estimator", Definition = estimator }]
+        });
+
+        await TurnAsync("jonas", Household);
+        var offered = Tools(_model.Requests[^1]);
+        await TurnAsync("estimator", Household);
+
+        offered.ShouldContain(global::Domain.Tools.Todo.TodoTools.Write);
+        offered.ShouldContain(global::Domain.Tools.Todo.TodoTools.Read);
+        Tools(_model.Requests[^1]).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task AnAgentBuiltNotToAskItsPerson_IsNotOfferedTheQuestion()
     {
         var jonas = new AgentDefinition { Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [], EnabledFeatures = [] };

@@ -5,6 +5,7 @@ using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.Extensions;
 using Domain.Monitor;
+using Domain.Prompts;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Shouldly;
@@ -49,6 +50,39 @@ public class ChatMonitorSteeringTests
             "user: no, the other one",
             "assistant: The other one is 7"
         ]);
+    }
+
+    // Worked persistently, a message that cut in on the work is said to have (PersistentTurnNote), or the model
+    // answers it and ends there. Both conversations read the same to it, a call's answer and then the person's
+    // words: what the agent keeps of a stopped turn is all that tells them apart.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PersistentWork_IsSaidToBeUnfinished_ToTheMessageThatSteeredIt_AndNotToOneAfterAStop(bool steered)
+    {
+        var persistent = new AgentConfigPatch { ReasoningEffort = AgentConfigPatch.PersistentEffort };
+        var render = LocalTool.Answering("render", "rendered");
+        var lookUp = LocalTool.Held("look_up", "42");
+        var model = new ScriptedModel([render.Call("call-1")], [lookUp.Call("call-2")]);
+        await using var run = new ToolLoopRun(model, [render, lookUp]);
+
+        run.Send("keep improving it", patch: persistent);
+        await lookUp.Started;
+        if (!steered)
+        {
+            run.Stop();
+            await run.CancelHeardAsync();
+        }
+
+        run.Send("what colour is it?", steer: steered, patch: persistent);
+        await run.AdmittedSoFarAsync();
+        lookUp.Finish();
+        await run.FinishAsync();
+
+        var asked = model.Requests[2];
+        asked[^2].Role.ShouldBe(ChatRole.Tool);
+        PersistentTurnNote.AsSent(asked, m => m.GetExactEffort() == AgentConfigPatch.PersistentEffort)
+            .Count(m => m.Text == PersistentTurnNote.MidWork).ShouldBe(steered ? 1 : 0);
     }
 
     // /compact steered into a running turn is a steer like any other: the turn ends once its calls have

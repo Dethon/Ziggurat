@@ -90,6 +90,42 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
         });
     }
 
+    // What is done and what is left is in front of the person while the reply works, with nothing opened, and is one
+    // line once it ends; read again on their other device, which holds the outline of the reply's calls, it is the same.
+    [SkippableFact]
+    public async Task TheToDoListAReplyKeeps_IsDrawnWhileItWorks_AndFoldsToALineOnceItEnds_AlsoReadAgain()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+        var tag = Guid.NewGuid().ToString("N")[..4];
+        var topic = $"Listed {tag}";
+
+        await StandingPage.RunAsync(fixture, async page =>
+        {
+            await HoldOnAnApprovalAsync(page, $"{topic}: You MUST keep a to-do list of 'model it {tag}', 'paint it {tag}'.");
+            var live = page.Locator(".turn-activity.live .turn-todos");
+            await Assertions.Expect(live.Locator(".todos-progress")).ToHaveTextAsync("0 of 2 done");
+            await Assertions.Expect(live.Locator(".todo-item.now")).ToContainTextAsync($"model it {tag}");
+            await Assertions.Expect(live.Locator(".todo-item.left")).ToContainTextAsync($"paint it {tag}");
+
+            await page.Locator(".btn-approve").ClickAsync();
+            await IdleAsync(page);
+
+            await listIsDoneAsync(page);
+            await listIsDoneAsync(await StandingPage.OnTheirOtherDeviceAsync(fixture, page, topic));
+        });
+
+        async Task listIsDoneAsync(IPage page)
+        {
+            var todos = page.Locator("#app .turn-activity .turn-todos");
+            await Assertions.Expect(todos.Locator(".todos-progress"))
+                .ToHaveTextAsync("2 of 2 done", new LocatorAssertionsToHaveTextOptions { Timeout = 60_000 });
+            await Assertions.Expect(todos.Locator(".todo-item")).ToHaveCountAsync(0);
+            await todos.Locator(".todos-header").DispatchEventAsync("click");
+            await Assertions.Expect(todos.Locator(".todo-item.done"))
+                .ToHaveTextAsync([new Regex($"model it {tag}"), new Regex($"paint it {tag}")]);
+        }
+    }
+
     // An error the reply goes on past ends nothing: it is a step of the reply's one group, where a bubble of
     // its own broke the group in two, and it is drawn where it was by a page loaded again while the reply is at
     // work, and by one that reads the kept reply.

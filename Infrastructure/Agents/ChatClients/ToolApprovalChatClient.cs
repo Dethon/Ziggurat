@@ -4,6 +4,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Metrics;
@@ -15,6 +16,7 @@ using Domain.Tools;
 using Domain.Tools.Ask;
 using Domain.Tools.FileSystem;
 using Domain.Tools.SubAgents;
+using Domain.Tools.Todo;
 using Domain.Tools.Web;
 using Infrastructure.Agents.Mcp;
 using Infrastructure.Agents.Skills;
@@ -85,9 +87,10 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
     // Approved for every agent without a whitelist entry: loading a skill reads prose this repo
     // ships and changes nothing, and a load that stalled a turn on a prompt nobody sees would cost
     // the very round trip the skill exists to save (docs/adr/0039). The model's question for the person
-    // does nothing but ask them: a card asking leave to ask would be two questions for one.
+    // does nothing but ask them: a card asking leave to ask would be two questions for one. Its own to-do
+    // list changes nothing but what the model reads.
     private static readonly HashSet<string> _alwaysApproved =
-        new([SkillsProvider.LoadToolName, AskPersonTool.Callable], StringComparer.OrdinalIgnoreCase);
+        new([SkillsProvider.LoadToolName, AskPersonTool.Callable, .. TodoTools.Names], StringComparer.OrdinalIgnoreCase);
 
     public ToolApprovalChatClient(
         IChatClient innerClient,
@@ -593,6 +596,8 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         // still has to say who is calling.
         var turn = ConversationContextMeta.TryRead(context.Options);
         context.Arguments.Context[ConversationContext.ContextKey] = turn;
+        // And the conversation itself, for a tool that gives the model back what it wrote there.
+        context.Arguments.Context[ConversationSoFar.ContextKey] = new ConversationSoFar(context.Messages, context.CallContent.CallId);
         // And which call this is, with where what a worker does inside it is said: the reply of the
         // turn that made the call, which stands still until the call answers.
         context.Arguments.Context[WorkerActivity.ContextKey] = WorkerActivity.For(context.CallContent.CallId, context.Options);

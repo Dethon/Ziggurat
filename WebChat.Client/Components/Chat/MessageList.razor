@@ -428,7 +428,7 @@
                     {
                         <TurnActivity Steps="@segment.Steps" Live="@segment.Live" Answered="@segment.Answered"
                                       GroupKey="@segment.Key" Expansion="@_expansion" OnStepsWanted="WantSteps"
-                                      ContinueFrom="@continueFrom" />
+                                      ContinueFrom="@continueFrom" Todos="@segment.Todos" />
                         if (segment.EndedBy is { } summarised)
                         {
                             <CompactionDivider Mark="@summarised" />

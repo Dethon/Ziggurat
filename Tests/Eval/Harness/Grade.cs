@@ -19,6 +19,8 @@ public abstract record Grade(string Dimension)
 
     public static Grade Judged(string dimension, string rubric) => new JudgedGrade(dimension, rubric);
 
+    public static Grade Done(string dimension, params Part[] parts) => new PartsGrade(dimension, parts);
+
     public static Grade Grounded(string dimension, params Source[] pages) => new GroundedGrade(dimension, pages);
 }
 
@@ -91,6 +93,36 @@ public sealed record GroundedGrade(string Dimension, IReadOnlyList<Source> Pages
             return null;
         }
     }
+}
+
+// The share of a request's parts that were done, read off what the turn left behind and never off what the
+// reply says of itself.
+public sealed record PartsGrade(string Dimension, IReadOnlyList<Part> Parts) : Grade(Dimension)
+{
+    public double Score(Recording recording) =>
+        Parts.Count == 0 ? 0 : (double)Scale * Parts.Count(part => part.IsDone(recording)) / Parts.Count;
+
+    public string? Left(Recording recording) =>
+        Parts.Where(part => !part.IsDone(recording)).Select(part => part.Name).ToList() is { Count: > 0 } left
+            ? $"not done: {string.Join(", ", left)}"
+            : null;
+}
+
+// One part of a request, and how the turn's end shows it was done: a file that says something or is gone,
+// or an answer in the reply.
+public sealed record Part(string Name, Func<Recording, bool> IsDone)
+{
+    public static Part Says(string name, string path, params string[] all) =>
+        new(name, r => r.FilesAfter.TryGetValue(path, out var content) && all.All(text => Carries(content, text)));
+
+    public static Part SaysAny(string name, string path, params string[] any) =>
+        new(name, r => r.FilesAfter.TryGetValue(path, out var content) && any.Any(text => Carries(content, text)));
+
+    public static Part Gone(string name, string path) => new(name, r => !r.FilesAfter.ContainsKey(path));
+
+    public static Part Answers(string name, SpokenValue value) => new(name, r => ReplyChecks.Mentions(r.Reply, value));
+
+    private static bool Carries(string content, string text) => content.Contains(text, StringComparison.OrdinalIgnoreCase);
 }
 
 // One run's score on one dimension. The reason is the judge's sentence where a judge gave one.

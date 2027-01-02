@@ -39,7 +39,11 @@ public sealed record ActivityStep(
 // as a line under the group; none on the last stretch, which the reply's answer follows). Key is what
 // the group is remembered open by; Live and Answered are the group's own (TurnActivity).
 public sealed record ActivitySegment(
-    IReadOnlyList<ActivityStep> Steps, CompactionMark? EndedBy, string Key, bool Live, bool Answered);
+    IReadOnlyList<ActivityStep> Steps, CompactionMark? EndedBy, string Key, bool Live, bool Answered)
+{
+    // The calls the whole reply's to-do list is read off (TodoDisplay), on its last stretch alone.
+    public IReadOnlyList<ToolCallStep> Todos { get; init; } = [];
+}
 
 // How the page draws a conversation's replies: everything a reply did between the person's message and
 // its answer — reasoning, interim words, every tool call — is one group of activity, and the answer is
@@ -101,6 +105,15 @@ public static class TurnLayout
     // since its summary was cut off in the group before it, which says so.
     public static IReadOnlyList<ActivitySegment> Segments(
         IReadOnlyList<ActivityStep> activity, string key, bool live, bool answered = false)
+    {
+        var segments = Split(activity, key, live, answered);
+        return TodoDisplay.Standing(activity, live) is { Count: > 0 } todos
+            ? [.. segments.Select((segment, at) => at == segments.Count - 1 ? segment with { Todos = todos } : segment)]
+            : segments;
+    }
+
+    private static IReadOnlyList<ActivitySegment> Split(
+        IReadOnlyList<ActivityStep> activity, string key, bool live, bool answered)
     {
         List<ActivitySegment> before = [];
         List<ActivityStep> steps = [];

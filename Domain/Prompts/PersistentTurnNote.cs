@@ -4,8 +4,9 @@ using Microsoft.Extensions.AI;
 namespace Domain.Prompts;
 
 // What persistent mode asks, as a conversation worked in it is sent it: one user-role message ahead
-// of the message the mode began with, and one line ahead of the first message after it that says it
-// is over. Written onto the copy that goes to the wire and never stored.
+// of the message the mode began with, one line ahead of the first message after it that says it is
+// over, and one ahead of each message in it that reached work in progress (ReachedWork). Written onto
+// the copy that goes to the wire and never stored.
 //
 // Not the instructions: the effort is picked message by message, so one turn of a conversation is
 // persistent and the next may not be, while the instructions are the cached prefix of every request.
@@ -31,19 +32,42 @@ public static class PersistentTurnNote
 
     public static readonly string Ended = PersistentPrompt.Ended;
 
+    public static readonly string MidWork = PersistentPrompt.MidWork;
+
     private static readonly string _began = $"{Lead}\n\n{PersistentPrompt.Instructions}";
 
     public static IReadOnlyList<ChatMessage> AsSent(IReadOnlyList<ChatMessage> messages, Func<ChatMessage, bool> workedPersistently)
     {
-        var asked = messages.Where(IsOfATurn).Select(m => (Message: m, Persistent: workedPersistently(m))).ToList();
+        var asked = messages.Index()
+            .Where(x => IsOfATurn(x.Item))
+            .Select(x => (x.Index, Message: x.Item, Persistent: workedPersistently(x.Item)))
+            .ToList();
         var notes = asked
-            .Zip(asked.Select(a => a.Persistent).Prepend(false), (a, before) => (a.Message, a.Persistent, Before: before))
-            .Where(a => a.Persistent != a.Before)
-            .ToDictionary(a => a.Message, a => a.Persistent ? _began : Ended, (IEqualityComparer<ChatMessage>)ReferenceEqualityComparer.Instance);
+            .Zip(
+                asked.Select(a => (From: a.Index + 1, a.Persistent)).Prepend((From: 0, Persistent: false)),
+                (a, before) => (a.Message, Texts: NotesAheadOf(a.Message, a.Persistent, before.Persistent, messages.Take(before.From..a.Index))))
+            .Where(a => a.Texts.Count > 0)
+            .ToDictionary(a => a.Message, a => a.Texts, (IEqualityComparer<ChatMessage>)ReferenceEqualityComparer.Instance);
 
         return notes.Count == 0
             ? messages
-            : [.. messages.SelectMany(m => notes.TryGetValue(m, out var note) ? [new ChatMessage(ChatRole.User, note), m] : new[] { m })];
+            : [.. messages.SelectMany(m => notes.GetValueOrDefault(m, []).Select(text => new ChatMessage(ChatRole.User, text)).Append(m))];
+    }
+
+    private static IReadOnlyList<string> NotesAheadOf(
+        ChatMessage message, bool persistent, bool persistentBefore, IEnumerable<ChatMessage> sinceTheOneBefore) =>
+    [
+        .. persistent == persistentBefore ? Array.Empty<string>() : [persistent ? _began : Ended],
+        .. persistent && !message.IsContinuation() && ReachedWork(sinceTheOneBefore) ? [MidWork] : Array.Empty<string>()
+    ];
+
+    // Whether the turn before a message was still at work: a steer ends it as its tool call returns, so the last
+    // thing it left is that call's answer. One that was stopped, or failed, is marked as cut off.
+    private static bool ReachedWork(IEnumerable<ChatMessage> sinceTheOneBefore)
+    {
+        // A user-role message here is a note of the host's own (IsOfATurn).
+        var left = sinceTheOneBefore.Where(m => m.Role != ChatRole.User).ToList();
+        return left is [.., var last] && last.Role == ChatRole.Tool && !left.Any(m => m.IsInterrupted());
     }
 
     private static bool IsOfATurn(ChatMessage message) =>

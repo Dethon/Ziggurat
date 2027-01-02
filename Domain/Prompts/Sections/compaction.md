@@ -19,7 +19,10 @@
 # host never offers one the conversation holds, so a summary that took the text away left the model
 # without it for good. A message of its own, so that it reads the same after the next summary.
 #
-# After either comes 'kept-in-full' where the turn's own file tools reach the conversation as it was
+# The to-do list the covered part left stands after either, as its last answer gave it ('todos'): what is
+# done and what is left is the one thing a summary must not blur, and a model wrote it down exactly.
+#
+# At the end of either comes 'kept-in-full' where the turn's own file tools reach the conversation as it was
 # (ConversationFileSystem). The mounts section lists it from the first turn, since it calls its list
 # complete and any other path out of reach: this part says when there is use for it.
 #
@@ -28,7 +31,7 @@ name: compaction
 purpose: A conversation too long to keep sending whole is summarised by its own model, which then reads the summary in place of what it covers.
 priority: ChannelOverride
 budget: 400
-placeholders: summary, skills, root, search, read
+placeholders: summary, skills, todos, root, search, read
 ---
 
 [By the host: this conversation has grown too long to keep sending whole. Your next reply is not read by the person and does not end their turn: it takes the place of everything above as your own record of it, and you carry on from it afterwards. Call no tool. Write the handoff you would want if you had to resume this work knowing nothing else:
@@ -58,6 +61,11 @@ Be specific and complete rather than short. Leave out pleasantries and whatever 
 [By the host: the skills loaded in the part of this conversation you read below as a summary, each word for word. They are still loaded: do not load them again.]
 
 {{skills}}
+
+<!-- part: todos -->
+[By the host: your to-do list as it stood at the end of the part of this conversation you read above as a summary. Go on from it, by the same numbers, unless you have changed it since.]
+
+{{todos}}
 
 <!-- part: cut -->
 [… the host cut the middle of this message …]

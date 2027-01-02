@@ -129,6 +129,28 @@ public class GradeTests
         judge.Requests.ShouldBeEmpty();
     }
 
+    // The reply says all three were done; the files say which were.
+    [Fact]
+    public async Task Parts_ScoreTheShareTheTurnLeftDone_AndNameTheRest()
+    {
+        var recording = new Recording
+        {
+            Reply = "Hecho todo: hay 7 notas.",
+            FilesAfter = new Dictionary<string, string> { ["/vault/a.md"] = "tags: [Verano]", ["/vault/old.md"] = "" }
+        };
+        var grade = Grade.Done("completeness",
+            Part.Says("the tag", "/vault/a.md", "verano"),
+            Part.Says("the new note", "/vault/b.md", "x"),
+            Part.SaysAny("the month", "/vault/a.md", "enero", "verano"),
+            Part.Gone("the old note", "/vault/old.md"),
+            Part.Answers("the count", new SpokenValue("the count", "7")));
+
+        var mark = (await Grading.MarksAsync(TheScenario(grade), recording, "key", new CannedJudge("{}"))).ShouldHaveSingleItem();
+
+        mark.Score.ShouldBe(6, 0.001);
+        mark.Reason.ShouldBe("not done: the new note, the old note");
+    }
+
     [Fact]
     public async Task ARunThatNeverAnswered_ScoresNothingOnEveryDimension()
     {

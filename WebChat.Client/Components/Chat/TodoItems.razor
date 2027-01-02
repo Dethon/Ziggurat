@@ -1,0 +1,23 @@
+@using Domain.Tools.Todo
+
+@* A to-do list a model keeps of its own work, item by item: what is done, what it is at, what is left. *@
+
+<ol class="todo-items">
+    @foreach (var item in List.Items)
+    {
+        <li class="todo-item @TodoDisplay.StatusClass(item.Status)">
+            <span class="todo-mark" title="@TodoDisplay.StatusText(item.Status)">
+                @if (item.IsFinished)
+                {
+                    <Icon Glyph="Icons.CheckStroked" Size="11" />
+                }
+                <span class="visually-hidden">@TodoDisplay.StatusText(item.Status):</span>
+            </span>
+            <span class="todo-text">@item.Content</span>
+        </li>
+    }
+</ol>
+
+@code {
+    [Parameter, EditorRequired] public TodoList List { get; set; } = TodoList.Empty;
+}

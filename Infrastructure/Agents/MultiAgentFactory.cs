@@ -7,6 +7,7 @@ using Domain.Prompts;
 using Domain.Skills;
 using Domain.Tools.Ask;
 using Domain.Tools.FileSystem;
+using Domain.Tools.Todo;
 using Infrastructure.Agents.ChatClients;
 using Infrastructure.Agents.Mcp;
 using Infrastructure.Metrics;
@@ -218,10 +219,12 @@ public sealed class MultiAgentFactory(
             RunsKeptUnder: keepsRuns ? new AgentKey(spec.ConversationId, spec.AgentId) : null);
 
         // An agent a person talks to may ask them a question of its own, whatever its features. A worker
-        // may not: built by no household's configuration, it answers the agent that spawned it.
+        // may not: built by no household's configuration, it answers the agent that spawned it. Either keeps
+        // a to-do list of its work.
         var domainTools = domainToolRegistry
             .GetToolsForFeatures(spec.EnabledFeatures, featureConfig)
             .Concat(asksItsPerson ? [AskPersonTool.Create()] : [])
+            .Concat(spec.NoTools ? [] : TodoTools.Create())
             .ToList();
         var domainPrompts = domainToolRegistry
             .GetPromptsForFeatures(spec.EnabledFeatures)
