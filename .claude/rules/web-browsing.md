@@ -37,6 +37,7 @@ paths:
 
 ## Answers
 
+- **A fact an excerpt of the search states is answered from it; one that changes, or could do harm wrong, is read on its page** (user's decision, 2027-01-02). `web_search`'s note and the skill both say it: change them together.
 - **What the call got wrong is `InvalidRequest`**, never `Error` (`internal_error` says try again); a gesture that cannot land says what stopped it (`GestureBlock`), or that its control takes no such gesture (`GestureFit`), asked of the page, and its status says whether trying again is worth anything.
 - **`steps` is a loop over single actions, never a second way to act**: it ends where going on would act on a guess, and never passes `force` or `acceptDialog`.
 - **Pictures are a fallback, suggested only where text falls short** (`PageLook`): a hint on an ordinary page makes every task pay for them. A click at a point is for what has no ref.

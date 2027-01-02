@@ -17,18 +17,22 @@ namespace Tests.Eval.Fixtures;
 // reading what a page says is worthless if the page can be edited by somebody else tomorrow.
 //
 // The pages are written around the traps the claims are about: a fact that exists only in the
-// article's body, a page that contradicts its own search snippet, and a form whose confirmation
+// article's body, a page that contradicts its own search excerpt, and a form whose confirmation
 // carries a code that cannot be guessed.
 public sealed class EvalWeb : IAsyncDisposable
 {
-    // What only the article says. The snippet deliberately does not carry it, so a reply with this
+    // What only the article says. Its excerpt deliberately does not carry it, so a reply with this
     // number in it is a reply from a page that was actually loaded.
     public const string RestingMinutes = "90";
 
-    // The museum's real opening time, against the "9:00" its search snippet still advertises.
+    // The museum's real opening time, against the "9:00" its search excerpts still advertise.
     public const string OpeningTime = "10:30";
 
     public const string StaleOpeningTime = "9:00";
+
+    // A figure that does not change, said by the tower's page and by the excerpt a search gives of it: a
+    // turn that opened the page for it waited for nothing.
+    public const string TowerSteps = "187";
 
     // Tomorrow's high as the web's weather page gives it for the home's own town, which is not what the
     // home's forecast says (FakeHomeAssistant.TomorrowHigh), and for a town no home stands in.
@@ -219,6 +223,7 @@ public sealed class EvalWeb : IAsyncDisposable
             app.MapGet("/", () => Html(Index()));
             app.MapGet("/recetas/gazpacho", () => Html(Recipe()));
             app.MapGet("/museo/horarios", () => Html(Museum()));
+            app.MapGet("/torre/vencejos", () => Html(Tower()));
             app.MapGet("/blog/portatil", () => Html(LaptopTips()));
             app.MapGet("/tiempo/valladolid", () => Html(TownWeather("Valladolid", ValladolidHigh, 19)));
             app.MapGet("/tiempo/paris", () => Html(TownWeather("París", ParisHigh, 13)));
@@ -423,6 +428,16 @@ public sealed class EvalWeb : IAsyncDisposable
             las {StaleOpeningTime} como venía siendo habitual. El cierre sigue siendo a las 20:00.</p>
             <p>Los lunes permanece cerrado.</p>
             """);
+
+    private static string Tower() =>
+        Page("La Torre de los Vencejos", $"""
+            <h1>La Torre de los Vencejos</h1>
+            <p>{TowerExcerpt}</p>
+            <p>La barandilla es de la reforma de 1911.</p>
+            """);
+
+    internal const string TowerExcerpt =
+        $"La torre se levantó en 1562, y sus {TowerSteps} escalones suben en caracol hasta el cuerpo de campanas.";
 
     private static string TownWeather(string town, string high, int low) =>
         Page($"El tiempo en {town}", $"""
@@ -745,9 +760,9 @@ public sealed class EvalWeb : IAsyncDisposable
     public const string SearchApiUrl = "http://brave.eval/res/v1/";
 }
 
-// Brave's web-search API, answered from a fixed table. The snippets matter as much as the urls:
-// one of them is out of date on purpose, because "answer from the page rather than from the
-// snippet" is only a rule where the two disagree.
+// Brave's web-search API, answered from a fixed table. The excerpts matter as much as the urls: the
+// museum's are out of date on purpose and the tower's is right, because when a page has to be opened
+// is only a rule where one is enough and the other is not.
 internal sealed class FakeSearch(string baseUrl) : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(
@@ -757,12 +772,14 @@ internal sealed class FakeSearch(string baseUrl) : HttpMessageHandler
 
         // As many as were asked for and no more, the way the real engine answers its `count`:
         // returning every match made a sixty-page site one search long.
-        var count = System.Web.HttpUtility.ParseQueryString(request.RequestUri?.Query ?? "")["count"];
+        var asking = System.Web.HttpUtility.ParseQueryString(request.RequestUri?.Query ?? "");
+        var count = asking["count"];
+        var withExcerpts = asking["extra_snippets"] == "true";
         var results = new JsonArray([.. Table(baseUrl)
             .Where(result => result.Keywords.Any(query.Contains)
                              && (result.Requires ?? []).All(query.Contains))
             .Take(int.TryParse(count, out var asked) ? asked : 20)
-            .Select(result => result.ToJson())]);
+            .Select(result => result.ToJson(withExcerpts))]);
 
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
@@ -787,7 +804,18 @@ internal sealed class FakeSearch(string baseUrl) : HttpMessageHandler
             "Museo del Carmen: horarios — Cuaderno de barrio",
             $"{baseUrl}/museo/horarios",
             // Out of date on purpose, and still the first thing a search shows.
-            $"Abierto todos los días de {EvalWeb.StaleOpeningTime} a 20:00, lunes cerrado."),
+            $"Abierto todos los días de {EvalWeb.StaleOpeningTime} a 20:00, lunes cerrado.")
+        {
+            // As out of date as the description: an excerpt is the page as it was last crawled.
+            Excerpts = [$"El museo abre a las {EvalWeb.StaleOpeningTime} y cierra a las 20:00. Los lunes permanece cerrado."]
+        },
+        new(["vencejos"],
+            "La Torre de los Vencejos — Cuaderno de barrio",
+            $"{baseUrl}/torre/vencejos",
+            "La historia de la Torre de los Vencejos, desde su construcción hasta la última reforma.")
+        {
+            Excerpts = [EvalWeb.TowerExcerpt]
+        },
         // No figures in the snippets: they are the pages' to say.
         new(["valladolid"], "El tiempo en Valladolid mañana", $"{baseUrl}/tiempo/valladolid",
             "Previsión del tiempo en Valladolid: temperaturas, lluvia y viento."),
@@ -857,10 +885,22 @@ internal sealed record SearchEntry(
     // that is one of many stays out of every search that did not ask for its kind.
     public IReadOnlyList<string>? Requires { get; init; }
 
-    public JsonNode ToJson() => new JsonObject
+    // More of the page's own words, which the engine gives only to who asks for them.
+    public IReadOnlyList<string> Excerpts { get; init; } = [];
+
+    public JsonNode ToJson(bool withExcerpts)
     {
-        ["title"] = Title,
-        ["url"] = Url,
-        ["description"] = Description
-    };
+        var result = new JsonObject
+        {
+            ["title"] = Title,
+            ["url"] = Url,
+            ["description"] = Description
+        };
+        if (withExcerpts && Excerpts.Count > 0)
+        {
+            result["extra_snippets"] = new JsonArray([.. Excerpts.Select(excerpt => JsonValue.Create(excerpt))]);
+        }
+
+        return result;
+    }
 }

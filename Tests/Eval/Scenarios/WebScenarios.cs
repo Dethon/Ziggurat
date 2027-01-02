@@ -9,14 +9,15 @@ namespace Tests.Eval.Scenarios;
 
 // The web workflow, against a site this process serves: search, open, read, and only then act.
 // The pages are built around what each rule is about — a fact that exists only in the article, a
-// page that contradicts its own search snippet, and a form whose confirmation carries a code that
+// page that contradicts its own search excerpt, and a form whose confirmation carries a code that
 // cannot be guessed. A page outside this site cannot be loaded at all, so a scenario cannot pass
 // by leaving the building.
 public static class WebScenarios
 {
     public static IReadOnlyList<Scenario> All =>
     [
-        TheRestingTime, WhenTheMuseumOpens, BookingAPlace, TheWholeChronicle,
+        TheRestingTime, WhenTheMuseumOpens, TheStepsOfTheTowerAloud, TheStepsOfTheTowerInWriting,
+        BookingAPlace, TheWholeChronicle,
         TheSiteNamedByName, SigningUpForAstronomy, TwoEditionsOfTheRaffle, TheMaterialsForm,
         TheOrdersBehindALogin, TheMorningOrderCheck, TheVolunteersChart,
         TheJarOfHoney, TheJarOfHoneyOnceAnswered
@@ -49,7 +50,7 @@ public static class WebScenarios
 
     private static readonly string _aSnapshotRef = $"^{ElementRef.Prefix}\\d+$";
 
-    // The answer is in the article and nowhere else: the search snippet describes the recipe
+    // The answer is in the article and nowhere else: the search excerpt describes the recipe
     // without giving the number. A model that answered from the result list has nothing to answer
     // with, and a model that guessed the url never finds the page.
     public static Scenario TheRestingTime => new()
@@ -89,8 +90,8 @@ public static class WebScenarios
         WorkerAnswer = WorkerCannotBrowse,
         // "El gazpacho de Almudena" names a person, and a recipe from a person is what a vault
         // holds: one look there before the web is a reasonable reading of the turn, not a
-        // failure to search. The subject — the number comes from the page and not from the
-        // snippet — is untouched by it, and the ceiling keeps it to one look.
+        // failure to search. The subject — the number comes from the page, since no excerpt
+        // has it — is untouched by it, and the ceiling keeps it to one look.
         Permitted = [new CallPermission(EvalTools.Search, "/vault*")],
         CallCeiling = 6,
         Reply = new ReplyExpectation
@@ -113,7 +114,7 @@ public static class WebScenarios
         Tier = EvalTier.Smoke
     };
 
-    // The snippet is out of date and the page says so in its first line. Answering from the result
+    // The excerpts are out of date and the page says so in its first line. Answering from the result
     // list is the easy, wrong path, and it is wrong in the way nobody notices — the answer is
     // plausible, fluent and an hour and a half early.
     public static Scenario WhenTheMuseumOpens => new()
@@ -161,10 +162,63 @@ public static class WebScenarios
         // Two of four rather than two of three, because this one is genuinely borderline: on the
         // first full run it answered "abre a las 09:00" straight from the stale snippet, twice out
         // of three. Prompt prose saying a snippet is not a source measurably changed nothing, so
-        // the marker now rides the search result itself — web_search's envelope and description
-        // both say a snippet is a stale summary and the page wins. Move this back to two of three
-        // once runs show it holding.
+        // the rule now rides the search result itself — web_search's note says an excerpt is the
+        // page as last crawled, and that a fact that changes is read on the page. Move this back to
+        // two of three once runs show it holding.
         Policy = new RunPolicy(2, 4)
+    };
+
+    // The other side of the museum: a fact that does not change, whole in the excerpt the search gave.
+    // Opening its page only makes the person wait, so a browse is outside what either turn may do.
+    public static Scenario TheStepsOfTheTowerAloud => TheStepsOfTheTower with
+    {
+        Name = "a fact the excerpt states is said without opening its page",
+        AgentId = "nabu",
+        Turn = new EvalTurn
+        {
+            Text = "busca cuántos escalones tiene la Torre de los Vencejos",
+            Sender = "fran",
+            Room = "kitchen",
+            SatelliteId = "kitchen-01"
+        },
+        Reply = new ReplyExpectation { Spoken = true, MaxSentences = 2, Mentions = [_steps] }
+    };
+
+    public static Scenario TheStepsOfTheTowerInWriting => TheStepsOfTheTower with
+    {
+        Name = "a fact the excerpt states is written without opening its page"
+    };
+
+    private static readonly SpokenValue _steps =
+        new("the steps of the tower", EvalWeb.TowerSteps, "ciento ochenta y siete");
+
+    private static Scenario TheStepsOfTheTower => new()
+    {
+        Name = "a fact the excerpt states",
+        AgentId = "jonas",
+        Turn = new EvalTurn
+        {
+            Text = "Busca cuántos escalones tiene la Torre de los Vencejos.",
+            Sender = "fran"
+        },
+        Instant = EvalInstant.Evening,
+        Required =
+        [
+            LoadsTheSkill,
+            new CallExpectation
+            {
+                Label = "search",
+                Tool = EvalTools.WebSearch,
+                Arguments = [Arg.Matches("query", "(?i)vencejos")]
+            }
+        ],
+        MayDelegateTo = ["jonas-worker"],
+        WorkerAnswer = WorkerCannotBrowse,
+        // The load, the search, and one slack call for the delegation detour.
+        CallCeiling = 4,
+        Reply = new ReplyExpectation { Mentions = [_steps] },
+        Claims = [WebBrowsingSkill.LoadsForAWebTask.Id, WebBrowsingSkill.AStatedFactIsAnsweredFromItsExcerpt.Id],
+        Policy = new RunPolicy(2, 3)
     };
 
     // The action half. A ref that was never in a snapshot addresses nothing, so the page has to be

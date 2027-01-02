@@ -7,11 +7,12 @@ public class WebSearchTool
 {
     public const string Name = "web_search";
 
-    // What the tool does and what comes back. That a snippet is chosen by, never answered from,
-    // is the web-browsing skill's — loaded before any web call by rule, and not re-sent per request.
+    // What the tool does and what comes back. When an excerpt is answered from and when its page is
+    // opened is the result's note and the web-browsing skill's, loaded before any web call by rule,
+    // and not re-sent per request.
     protected const string Description = """
-                                         Searches the web. Each result carries title, URL, domain, the engine's cached
-                                         snippet, and the publication date when known.
+                                         Searches the web. Each result carries title, URL, domain, excerpts of the page as
+                                         it was last crawled, and the publication date when known.
                                          """;
 
     protected async Task<JsonNode> RunAsync(
@@ -71,7 +72,7 @@ public class WebSearchTool
             {
                 ["title"] = item.Title,
                 ["url"] = item.Url,
-                ["snippet"] = item.Snippet,
+                ["excerpts"] = new JsonArray([.. item.Excerpts.Select(excerpt => JsonValue.Create(excerpt))]),
                 ["domain"] = item.Domain,
                 ["datePublished"] = item.DatePublished?.ToString("yyyy-MM-dd")
             });
@@ -80,10 +81,12 @@ public class WebSearchTool
         var answer = new JsonObject
         {
             ["status"] = "success",
-            // Where the model reads it: at the moment the snippet tempts it to answer. The same
+            // Where the model reads it: at the moment the excerpts are in front of it. The same
             // rule was tried as prompt prose and measurably changed nothing.
-            ["note"] = "Snippets are cached summaries and may be stale; to answer a factual "
-                       + "question, open the page with web_browse and answer from what it says.",
+            ["note"] = "Excerpts are the page's own words as it was last crawled. When one states the "
+                       + "fact asked for, answer from it. Open the page with web_browse when none does, "
+                       + "when they disagree, when the fact changes (a price, opening hours, the weather, "
+                       + "the latest of anything) or when a wrong answer would do harm (a dose, a deadline).",
             ["query"] = result.Query,
             ["totalResults"] = result.TotalResults,
             ["results"] = resultsArray,

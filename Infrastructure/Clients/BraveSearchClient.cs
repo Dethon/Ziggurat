@@ -77,6 +77,8 @@ public class BraveSearchClient(HttpClient httpClient, string apiKey) : IWebSearc
         }
 
         queryParams["safesearch"] = "off";
+        // Up to five more passages of each page, at no more a search. Brave's free plan ignores it.
+        queryParams["extra_snippets"] = "true";
 
         return $"{SearchEndpoint}?{queryParams}";
     }
@@ -87,7 +89,7 @@ public class BraveSearchClient(HttpClient httpClient, string apiKey) : IWebSearc
         var items = results.Select(r => new WebSearchResultItem(
             Title: r.Title ?? string.Empty,
             Url: r.Url ?? string.Empty,
-            Snippet: PlainText(r.Description ?? string.Empty),
+            Excerpts: Excerpts(r),
             Domain: ExtractDomain(r.Url ?? string.Empty),
             DatePublished: ParseDate(r.PageAge)
         )).ToList();
@@ -101,11 +103,19 @@ public class BraveSearchClient(HttpClient httpClient, string apiKey) : IWebSearc
         );
     }
 
-    // A description is HTML: the query's words marked with <strong>, everything else escaped. The mark
+    private static IReadOnlyList<string> Excerpts(BraveWebResult result) =>
+    [
+        .. new[] { result.Description }.Concat(result.ExtraSnippets ?? [])
+            .Select(excerpt => PlainText(excerpt ?? string.Empty))
+            .Where(excerpt => !string.IsNullOrWhiteSpace(excerpt))
+            .Distinct()
+    ];
+
+    // An excerpt is HTML: the query's words marked with <strong>, everything else escaped. The mark
     // goes before the escapes are read, so a `<strong>` the page itself wrote about stays in the text.
     // A title is plain text and is left alone.
-    private static string PlainText(string description) =>
-        WebUtility.HtmlDecode(description.Replace("<strong>", "").Replace("</strong>", ""));
+    private static string PlainText(string excerpt) =>
+        WebUtility.HtmlDecode(excerpt.Replace("<strong>", "").Replace("</strong>", ""));
 
     private static string ExtractDomain(string url)
     {
@@ -182,6 +192,10 @@ public class BraveSearchClient(HttpClient httpClient, string apiKey) : IWebSearc
         [UsedImplicitly]
         [JsonPropertyName("description")]
         public string? Description { get; init; }
+
+        [UsedImplicitly]
+        [JsonPropertyName("extra_snippets")]
+        public List<string?>? ExtraSnippets { get; init; }
 
         [UsedImplicitly]
         [JsonPropertyName("page_age")]

@@ -203,7 +203,7 @@ public class BraveSearchClientTests : IDisposable
     // both; cut to 200 characters on top, most snippets that lost their end lost it to markup. A title
     // comes as plain text, where `List<T>` is what the page is called.
     [Fact]
-    public async Task ASnippet_ComesWholeAndAsText_AndATitleAsItIs()
+    public async Task AnExcerpt_ComesWholeAndAsText_AndATitleAsItIs()
     {
         var tail = string.Join(' ', Enumerable.Repeat("resting", 60));
         var response = new
@@ -230,9 +230,46 @@ public class BraveSearchClientTests : IDisposable
 
         var result = await _client.SearchAsync(new WebSearchQuery("test"));
 
-        result.Results[0].Snippet.ShouldBe($"It's an IEnumerable<T> & it rests 24 h {tail}");
+        result.Results[0].Excerpts.ShouldHaveSingleItem().ShouldBe($"It's an IEnumerable<T> & it rests 24 h {tail}");
         result.Results[0].Title.ShouldBe("List<T> &amp; friends");
     }
+
+    // A description alone seldom states the answer, so nearly every question cost a page load as well.
+    // Brave gives up to five more passages of the page to whoever asks, on the plans that include them.
+    [Fact]
+    public async Task APagesOtherExcerpts_AreAskedFor_AndFollowItsDescriptionAsText()
+    {
+        RespondWithResult(
+            """
+            {"title":"Torre","url":"https://example.com","description":"La <strong>torre</strong>",
+             "extra_snippets":["Sus <strong>187</strong> escalones &amp; su reloj","","La <strong>torre</strong>"]}
+            """);
+
+        var result = await _client.SearchAsync(new WebSearchQuery("torre"));
+
+        result.Results[0].Excerpts.ShouldBe(["La torre", "Sus 187 escalones & su reloj"]);
+        _server.LogEntries.ShouldHaveSingleItem().RequestMessage!.Query!["extra_snippets"].ToString().ShouldBe("true");
+    }
+
+    // The free plan leaves the field out, and a result may come with no description either.
+    [Theory]
+    [InlineData("""{"title":"Torre","url":"https://example.com","description":"La torre"}""", 1)]
+    [InlineData("""{"title":"Torre","url":"https://example.com"}""", 0)]
+    public async Task AResultWithoutThem_HasOnlyWhatItSays(string found, int excerpts)
+    {
+        RespondWithResult(found);
+
+        var result = await _client.SearchAsync(new WebSearchQuery("torre"));
+
+        result.Results[0].Excerpts.Count.ShouldBe(excerpts);
+    }
+
+    private void RespondWithResult(string found) =>
+        _server.Given(Request.Create().WithPath("/web/search").UsingGet())
+            .RespondWith(Response.Create()
+                .WithStatusCode(200)
+                .WithHeader("Content-Type", "application/json")
+                .WithBody($$$"""{"web":{"results":[{{{found}}}]}}"""));
 
     public void Dispose()
     {
