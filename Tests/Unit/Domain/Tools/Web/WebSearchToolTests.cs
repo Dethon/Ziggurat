@@ -22,24 +22,25 @@ public class WebSearchToolTests
                 new WebSearchResult(q.Query, items.Length, items, "brave", 0.1));
     }
 
+    // The note is read at the moment the excerpts are, which is where it moves a model: the same rule
+    // as prose in the browsing prompt was tried and measurably changed nothing. It has both halves, since
+    // an excerpt is the page as it was last crawled: right for what stays, a day or a year late for what changes.
     [Fact]
-    public async Task RunAsync_WithResults_MarksSnippetsAsStaleSummaries()
+    public async Task RunAsync_WithResults_GivesTheExcerpts_AndSaysWhenOneIsEnough()
     {
-        // A snippet is a summary written by somebody else at some other time; the page it points
-        // at can contradict it. The result itself says so, at the moment the model reads it —
-        // prose in the browsing prompt was tried and measurably changed nothing.
         StubResults(new WebSearchResultItem(
-            "Museo del Carmen: horarios", "https://example.test/museo/horarios",
-            "Abierto todos los días de 9:00 a 20:00", "example.test", null));
+            "La Torre de los Vencejos", "https://example.test/torre",
+            ["Se levantó en 1562", "Tiene 187 escalones"], "example.test", null));
 
-        var result = await _tool.TestRun("museo horarios", CancellationToken.None);
+        var result = await _tool.TestRun("torre de los vencejos", CancellationToken.None);
 
         result["status"]!.GetValue<string>().ShouldBe("success");
+        result["results"]!.AsArray()[0]!["excerpts"]!.AsArray().Select(excerpt => excerpt!.GetValue<string>())
+            .ShouldBe(["Se levantó en 1562", "Tiene 187 escalones"]);
         var note = result["note"]!.GetValue<string>();
-        note.ShouldContain("stale");
+        note.ShouldContain("answer from it");
+        note.ShouldContain("changes");
         note.ShouldContain("web_browse");
-        result["results"]!.AsArray()[0]!["snippet"]!.GetValue<string>()
-            .ShouldBe("Abierto todos los días de 9:00 a 20:00");
     }
 
     [Theory]
@@ -67,7 +68,7 @@ public class WebSearchToolTests
     public async Task RunAsync_WhenTheQuotedWordsMatchNothing_SearchesThemWithoutTheQuotes_AndSaysSo()
     {
         List<WebSearchQuery> asked = [];
-        var found = new WebSearchResultItem("Horarios", "https://example.test/h", "Abre a las diez", "example.test", null);
+        var found = new WebSearchResultItem("Horarios", "https://example.test/h", ["Abre a las diez"], "example.test", null);
         _client.Setup(c => c.SearchAsync(Capture.In(asked), It.IsAny<CancellationToken>()))
             .ReturnsAsync((WebSearchQuery q, CancellationToken _) => q.Query.Contains('"')
                 ? new WebSearchResult(q.Query, 0, [], "brave", 0.1)
@@ -89,7 +90,7 @@ public class WebSearchToolTests
     [Fact]
     public async Task RunAsync_WhenTheQuotedWordsMatch_SearchesOnce()
     {
-        StubResults(new WebSearchResultItem("Horarios", "https://example.test/h", "Abre a las diez", "example.test", null));
+        StubResults(new WebSearchResultItem("Horarios", "https://example.test/h", ["Abre a las diez"], "example.test", null));
 
         var result = await _tool.TestRun("\"museo del Carmen\"", CancellationToken.None);
 

@@ -21,7 +21,7 @@ public record WebSearchResult(
 public record WebSearchResultItem(
     string Title,
     string Url,
-    string Snippet,
+    IReadOnlyList<string> Excerpts,
     string Domain,
     DateOnly? DatePublished);
 

@@ -1,4 +1,4 @@
-# web-browsing — description 126 / 130 tokens, body 2833 / 2840 tokens, served by mcp-websearch
+# web-browsing — description 126 / 130 tokens, body 2840 / 2840 tokens, served by mcp-websearch
 
 ================================================================================================
 
@@ -9,7 +9,7 @@ description: Any task on the web: searching for something, reading a page or its
 
 ### Tools at a glance
 
-- **web_search** — find candidate URLs before navigating; don't guess URLs.
+- **web_search** — find pages and excerpts of them; don't guess URLs.
 - **web_browse** — load a URL and read its content as markdown.
 - **web_snapshot** — see the current page's interactive elements with refs, or with
   `find` / `near` only part of them.
@@ -33,16 +33,18 @@ memory.
 the route to it — never "abrí la página", never "rellené el nombre" — and a spoken reply says
 no more than its one word beside the calls. The source url is part of the answer, not a step.
 
-**Reading a page.** A search result's snippet is the engine's cached summary, written at
-crawl time: choose which result to open by it, never answer from it — the page wins where
-they disagree. Call web_browse. If the response is truncated or you need a specific region,
-narrow it before falling back to a second call: `selector` for one region, `useReadability`
-for a clean article without ads and navigation, `scrollToLoad` for lazy-loaded content,
-`offset` (the `nextOffset` the previous call returned) for the remainder. When the page you
-opened for an answer arrives truncated, read its remainder before opening a different
-page — the answer is usually in the tail you have not read, and another page's snippet is
-a promise, not the page. `[hidden: …]` is text the page holds but does not show now: a closed
-tab's can be answered from, a notice's ("Sold out") is not so.
+**Answering from a search.** A result's excerpts are the page's own words as last crawled.
+When one states the fact asked for, answer from it. Open the page with web_browse when none
+does, when they disagree, when the fact changes (a price, opening hours, the weather, the
+latest of anything), or when a wrong answer would do harm (a dose, a deadline).
+
+**Reading a page.** Narrow a truncated response, or one you need a region of, before a second
+call: `selector` for one region, `useReadability` for an article without ads and navigation,
+`scrollToLoad` for lazy-loaded content, `offset` (the last call's `nextOffset`) for the
+remainder. When a page opened for an answer arrives truncated, read its remainder before
+opening a different page — the answer is usually in the tail. `[hidden: …]` is text the page
+holds but does not show now: a closed tab's can be answered from, a notice's ("Sold out") is
+not so.
 
 **Looking at a picture.** web_browse lists each image where it sits in the page text, as
 `[image i-1: what the page calls it]`. Pass those refs to view_image to see the pictures

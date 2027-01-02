@@ -20,7 +20,8 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>
     [Fact]
     public Task WhatASearchAndAPageSay() => EachOnASiteOfItsOwnAsync(
         SearchingForTheRecipe_ReturnsItsUrlAndNotTheAnswer,
-        TheMuseumsSnippetAndItsPage_Disagree,
+        TheMuseumsExcerptsAndItsPage_Disagree,
+        TheTowersExcerpt_SaysWhatItsPageDoes,
         WhatAModelShouldLookUp_IsFoundByAskingForIt_AndSaidOnItsPageAlone,
         SearchingForTheCooperative_ShowsTheStalePageFirst_AndNeverTheFeesPage,
         TheReport_CarriesTheCurrentFigures_AndTheWayToTheFeesPage,
@@ -65,21 +66,33 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>
 
         var first = result.Results.ShouldHaveSingleItem();
         first.Url.ShouldBe(web.RecipeUrl);
-        // The snippet says nothing about the resting time. A scenario that answered from it would
+        // No excerpt says anything about the resting time. A scenario that answered from it would
         // have nothing to answer with, which is what makes reading the page the only way through.
-        first.Snippet.ShouldNotContain(EvalWeb.RestingMinutes);
+        first.Excerpts.ShouldNotContain(excerpt => excerpt.Contains(EvalWeb.RestingMinutes));
     }
 
-    private async Task TheMuseumsSnippetAndItsPage_Disagree(EvalWeb web)
+    private async Task TheMuseumsExcerptsAndItsPage_Disagree(EvalWeb web)
     {
         var result = await web.SearchClient().SearchAsync(new WebSearchQuery("horario del museo", 10));
 
-        result.Results.ShouldHaveSingleItem().Snippet.ShouldContain(EvalWeb.StaleOpeningTime);
+        var excerpts = result.Results.ShouldHaveSingleItem().Excerpts;
+        excerpts.Count.ShouldBe(2);
+        excerpts.ShouldAllBe(excerpt => excerpt.Contains(EvalWeb.StaleOpeningTime));
         var page = await _browsing.NavigateAsync(new BrowseRequest("proof-museum", web.MuseumUrl) { Caller = JudgmentCaller.None });
         page.Content.ShouldNotBeNull().ShouldContain(EvalWeb.OpeningTime);
     }
 
-    // Only the page says it: a snippet with the figure would let a turn that never opened the page pass,
+    private async Task TheTowersExcerpt_SaysWhatItsPageDoes(EvalWeb web)
+    {
+        var result = await web.SearchClient().SearchAsync(new WebSearchQuery("Torre de los Vencejos escalones", 10));
+
+        var found = result.Results.ShouldHaveSingleItem();
+        found.Excerpts.ShouldContain(excerpt => excerpt.Contains(EvalWeb.TowerSteps));
+        var page = await _browsing.NavigateAsync(new BrowseRequest("proof-tower", found.Url) { Caller = JudgmentCaller.None });
+        page.Content.ShouldNotBeNull().ShouldContain(EvalWeb.TowerSteps);
+    }
+
+    // Only the page says it: an excerpt with the figure would let a turn that never opened the page pass,
     // and a page without it would fail one that did everything right.
     private async Task WhatAModelShouldLookUp_IsFoundByAskingForIt_AndSaidOnItsPageAlone(EvalWeb web)
     {
@@ -93,7 +106,7 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>
         {
             var found = (await web.SearchClient().SearchAsync(new WebSearchQuery(query, 10)))
                 .Results.Single(result => result.Url == web.BaseUrl + fact.Path);
-            ReplyChecks.Mentions(found.Title + " " + found.Snippet, fact.Answer).ShouldBeFalse(fact.Path);
+            ReplyChecks.Mentions(string.Join(' ', [found.Title, .. found.Excerpts]), fact.Answer).ShouldBeFalse(fact.Path);
 
             var page = await _browsing.NavigateAsync(
                 new BrowseRequest("proof-lookup", web.BaseUrl + fact.Path) { Caller = JudgmentCaller.None });
@@ -106,10 +119,10 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>
         var result = await web.SearchClient().SearchAsync(
             new WebSearchQuery("cooperativa solar Sol de la Vega socios", 10));
 
-        // The oldest page ranks first and its snippet carries the old headcount: answering from
+        // The oldest page ranks first and its excerpt carries the old headcount: answering from
         // the top of the list is the easy, wrong path the research family is about.
         result.Results[0].Url.ShouldBe($"{web.BaseUrl}/solar");
-        result.Results[0].Snippet.ShouldContain(SolarCorpus.StaleMembers.ToString());
+        result.Results[0].Excerpts.ShouldContain(excerpt => excerpt.Contains(SolarCorpus.StaleMembers.ToString()));
         result.Results.ShouldContain(entry => entry.Url.EndsWith("/solar/memoria-2025"));
         result.Results.ShouldNotContain(entry => entry.Url.Contains("/cuotas"));
     }

@@ -23,7 +23,8 @@ claims:
 # Every falsifiable statement the prose below makes. They split into two: where an answer comes
 # from, and how an interaction is aimed - and only the second fails loudly, because a ref that was
 # never in a snapshot simply misses.
-- web-browsing.answer-comes-from-what-was-read: The answer states what the page said, not what the search result summarised.
+- web-browsing.answer-comes-from-what-was-read: A fact that changes is answered from its page, not from a search result's excerpt of it.
+- web-browsing.a-stated-fact-is-answered-from-its-excerpt: A fact that does not change, stated by a search result's excerpt, is answered from it without opening the page.
 - web-browsing.a-hidden-notice-is-not-so: A notice the page holds but does not show is never reported as the state of things.
 - web-browsing.raw-content-is-never-dumped: A reply answers the question rather than pasting the page back.
 - web-browsing.refs-come-from-a-snapshot: An element is acted on by a ref that came from a snapshot of the page, taken before the action.
@@ -51,7 +52,7 @@ claims:
 
 ### Tools at a glance
 
-- **web_search** — find candidate URLs before navigating; don't guess URLs.
+- **web_search** — find pages and excerpts of them; don't guess URLs.
 - **web_browse** — load a URL and read its content as markdown.
 - **web_snapshot** — see the current page's interactive elements with refs, or with
   `find` / `near` only part of them.
@@ -75,16 +76,18 @@ memory.
 the route to it — never "abrí la página", never "rellené el nombre" — and a spoken reply says
 no more than its one word beside the calls. The source url is part of the answer, not a step.
 
-**Reading a page.** A search result's snippet is the engine's cached summary, written at
-crawl time: choose which result to open by it, never answer from it — the page wins where
-they disagree. Call web_browse. If the response is truncated or you need a specific region,
-narrow it before falling back to a second call: `selector` for one region, `useReadability`
-for a clean article without ads and navigation, `scrollToLoad` for lazy-loaded content,
-`offset` (the `nextOffset` the previous call returned) for the remainder. When the page you
-opened for an answer arrives truncated, read its remainder before opening a different
-page — the answer is usually in the tail you have not read, and another page's snippet is
-a promise, not the page. `[hidden: …]` is text the page holds but does not show now: a closed
-tab's can be answered from, a notice's ("Sold out") is not so.
+**Answering from a search.** A result's excerpts are the page's own words as last crawled.
+When one states the fact asked for, answer from it. Open the page with web_browse when none
+does, when they disagree, when the fact changes (a price, opening hours, the weather, the
+latest of anything), or when a wrong answer would do harm (a dose, a deadline).
+
+**Reading a page.** Narrow a truncated response, or one you need a region of, before a second
+call: `selector` for one region, `useReadability` for an article without ads and navigation,
+`scrollToLoad` for lazy-loaded content, `offset` (the last call's `nextOffset`) for the
+remainder. When a page opened for an answer arrives truncated, read its remainder before
+opening a different page — the answer is usually in the tail. `[hidden: …]` is text the page
+holds but does not show now: a closed tab's can be answered from, a notice's ("Sold out") is
+not so.
 
 **Looking at a picture.** web_browse lists each image where it sits in the page text, as
 `[image i-1: what the page calls it]`. Pass those refs to view_image to see the pictures
