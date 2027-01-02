@@ -100,6 +100,11 @@
         }
     }
 
+    @if (Todos is not null)
+    {
+        <TurnTodos Call="@Todos" Live="@Live" GroupKey="@GroupKey" Expansion="@Expansion" />
+    }
+
     @* What the reply put in front of the person (file_show), folded or open: it is theirs to open, where
        the pictures counted in the header are only what the model looked at. *@
     @if (_shown.Count > 0)
@@ -136,6 +141,9 @@
 
     // Set where the reply may be gone on from one of its calls.
     [Parameter] public CallContinuation? ContinueFrom { get; set; }
+
+    // The call whose to-do list the group shows (ActivitySegment).
+    [Parameter] public Domain.DTOs.WebChat.ToolCallStep? Todos { get; set; }
 
     private ElementReference _header;
     private ActivitySummary _summary = ActivitySummary.Of([], false, false);

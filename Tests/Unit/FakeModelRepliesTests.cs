@@ -3,6 +3,7 @@ using Domain.Conversations;
 using Domain.DTOs.Channel;
 using Domain.Prompts;
 using Domain.Tools.Ask;
+using Domain.Tools.Todo;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using static Tests.Integration.Fixtures.FakeModelReplies;
@@ -188,6 +189,31 @@ public class FakeModelRepliesTests
     [InlineData("""{"answered":false,"message":"Nobody answered."}""", "Nobody answered.")]
     public void OnceThePersonAnswered_TheirAnswerIsWhatIsSaid(string output, string said) =>
         Said(For(AskRequest(User("You MUST ask the person 'Which jam?'"), AskCall(), AskOutput(output)))).ShouldBe(said);
+
+    // Written, worked and written again, so a test sees the list while the work between waits.
+    [Fact]
+    public void AListDemand_WritesTheList_DoesItsWork_AndWritesItDone()
+    {
+        const string demand = "You MUST keep a to-do list of 'model it', 'paint it'. Then reply with the word DONE.";
+        JsonObject after(params string[] called)
+        {
+            var request = Request([User(demand), .. called.SelectMany((name, at) => new JsonObject[]
+            {
+                new() { ["type"] = "function_call", ["call_id"] = $"c{at}", ["name"] = name, ["arguments"] = "{}" },
+                new() { ["type"] = "function_call_output", ["call_id"] = $"c{at}", ["output"] = "{}" }
+            })]);
+            request["tools"]!.AsArray().Add(new JsonObject { ["type"] = "function", ["name"] = TodoTools.Write });
+            return request;
+        }
+
+        var begun = For(after()).Output.ShouldBeOfType<ToolCall>();
+        begun.Name.ShouldBe(TodoTools.Write);
+        begun.Arguments.ShouldBe("""{"todos":[{"content":"model it","status":"in_progress"},{"content":"paint it","status":"pending"}]}""");
+        For(after(TodoTools.Write)).Output.ShouldBeOfType<ToolCall>().Name.ShouldBe("domain__glob");
+        For(after(TodoTools.Write, "domain__glob")).Output.ShouldBeOfType<ToolCall>().Arguments
+            .ShouldBe("""{"todos":[{"content":"model it","status":"completed"},{"content":"paint it","status":"completed"}]}""");
+        Said(For(after(TodoTools.Write, "domain__glob", TodoTools.Write))).ShouldBe("DONE");
+    }
 
     // A turn of two steps, the second of which waits on its person for as long as a test needs: the
     // tool first, and the question only once it answered.

@@ -47,7 +47,14 @@
     @if (Open)
     {
         <div class="tool-call-body">
-            @if (_fields.Count > 0)
+            @if (_todos is { Items.Count: > 0 } todos)
+            {
+                <div class="tool-section">
+                    <div class="tool-section-label">To-do</div>
+                    <TodoItems List="@todos" />
+                </div>
+            }
+            else if (_fields.Count > 0)
             {
                 <div class="tool-section">
                     <div class="tool-section-label">Arguments</div>
@@ -203,6 +210,7 @@
     private ToolDisplay.ToolName _name = new("tool", null);
     private string _summary = "";
     private IReadOnlyList<ToolDisplay.Field> _fields = [];
+    private Domain.Tools.Todo.TodoList? _todos;
     private string? _arguments;
     private IReadOnlyList<WorkerStep>? _steps;
     private bool _running;
@@ -216,8 +224,9 @@
         if (!ReferenceEquals(_arguments, Step.Arguments))
         {
             _arguments = Step.Arguments;
-            _summary = ToolDisplay.Summary(Step.Arguments);
+            _summary = ToolDisplay.Summary(Step);
             _fields = ToolDisplay.Fields(Step.Arguments);
+            _todos = Domain.Tools.Todo.TodoList.WrittenBy(Step);
         }
 
         // Again once the call answers, though its steps are the same: a summary still being written then

@@ -6,6 +6,7 @@ using Domain.Conversations;
 using Domain.DTOs.Channel;
 using Domain.Prompts;
 using Domain.Tools.Ask;
+using Domain.Tools.Todo;
 
 namespace Tests.Integration.Fixtures;
 
@@ -139,6 +140,12 @@ public static partial class FakeModelReplies
         var lastCall = items.FindLastIndex(item => Type(item) == "function_call");
         var lastSpoke = items.FindLastIndex(item => Role(item) == "assistant");
 
+        // A turn that keeps a to-do list writes it, does its one piece of work, and writes it again.
+        if (ListKept(request, instruction, items.Skip(lastUser).Count(item => Type(item) == "function_call")) is { } keeps)
+        {
+            return keeps;
+        }
+
         // A tool called in this turn has answered: a message steered in after the call is what is
         // answered now, and otherwise whatever the demand said to say once the tool was done.
         if (lastCall > lastSpoke)
@@ -233,6 +240,29 @@ public static partial class FakeModelReplies
                 ["choices"] = new JsonArray([.. Quoted().Matches(ask.Groups["choices"].Value).Select(m => JsonValue.Create(m.Groups["text"].Value))])
             }.ToJsonString())
             : null;
+
+    private static ToolCall? ListKept(JsonObject request, string instruction, int calls)
+    {
+        if (DemandsList().Match(instruction) is not { Success: true } kept || ToolNamed(request, TodoTools.Write) is not { } write)
+        {
+            return null;
+        }
+
+        var steps = Quoted().Matches(kept.Groups["steps"].Value).Select(m => m.Groups["text"].Value).ToList();
+        return calls switch
+        {
+            0 => listing(at => at == 0 ? TodoList.InProgress : TodoList.Pending),
+            1 when ToolNamed(request, "glob") is { } glob => new ToolCall(glob, """{"pattern":"**/*"}"""),
+            2 => listing(_ => TodoList.Completed),
+            _ => null
+        };
+
+        ToolCall listing(Func<int, string> status) => new(write, new JsonObject
+        {
+            [TodoTools.TodosParameter] = new JsonArray(
+                [.. steps.Select((step, at) => new JsonObject { ["content"] = step, ["status"] = status(at) })])
+        }.ToJsonString());
+    }
 
     // What the ask tool answered its call with: the person's words, or none when nobody answered.
     private static string? AnswerTo(IEnumerable<JsonObject> items, JsonObject call)
@@ -393,6 +423,10 @@ public static partial class FakeModelReplies
     // "You MUST ask the person 'Which jam?' offering 'Plum', 'Fig'": the question, and the choices if any.
     [GeneratedRegex(@"MUST ask the person '(?<question>[^']+)'(?:\s+offering (?<choices>'[^.]*'))?", RegexOptions.IgnoreCase)]
     private static partial Regex DemandsAsk();
+
+    // "You MUST keep a to-do list of 'model it', 'paint it'": its one piece of work is a glob.
+    [GeneratedRegex(@"MUST keep a to-do list of (?<steps>'[^.]*')", RegexOptions.IgnoreCase)]
+    private static partial Regex DemandsList();
 
     [GeneratedRegex(@"\bafter the tool is called you MUST ask the person\b", RegexOptions.IgnoreCase)]
     private static partial Regex AsksAfterItsTool();

@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Domain.DTOs.WebChat;
+using Domain.Tools.Todo;
 
 namespace WebChat.Client.Components.Chat;
 
@@ -62,6 +63,10 @@ public static class ToolDisplay
         var dash = label.LastIndexOf('-');
         return dash > 0 && label[(dash + 1)..].All(char.IsAsciiDigit) ? label[..dash] : label;
     }
+
+    // A to-do list by how far it is: it holds no one argument that says what the call did.
+    public static string Summary(ToolCallStep call) =>
+        TodoList.WrittenBy(call) is { } todos ? TodoDisplay.Progress(todos) : Summary(call.Arguments);
 
     public static string Summary(string? arguments)
     {

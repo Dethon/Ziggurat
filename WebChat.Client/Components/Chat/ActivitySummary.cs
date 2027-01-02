@@ -70,7 +70,7 @@ public sealed record ActivitySummary(
     {
         var text = step switch
         {
-            { Tool: { } tool } => ToolDisplay.Summary(tool.Arguments),
+            { Tool: { } tool } => ToolDisplay.Summary(tool),
             { Text: { } words } => words.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .LastOrDefault(),
             _ => null
