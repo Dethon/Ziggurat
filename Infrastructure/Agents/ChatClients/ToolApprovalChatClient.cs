@@ -597,7 +597,7 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         var turn = ConversationContextMeta.TryRead(context.Options);
         context.Arguments.Context[ConversationContext.ContextKey] = turn;
         // And the conversation itself, for a tool that gives the model back what it wrote there.
-        context.Arguments.Context[ConversationSoFar.ContextKey] = new ConversationSoFar(context.Messages);
+        context.Arguments.Context[ConversationSoFar.ContextKey] = new ConversationSoFar(context.Messages, context.CallContent.CallId);
         // And which call this is, with where what a worker does inside it is said: the reply of the
         // turn that made the call, which stands still until the call answers.
         context.Arguments.Context[WorkerActivity.ContextKey] = WorkerActivity.For(context.CallContent.CallId, context.Options);

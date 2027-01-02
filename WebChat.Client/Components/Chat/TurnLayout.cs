@@ -41,8 +41,8 @@ public sealed record ActivityStep(
 public sealed record ActivitySegment(
     IReadOnlyList<ActivityStep> Steps, CompactionMark? EndedBy, string Key, bool Live, bool Answered)
 {
-    // The call whose to-do list stands for the whole reply (TodoDisplay), on its last stretch alone.
-    public ToolCallStep? Todos { get; init; }
+    // The calls the whole reply's to-do list is read off (TodoDisplay), on its last stretch alone.
+    public IReadOnlyList<ToolCallStep> Todos { get; init; } = [];
 }
 
 // How the page draws a conversation's replies: everything a reply did between the person's message and
@@ -107,7 +107,7 @@ public static class TurnLayout
         IReadOnlyList<ActivityStep> activity, string key, bool live, bool answered = false)
     {
         var segments = Split(activity, key, live, answered);
-        return TodoDisplay.Standing(activity, live) is { } todos
+        return TodoDisplay.Standing(activity, live) is { Count: > 0 } todos
             ? [.. segments.Select((segment, at) => at == segments.Count - 1 ? segment with { Todos = todos } : segment)]
             : segments;
     }

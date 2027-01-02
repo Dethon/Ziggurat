@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Domain.Agents;
 using Domain.Tools.Todo;
 using Microsoft.Extensions.AI;
 using Shouldly;
@@ -9,26 +10,25 @@ namespace Tests.Unit.Domain.Monitor;
 // holds, whichever turn wrote it, and nobody is asked for leave.
 public class ChatMonitorTodoTests
 {
-    private static FunctionCallContent Write(string callId, params (string Content, string Status)[] items) => new(
-        callId, TodoTools.Write, new Dictionary<string, object?>
-        {
-            ["todos"] = JsonSerializer.SerializeToElement(items.Select(i => new { content = i.Content, status = i.Status }))
-        });
+    private static FunctionCallContent Write(string callId, params object[] todos) => new(
+        callId, TodoTools.Write, new Dictionary<string, object?> { ["todos"] = JsonSerializer.SerializeToElement(todos) });
 
     private static FunctionCallContent Read(string callId) => new(callId, TodoTools.Read, new Dictionary<string, object?>());
 
-    private static string ResultOf(ToolLoopRun run, string callId) => run.Line()
-        .SelectMany(m => m.Contents).OfType<FunctionResultContent>().Single(r => r.CallId == callId).Result!.ToString()!;
+    private static IReadOnlyList<string> AnsweredWith(ToolLoopRun run, string callId) =>
+    [
+        .. TodoList.In(ToolResult.Of(run.Line().SelectMany(m => m.Contents).OfType<FunctionResultContent>().Single(r => r.CallId == callId)).Json)!
+            .Items.Select(i => $"{i.Number} {TodoList.WordFor(i.Status)}: {i.Content}")
+    ];
 
     [Fact]
-    public async Task AList_IsReadBackWithinItsTurnAndInALaterOne_AndNobodyIsAsked()
+    public async Task AList_IsChangedItemByItem_AndReadBackInALaterTurn_AndNobodyIsAsked()
     {
         var model = new ScriptedModel(
-            [Write("w1", ("model the body", "in_progress"), ("paint it", "pending"))],
-            [Write("w2", ("model the body", "completed"))],
-            [Read("r1")],
+            [Write("w1", new { content = "model the body", status = "in_progress" }, new { content = "paint it" })],
+            [Write("w2", new { item = 1, status = "completed" }), Write("w3", new { item = 2, status = "in_progress" })],
             [new TextContent("The body is done.")],
-            [Read("r2")]);
+            [Read("r1")]);
         // None whitelisted: a call somebody had to allow is turned down here.
         await using var run = new ToolLoopRun(model, [], refused: [.. TodoTools.Create().Select(LocalTool.Offered)]);
 
@@ -37,10 +37,8 @@ public class ChatMonitorTodoTests
         run.Send("go on");
         await run.FinishAsync();
 
-        ResultOf(run, "w1").ShouldContain("\"unfinished\": 2");
-        ResultOf(run, "w2").ShouldContain("paint it");
-        ResultOf(run, "r1").ShouldContain("model the body");
-        ResultOf(run, "r1").ShouldNotContain("paint it");
-        ResultOf(run, "r2").ShouldBe(ResultOf(run, "r1"));
+        AnsweredWith(run, "w1").ShouldBe(["1 in_progress: model the body", "2 pending: paint it"]);
+        AnsweredWith(run, "w3").ShouldBe(["1 completed: model the body", "2 in_progress: paint it"]);
+        AnsweredWith(run, "r1").ShouldBe(AnsweredWith(run, "w3"));
     }
 }

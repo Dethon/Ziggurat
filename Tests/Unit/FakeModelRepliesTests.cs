@@ -190,7 +190,7 @@ public class FakeModelRepliesTests
     public void OnceThePersonAnswered_TheirAnswerIsWhatIsSaid(string output, string said) =>
         Said(For(AskRequest(User("You MUST ask the person 'Which jam?'"), AskCall(), AskOutput(output)))).ShouldBe(said);
 
-    // Written, worked and written again, so a test sees the list while the work between waits.
+    // Written, worked and ticked off by number, so a test sees the list while the work between waits.
     [Fact]
     public void AListDemand_WritesTheList_DoesItsWork_AndWritesItDone()
     {
@@ -211,7 +211,7 @@ public class FakeModelRepliesTests
         begun.Arguments.ShouldBe("""{"todos":[{"content":"model it","status":"in_progress"},{"content":"paint it","status":"pending"}]}""");
         For(after(TodoTools.Write)).Output.ShouldBeOfType<ToolCall>().Name.ShouldBe("domain__glob");
         For(after(TodoTools.Write, "domain__glob")).Output.ShouldBeOfType<ToolCall>().Arguments
-            .ShouldBe("""{"todos":[{"content":"model it","status":"completed"},{"content":"paint it","status":"completed"}]}""");
+            .ShouldBe("""{"todos":[{"item":1,"status":"completed"},{"item":2,"status":"completed"}]}""");
         Said(For(after(TodoTools.Write, "domain__glob", TodoTools.Write))).ShouldBe("DONE");
     }
 

@@ -100,9 +100,9 @@
         }
     }
 
-    @if (Todos is not null)
+    @if (Todos.Count > 0)
     {
-        <TurnTodos Call="@Todos" Live="@Live" GroupKey="@GroupKey" Expansion="@Expansion" />
+        <TurnTodos Calls="@Todos" Live="@Live" GroupKey="@GroupKey" Expansion="@Expansion" />
     }
 
     @* What the reply put in front of the person (file_show), folded or open: it is theirs to open, where
@@ -142,8 +142,8 @@
     // Set where the reply may be gone on from one of its calls.
     [Parameter] public CallContinuation? ContinueFrom { get; set; }
 
-    // The call whose to-do list the group shows (ActivitySegment).
-    [Parameter] public Domain.DTOs.WebChat.ToolCallStep? Todos { get; set; }
+    // The calls the to-do list the group shows is read off (ActivitySegment).
+    [Parameter] public IReadOnlyList<Domain.DTOs.WebChat.ToolCallStep> Todos { get; set; } = [];
 
     private ElementReference _header;
     private ActivitySummary _summary = ActivitySummary.Of([], false, false);

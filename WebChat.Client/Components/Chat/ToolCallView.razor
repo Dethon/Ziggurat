@@ -101,75 +101,79 @@
                 </div>
             }
 
-            <div class="tool-section">
-                <div class="tool-section-label">
-                    <span>Result</span>
-                    @if (Step.Result is not null)
+            @* A list is its call's answer, drawn above. *@
+            @if (_todos is not { Items.Count: > 0 })
+            {
+                <div class="tool-section">
+                    <div class="tool-section-label">
+                        <span>Result</span>
+                        @if (Step.Result is not null)
+                        {
+                            <button type="button" class="tool-copy @(_copied ? "copied" : "")" title="Copy result" aria-label="Copy result"
+                                    @onclick="CopyResult" @onclick:stopPropagation="true">
+                                <Icon Glyph="@(_copied ? Icons.CheckStroked : Icons.Copy)" Size="12" />
+                            </button>
+                        }
+                    </div>
+                    @switch (Step.Outcome == ToolCallOutcome.Declined ? null : ToolDisplay.ResultOf(Step))
                     {
-                        <button type="button" class="tool-copy @(_copied ? "copied" : "")" title="Copy result" aria-label="Copy result"
-                                @onclick="CopyResult" @onclick:stopPropagation="true">
-                            <Icon Glyph="@(_copied ? Icons.CheckStroked : Icons.Copy)" Size="12" />
-                        </button>
-                    }
-                </div>
-                @switch (Step.Outcome == ToolCallOutcome.Declined ? null : ToolDisplay.ResultOf(Step))
-                {
-                    case null when Step.Outcome == ToolCallOutcome.Declined:
-                        <div class="tool-note declined">Turned down: this call was not run.</div>
-                        break;
-                    case null when Live:
-                        <div class="tool-note">Waiting for its answer…</div>
-                        break;
-                    case null:
-                        <div class="tool-note">No answer: the reply ended before this call finished.</div>
-                        break;
-                    case ToolDisplay.CommandOutput output:
-                        <div class="tool-terminal">
-                            <div class="terminal-meta">
-                                @if (output.ExitCode is { } exit)
+                        case null when Step.Outcome == ToolCallOutcome.Declined:
+                            <div class="tool-note declined">Turned down: this call was not run.</div>
+                            break;
+                        case null when Live:
+                            <div class="tool-note">Waiting for its answer…</div>
+                            break;
+                        case null:
+                            <div class="tool-note">No answer: the reply ended before this call finished.</div>
+                            break;
+                        case ToolDisplay.CommandOutput output:
+                            <div class="tool-terminal">
+                                <div class="terminal-meta">
+                                    @if (output.ExitCode is { } exit)
+                                    {
+                                        <span class="terminal-exit @(exit == 0 ? "ok" : "bad")">exit @exit</span>
+                                    }
+                                    @if (output.Detail is { } detail)
+                                    {
+                                        <span>@detail</span>
+                                    }
+                                </div>
+                                @if (!string.IsNullOrEmpty(output.Stdout))
                                 {
-                                    <span class="terminal-exit @(exit == 0 ? "ok" : "bad")">exit @exit</span>
+                                    <pre class="terminal-out">@output.Stdout</pre>
                                 }
-                                @if (output.Detail is { } detail)
+                                @if (!string.IsNullOrEmpty(output.Stderr))
                                 {
-                                    <span>@detail</span>
+                                    <pre class="terminal-err">@output.Stderr</pre>
+                                }
+                                @if (string.IsNullOrEmpty(output.Stdout) && string.IsNullOrEmpty(output.Stderr))
+                                {
+                                    <div class="terminal-empty">No output</div>
                                 }
                             </div>
-                            @if (!string.IsNullOrEmpty(output.Stdout))
-                            {
-                                <pre class="terminal-out">@output.Stdout</pre>
-                            }
-                            @if (!string.IsNullOrEmpty(output.Stderr))
-                            {
-                                <pre class="terminal-err">@output.Stderr</pre>
-                            }
-                            @if (string.IsNullOrEmpty(output.Stdout) && string.IsNullOrEmpty(output.Stderr))
-                            {
-                                <div class="terminal-empty">No output</div>
-                            }
-                        </div>
-                        break;
-                    case ToolDisplay.Failure failure:
-                        <div class="tool-failure">
-                            @if (failure.Code is { } errorCode)
-                            {
-                                <span class="tool-failure-code">@errorCode</span>
-                            }
-                            <p>@failure.Message</p>
-                            @if (failure.Hint is { } hint)
-                            {
-                                <p class="tool-failure-hint">@hint</p>
-                            }
-                        </div>
-                        break;
-                    case ToolDisplay.Json json:
-                        <JsonTree Value="@json.Value" />
-                        break;
-                    case ToolDisplay.Text text:
-                        <pre class="tool-block @(Step.Outcome == ToolCallOutcome.Failed ? "tool-text-failed" : "")">@text.Value</pre>
-                        break;
-                }
-            </div>
+                            break;
+                        case ToolDisplay.Failure failure:
+                            <div class="tool-failure">
+                                @if (failure.Code is { } errorCode)
+                                {
+                                    <span class="tool-failure-code">@errorCode</span>
+                                }
+                                <p>@failure.Message</p>
+                                @if (failure.Hint is { } hint)
+                                {
+                                    <p class="tool-failure-hint">@hint</p>
+                                }
+                            </div>
+                            break;
+                        case ToolDisplay.Json json:
+                            <JsonTree Value="@json.Value" />
+                            break;
+                        case ToolDisplay.Text text:
+                            <pre class="tool-block @(Step.Outcome == ToolCallOutcome.Failed ? "tool-text-failed" : "")">@text.Value</pre>
+                            break;
+                    }
+                </div>
+            }
 
             @if (ContinueFrom is not null && Step.HasAnswered)
             {
@@ -212,6 +216,7 @@
     private IReadOnlyList<ToolDisplay.Field> _fields = [];
     private Domain.Tools.Todo.TodoList? _todos;
     private string? _arguments;
+    private string? _result;
     private IReadOnlyList<WorkerStep>? _steps;
     private bool _running;
     private IReadOnlyList<ActivityStep> _workerSteps = [];
@@ -221,9 +226,10 @@
     protected override void OnParametersSet()
     {
         _name = ToolDisplay.NameOf(Step.Name);
-        if (!ReferenceEquals(_arguments, Step.Arguments))
+        if (!ReferenceEquals(_arguments, Step.Arguments) || !ReferenceEquals(_result, Step.Result))
         {
             _arguments = Step.Arguments;
+            _result = Step.Result;
             _summary = ToolDisplay.Summary(Step);
             _fields = ToolDisplay.Fields(Step.Arguments);
             _todos = Domain.Tools.Todo.TodoList.WrittenBy(Step);

@@ -251,17 +251,14 @@ public static partial class FakeModelReplies
         var steps = Quoted().Matches(kept.Groups["steps"].Value).Select(m => m.Groups["text"].Value).ToList();
         return calls switch
         {
-            0 => listing(at => at == 0 ? TodoList.InProgress : TodoList.Pending),
+            0 => writing((step, at) => new JsonObject { ["content"] = step, ["status"] = at == 0 ? TodoList.InProgress : TodoList.Pending }),
             1 when ToolNamed(request, "glob") is { } glob => new ToolCall(glob, """{"pattern":"**/*"}"""),
-            2 => listing(_ => TodoList.Completed),
+            2 => writing((_, at) => new JsonObject { ["item"] = at + 1, ["status"] = TodoList.Completed }),
             _ => null
         };
 
-        ToolCall listing(Func<int, string> status) => new(write, new JsonObject
-        {
-            [TodoTools.TodosParameter] = new JsonArray(
-                [.. steps.Select((step, at) => new JsonObject { ["content"] = step, ["status"] = status(at) })])
-        }.ToJsonString());
+        ToolCall writing(Func<string, int, JsonObject> item) => new(
+            write, new JsonObject { [TodoTools.TodosParameter] = new JsonArray([.. steps.Select(item)]) }.ToJsonString());
     }
 
     // What the ask tool answered its call with: the person's words, or none when nobody answered.

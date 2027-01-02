@@ -34,7 +34,7 @@ public static class CompactionPrompt
 
     // Read right after the summary of the part that wrote it, each item with how far it was.
     public static string TodosKept(TodoList todos) =>
-        _todos.Fill(("todos", string.Join('\n', todos.Items.Select(i => $"- {TodoList.WordFor(i.Status)}: {i.Content}"))));
+        _todos.Fill(("todos", string.Join('\n', todos.Items.Select(i => $"{i.Number}. {TodoList.WordFor(i.Status)}: {i.Content}"))));
 
     // Read right after the person's own latest messages (CompactedConversation.AsRead).
     public static string SummarisedAfterWords(string summary) => _summarisedAfterWords.Fill(("summary", summary));

@@ -19,31 +19,33 @@ public static class ToolSteps
     public const int MaxTextLength = 6000;
     public const int MaxReasoningLength = 16000;
 
-    // A to-do list is bounded by its own rule (TodoList) and drawn as what it is, so it goes whole: cut as any
-    // long list is, the page would count items that are not there.
     public static ToolCallStep Call(FunctionCallContent call) => new()
     {
         CallId = call.CallId,
         Name = call.Name,
-        Arguments = TodoList.WrittenBy(call) is { } todos
-            ? new JsonObject { [TodoTools.TodosParameter] = todos.ToJson() }.ToJsonString()
-            : Shape(JsonSerializer.SerializeToNode(call.Arguments ?? new Dictionary<string, object?>(),
-                AIJsonUtilities.DefaultOptions)!)
+        Arguments = Shape(JsonSerializer.SerializeToNode(call.Arguments ?? new Dictionary<string, object?>(),
+            AIJsonUtilities.DefaultOptions)!)
     };
 
     // A call as its group draws it folded, its detail left out until the group is opened. The model's question
-    // to the person keeps its own, which the words before it are read against (AskedQuestion), and a to-do list
-    // its items, which the page shows with every group folded.
+    // to the person keeps its own, which the words before it are read against (AskedQuestion).
     public static ToolCallStep CallOutline(FunctionCallContent call) =>
-        call.Name == AskPersonTool.Callable || call.Name == TodoTools.Write
+        call.Name == AskPersonTool.Callable
             ? Call(call)
             : new ToolCallStep { CallId = call.CallId, Name = call.Name };
 
-    public static ToolCallStep ResultOutline(FunctionResultContent result) => new()
+    // An answer as its group draws it folded: how the call went, and a to-do list whole, which the page shows with
+    // every group folded.
+    public static ToolCallStep ResultOutline(FunctionResultContent result)
     {
-        CallId = result.CallId,
-        Outcome = result.Exception is null ? OutcomeOf(ToolResult.Of(result)) : ToolCallOutcome.Failed
-    };
+        if (result.Exception is not null)
+        {
+            return new ToolCallStep { CallId = result.CallId, Outcome = ToolCallOutcome.Failed };
+        }
+
+        var answer = ToolResult.Of(result);
+        return new ToolCallStep { CallId = result.CallId, Result = TodosOf(answer), Outcome = OutcomeOf(answer) };
+    }
 
     public static ToolCallStep Result(FunctionResultContent result)
     {
@@ -61,7 +63,7 @@ public static class ToolSteps
         return new ToolCallStep
         {
             CallId = result.CallId,
-            Result = answer.Json is { } json ? Shape(json) : Cut(answer.Text, MaxTextLength),
+            Result = TodosOf(answer) ?? (answer.Json is { } json ? Shape(json) : Cut(answer.Text, MaxTextLength)),
             Outcome = OutcomeOf(answer)
         };
     }
@@ -71,6 +73,10 @@ public static class ToolSteps
         name.LastIndexOf("__", StringComparison.Ordinal) is var at and >= 0 ? name[(at + 2)..] : name;
 
     public static string Reasoning(string text) => Cut(text, MaxReasoningLength);
+
+    // A to-do list is bounded by its own rule (TodoList) and drawn as what it is, so it goes whole: cut as any long
+    // answer is, the page would count items that are not there.
+    private static string? TodosOf(ToolResult answer) => TodoList.In(answer.Json) is null ? null : answer.Json!.ToJsonString();
 
     private static ToolCallOutcome OutcomeOf(ToolResult answer) =>
         ApprovalRejection.Declined(answer.Text) ? ToolCallOutcome.Declined

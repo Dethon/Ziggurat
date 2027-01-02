@@ -203,11 +203,11 @@ public class CompactedConversationTests
 
     private static IReadOnlyList<ChatMessage> Todos(string callId, params (string Content, string Status)[] items) =>
     [
-        new(ChatRole.Assistant, [new FunctionCallContent(callId, TodoTools.Write, new Dictionary<string, object?>
+        new(ChatRole.Assistant, [new FunctionCallContent(callId, TodoTools.Write)]),
+        new(ChatRole.Tool, [new FunctionResultContent(callId, JsonSerializer.SerializeToElement(new
         {
-            ["todos"] = JsonSerializer.SerializeToElement(items.Select(i => new { content = i.Content, status = i.Status }))
-        })]),
-        Results(callId)
+            todos = items.Select((i, at) => new { item = at + 1, content = i.Content, status = i.Status })
+        }))])
     ];
 
     // What is done and what is left is said exactly where a summary says it in passing: Codex carries its list into none,
@@ -227,12 +227,12 @@ public class CompactedConversationTests
         read.Take(3).Select(m => m.Text).ShouldBe(
         [
             CompactionPrompt.Summarised("what was done"),
-            CompactionPrompt.TodosKept(new TodoList([new("model it", TodoStatus.Completed), new("paint it", TodoStatus.InProgress)])),
+            CompactionPrompt.TodosKept(new TodoList([new(1, "model it", TodoStatus.Completed), new(2, "paint it", TodoStatus.InProgress)])),
             "make a dragon"
         ]);
         read[1].Role.ShouldBe(ChatRole.User);
         read[1].IsSummary().ShouldBeTrue();
-        read[1].Text.ShouldContain("- completed: model it\n- in_progress: paint it");
+        read[1].Text.ShouldContain("1. completed: model it\n2. in_progress: paint it");
         read.Count.ShouldBe(5);
     }
 

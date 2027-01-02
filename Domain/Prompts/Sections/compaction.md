@@ -19,7 +19,7 @@
 # host never offers one the conversation holds, so a summary that took the text away left the model
 # without it for good. A message of its own, so that it reads the same after the next summary.
 #
-# The to-do list the covered part left stands after either, as its last call wrote it ('todos'): what is
+# The to-do list the covered part left stands after either, as its last answer gave it ('todos'): what is
 # done and what is left is the one thing a summary must not blur, and a model wrote it down exactly.
 #
 # At the end of either comes 'kept-in-full' where the turn's own file tools reach the conversation as it was
@@ -63,7 +63,7 @@ Be specific and complete rather than short. Leave out pleasantries and whatever 
 {{skills}}
 
 <!-- part: todos -->
-[By the host: your to-do list as you last wrote it in the part of this conversation you read above as a summary. Go on from it, unless you have written one since.]
+[By the host: your to-do list as it stood at the end of the part of this conversation you read above as a summary. Go on from it, by the same numbers, unless you have changed it since.]
 
 {{todos}}
 

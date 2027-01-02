@@ -22,7 +22,7 @@
 }
 
 @code {
-    [Parameter, EditorRequired] public ToolCallStep Call { get; set; } = default!;
+    [Parameter, EditorRequired] public IReadOnlyList<ToolCallStep> Calls { get; set; } = [];
 
     [Parameter] public bool Live { get; set; }
 
@@ -30,16 +30,17 @@
 
     [Parameter, EditorRequired] public ActivityExpansion Expansion { get; set; } = default!;
 
-    private string? _arguments;
+    private IReadOnlyList<string?> _said = [];
     private TodoList? _list;
 
-    // Read again only as the call changes: the group is drawn with every chunk of a live reply.
+    // Read again only as a call changes: the group is drawn with every chunk of a live reply.
     protected override void OnParametersSet()
     {
-        if (!ReferenceEquals(_arguments, Call.Arguments))
+        List<string?> said = [.. Calls.Select(call => call.Result ?? call.Arguments)];
+        if (!said.SequenceEqual(_said))
         {
-            _arguments = Call.Arguments;
-            _list = TodoList.WrittenBy(Call);
+            _said = said;
+            _list = TodoDisplay.ListOf(Calls);
         }
     }
 
