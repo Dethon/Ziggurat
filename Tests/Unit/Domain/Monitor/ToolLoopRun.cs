@@ -409,6 +409,8 @@ internal sealed class LocalTool
     private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    private LocalTool(AIFunction tool) => Tool = tool;
+
     private LocalTool(string name, string result, bool held, bool pastAStop = false)
     {
         if (!held)
@@ -427,6 +429,9 @@ internal sealed class LocalTool
                 name),
             CallFootprint.Nothing);
     }
+
+    // One the deployment offers, run as it is there.
+    public static LocalTool Offered(AIFunction tool) => new(tool);
 
     public static LocalTool Answering(string name, string result) => new(name, result, held: false);
 

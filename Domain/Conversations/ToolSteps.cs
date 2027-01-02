@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Domain.Agents;
 using Domain.DTOs.WebChat;
 using Domain.Tools.Ask;
+using Domain.Tools.Todo;
 using Microsoft.Extensions.AI;
 
 namespace Domain.Conversations;
@@ -18,18 +19,25 @@ public static class ToolSteps
     public const int MaxTextLength = 6000;
     public const int MaxReasoningLength = 16000;
 
+    // A to-do list is bounded by its own rule (TodoList) and drawn as what it is, so it goes whole: cut as any
+    // long list is, the page would count items that are not there.
     public static ToolCallStep Call(FunctionCallContent call) => new()
     {
         CallId = call.CallId,
         Name = call.Name,
-        Arguments = Shape(JsonSerializer.SerializeToNode(call.Arguments ?? new Dictionary<string, object?>(),
-            AIJsonUtilities.DefaultOptions)!)
+        Arguments = TodoList.WrittenBy(call) is { } todos
+            ? new JsonObject { [TodoTools.TodosParameter] = todos.ToJson() }.ToJsonString()
+            : Shape(JsonSerializer.SerializeToNode(call.Arguments ?? new Dictionary<string, object?>(),
+                AIJsonUtilities.DefaultOptions)!)
     };
 
     // A call as its group draws it folded, its detail left out until the group is opened. The model's question
-    // to the person keeps its own, which the words before it are read against (AskedQuestion).
+    // to the person keeps its own, which the words before it are read against (AskedQuestion), and a to-do list
+    // its items, which the page shows with every group folded.
     public static ToolCallStep CallOutline(FunctionCallContent call) =>
-        call.Name == AskPersonTool.Callable ? Call(call) : new ToolCallStep { CallId = call.CallId, Name = call.Name };
+        call.Name == AskPersonTool.Callable || call.Name == TodoTools.Write
+            ? Call(call)
+            : new ToolCallStep { CallId = call.CallId, Name = call.Name };
 
     public static ToolCallStep ResultOutline(FunctionResultContent result) => new()
     {
